@@ -35,12 +35,12 @@
       "hero.eyebrow": "CODE-FIRST TUTORIALS · OPEN XML SDK & QUESTPDF MIGRATION GUIDE",
       "hero.title": "Tutorials & Open XML / QuestPDF Migration Guide",
       "hero.subtitle": "Concise, verified C# examples across all 10 modular Morion Document v1.0.0 packages, plus a searchable Open XML SDK / QuestPDF API map and side-by-side migration recipes.",
-      "jump.quickstart": "Quick-Start Tutorials (5)",
+      "jump.quickstart": "Quick-Start Tutorials (6)",
       "jump.mapping": "Open XML / QuestPDF API Map",
-      "jump.recipes": "Before / After Recipes (6)",
+      "jump.recipes": "Before / After Recipes (7)",
       "jump.checklist": "Checklist & Key Differences",
       "qs.title": "A. Quick-Start Tutorials",
-      "qs.subtitle": "Five concise, code-first lessons verified directly against Morion Document v1.0.0 public APIs.",
+      "qs.subtitle": "Six concise, code-first lessons verified directly against Morion Document v1.0.0 public APIs.",
       "map.title": "B1. Open XML SDK & QuestPDF → Morion Document API Mapping",
       "map.subtitle": "Search any Open XML SDK or QuestPDF type or filter by domain to find the exact Morion Document equivalent.",
       "map.searchPlaceholder": "Filter WordprocessingDocument, OpenXmlWriter, QuestPDF...",
@@ -80,12 +80,12 @@
       "hero.eyebrow": "程式碼優先教學 · OPEN XML SDK 與 QUESTPDF 遷移指南",
       "hero.title": "開發教學與 Open XML / QuestPDF 遷移指南",
       "hero.subtitle": "涵蓋全部 10 個模組化 Morion Document v1.0.0 套件之精簡實戰範例，以及可即時搜尋的 Open XML SDK／QuestPDF API 對照表與前後對比範例。",
-      "jump.quickstart": "快速入門教學（5 篇）",
+      "jump.quickstart": "快速入門教學（6 篇）",
       "jump.mapping": "Open XML / QuestPDF 對照表",
-      "jump.recipes": "前後遷移範例（6 組）",
+      "jump.recipes": "前後遷移範例（7 組）",
       "jump.checklist": "遷移檢查表與核心差異",
       "qs.title": "A. 快速入門教學",
-      "qs.subtitle": "五個精簡、程式碼優先的實作單元，皆完全對應 Morion Document v1.0.0 真實公開 API。",
+      "qs.subtitle": "六個精簡、程式碼優先的實作單元，皆完全對應 Morion Document v1.0.0 真實公開 API。",
       "map.title": "B1. Open XML SDK & QuestPDF → Morion Document API 對照表",
       "map.subtitle": "依領域篩選或搜尋既有 Open XML SDK／QuestPDF 型別，立即查得 Morion Document 對應入口。",
       "map.searchPlaceholder": "篩選 WordprocessingDocument、OpenXmlWriter、QuestPDF...",
@@ -423,6 +423,102 @@ PdfImagePixelDiffResult diff = await PdfGraphics.ComparePagesAsync(pdf, redacted
         { title: "真正內容剝離式密文", text: "<code>ApplyPdfRedactions</code> 會從底層 PDF 內容串流實體移除被遮蔽範圍內的文字運算子，杜絕複製或解壓洩密。" },
         { title: "純 BCL PAdES 長期簽章", text: "X.509/CMS RSA 與 ECDSA 簽章、驗簽、<code>/DSS</code> 與 <code>/DocTimeStamp</code> 皆完全基於 .NET 10 BCL 實作。" }
       ]
+    },
+    {
+      id: "ooxml-advanced",
+      step: "06",
+      tabEn: "Advanced OOXML Parts",
+      tabZh: "進階 OOXML 標籤與 Part",
+      titleEn: "6. Advanced OOXML Parts & Tags (SDT, Rich Data, SmartArt, ChartEx, PPT 16/16)",
+      titleZh: "6. 進階 OOXML 標籤與 Part 實戰（SDT、Rich Data、SmartArt、ChartEx、PPT 16/16）",
+      summaryEn: "Compile-verified fluent Builder + Reader round-trip for Word SDT/comments/tasks/glossary/altChunk/SmartArt, Excel Rich Data/sparklines/slicers/ChartEx/named views, and PowerPoint 16/16 parts.",
+      summaryZh: "經編譯驗證之 Word（SDT／註解／工作／名詞庫／altChunk／SmartArt）、Excel（Rich Data／走勢圖／切片器／ChartEx／命名檢視）與 PowerPoint 16/16 專屬 Part 讀寫範例。",
+      pkgs: ["Morion.Document", "Morion.Document.Wordprocessing", "Morion.Document.Spreadsheet", "Morion.Document.Presentation"],
+      code: `using Morion.Document;
+using Morion.Document.Charts;
+using Morion.Document.Diagrams;
+using Morion.Document.Presentation;
+using Morion.Document.Spreadsheet;
+using Morion.Document.Word;
+
+// 1. Word: SDT content control, threaded comments, tasks, glossary, altChunk, cover/web settings, SmartArt
+byte[] docx = MorionDocument.CreateWord()
+    .WithCoverPageProperties(c => { c.Abstract = "Architecture overview"; c.PublishDate = "2026-12-28"; })
+    .WithWebSettings(w => { w.OptimizeForBrowser = true; w.AllowPng = true; })
+    .AddContentControl(cc =>
+    {
+        cc.Kind = WordContentControlKind.DropDownList;
+        cc.Tag = "status";
+        cc.Alias = "Approval Status";
+        cc.AddListItem("Draft", "draft").AddListItem("Approved", "approved");
+    })
+    .AddParagraph("Section body for review.")
+    .AddThreadedComment("Section body", c => { c.Author = "Alice"; c.Text = "Please verify SLA."; }, out int commentId)
+    .AddCommentReply(commentId, "Bob", "Verified against contract.", isResolved: true)
+    .AddDocumentTask(t => { t.Title = "Finalize SLA"; t.AssigneeName = "Bob"; t.PercentComplete = 100; })
+    .AddGlossaryEntry("Disclaimer", "Confidential internal document.")
+    .AddAltChunkHtml("<p>Embedded HTML snippet.</p>")
+    .AddSmartArt(d =>
+    {
+        d.Layout = SmartArtLayoutKind.BasicProcess;
+        d.Nodes.Add(new SmartArtNode("1", "Draft"));
+        d.Nodes.Add(new SmartArtNode("2", "Review"));
+    })
+    .ToBytes();
+WordReadDocument wordRead = MorionDocument.ReadWordDocument(docx);
+_ = (wordRead.ContentControls.Count, wordRead.ThreadedComments.Count, wordRead.Tasks.Count, wordRead.SmartArtDiagrams.Count);
+
+// 2. Excel: Rich Data, Sparklines, Slicer, Extended Chart, Threaded Comment, Named Sheet View
+byte[] xlsx = MorionDocument.CreateWorkbook()
+    .WithRichData(rd => rd.AddKeyValueRecord("Product",
+        [("Name", ExcelRichValueKeyType.String, "Morion"), ("Tier", ExcelRichValueKeyType.Int32, "1")], "Morion"))
+    .AddSheet("Sales", ws => ws
+        .AddTable(["Region", "Q1", "Q2", "Q3"], [["APAC", 10, 14, 19], ["EMEA", 12, 11, 16]])
+        .AddExcelTable("SalesTbl", "A1:D3")
+        .AddSparklineGroup(sg => sg.Add("B2:D2", "E2").Add("B3:D3", "E3"))
+        .AddSlicer(s => { s.Name = "RegionSlicer"; s.TargetName = "SalesTbl"; s.SourceFieldName = "Region"; s.TableColumnIndex1Based = 1; })
+        .AddExtendedChart(new ExtendedChartModel
+        {
+            ChartType = ExtendedChartType.Waterfall,
+            Title = "Quarterly Delta",
+            Series = { new ExtendedChartSeries { Name = "Delta", Categories = ["Q1", "Q2", "Q3"], Values = [10, 4, 5] } }
+        }, fromCell: "F2", toCell: "L16")
+        .AddThreadedComment("B2", "Strong APAC growth.", "Alice")
+        .AddNamedSheetView(v => { v.Name = "APAC View"; v.AddFilter("A1:D3", 0); }))
+    .ToBytes();
+WorkbookReadData wbRead = MorionDocument.ReadWorkbook(xlsx);
+WorksheetReadData wsRead = wbRead["Sales"];
+_ = (wbRead.RichData, wsRead.SparklineGroups.Count, wsRead.Slicers.Count, wsRead.ExtendedCharts.Count, wsRead.ThreadedComments.Count);
+
+// 3. PowerPoint: View/Show Properties, Handout Master, Morph, Group, Modern Comment, Tag, SyncData, SmartArt
+byte[] pptx = MorionDocument.CreatePresentation()
+    .WithViewProperties(v => v.LastView(PresentationViewKind.SlideView).AddSlideGuide(isHorizontal: true, positionEighthPoints: 2160))
+    .WithShowProperties(s => s.ShowType(PresentationShowType.Present).LoopContinuously(true))
+    .WithHandoutMaster(include: true, headerText: "Morion Deck", footerText: "Confidential")
+    .AddSlide(s => s
+        .Title("Architecture")
+        .WithTransition(SlideTransitionKind.Morph)
+        .AddGroup("SummaryGroup", 0.7, 1.4, 5.5, 2.0, g => g.AddShape(ShapeKind.RoundedRectangle, 0, 0, 5.5, 2.0))
+        .AddModernComment("Alice", "Confirm diagram labels.")
+        .AddTag("owner", "platform-team")
+        .WithSlideSyncData("srv-slide-01")
+        .AddSmartArt(SmartArtLayoutKind.BasicProcess, d =>
+        {
+            d.Nodes.Add(new SmartArtNode("1", "Build"));
+            d.Nodes.Add(new SmartArtNode("2", "Verify"));
+        }, 6.6, 1.4, 5.9, 2.5))
+    .ToBytes();
+PresentationReadDocument presRead = PresentationReader.Read(pptx);
+PresentationReadSlide slide1 = presRead.Slides[0];
+_ = (presRead.ViewProperties, presRead.HandoutMaster, slide1.Groups.Count, slide1.Comments.Count, slide1.Tags.Count, slide1.SlideSyncData);`,
+      notesEn: [
+        { title: "Umbrella or Standalone", text: "Each domain also works standalone via <code>MorionWord</code>, <code>MorionSpreadsheet</code>, and <code>MorionPresentation</code> without referencing the umbrella package." },
+        { title: "Lossless Template Passthrough", text: "Niche parts without a dedicated <code>TemplateEditor</code> mutator (such as <code>GlossaryDocumentPart</code>, <code>DocumentTasksPart</code>, <code>WebSettingsPart</code>, <code>SlicersPart</code>, <code>HandoutMasterPart</code>) preserve raw bytes and timestamps via <code>TemplatePackage</code>." }
+      ],
+      notesZh: [
+        { title: "傘狀或獨立套件皆可呼叫", text: "上述三大領域亦可單獨透過 <code>MorionWord</code>、<code>MorionSpreadsheet</code> 與 <code>MorionPresentation</code> 呼叫，無須引用傘狀套件。" },
+        { title: "無損範本透傳保留", text: "未設專用 <code>TemplateEditor</code> 變更方法之冷門 Part（如 <code>GlossaryDocumentPart</code>、<code>DocumentTasksPart</code>、<code>WebSettingsPart</code>、<code>SlicersPart</code>、<code>HandoutMasterPart</code>），編輯既有檔案時經 <code>TemplatePackage</code> 原位元組無損保留。" }
+      ]
     }
   ];
 
@@ -442,17 +538,29 @@ PdfImagePixelDiffResult diff = await PdfGraphics.ComparePagesAsync(pdf, redacted
     { cat: "word", skia: "Manual <w:ins> / <w:del> XML", morion: "RecordWordTrackedParagraphChange / AcceptAllWordRevisions", pkg: "Morion.Document", noteEn: "First-class Track Changes read, record, per-id decision, accept-all, and reject-all APIs.", noteZh: "一等公民追蹤修訂讀取、記錄、逐筆審核與全數接受／拒絕 API。" },
     { cat: "word", skia: "Custom MailMerge / XML Replace", morion: "MorionDocument.OpenWordTemplate(...) + TemplateDataModel", pkg: "Morion.Document", noteEn: "NativeAOT zero-reflection Mustache binding across split runs, loops, conditionals & images.", noteZh: "零反射 NativeAOT 安全 Mustache 套版，支援跨 Run 合併、條件、表格列迴圈與圖片替換。" },
     { cat: "word", skia: "OpenXmlValidator", morion: "MorionDocument.Validate(...)", pkg: "Morion.Document", noteEn: "Built-in zero-reflection OPC + ECMA-376 schema rules & macro rejection validator.", noteZh: "內建零反射 OPC 結構、ECMA-376 規則與巨集攔截驗證器。" },
-    { cat: "word", skia: "SdtBlock / Content Controls", morion: "WordDocumentBuilder / WordTemplateEditor.SetContentControlValue", pkg: "Morion.Document", noteEn: "Supports 8 w:sdt kinds (text, dropdown, date, image, checkbox, repeating section) + CustomXmlPart.", noteZh: "支援 8 類 w:sdt 內容控制項（文字、下拉、日期、圖片、核取、重複節）與 CustomXmlPart。" },
+    { cat: "word", skia: "SdtBlock / Content Controls", morion: "AddContentControl / WordTemplateEditor.SetContentControlValue", pkg: "Morion.Document.Wordprocessing", noteEn: "Supports 8 w:sdt kinds (text, dropdown, date, image, checkbox, repeating section) + CustomXmlPart.", noteZh: "支援 8 類 w:sdt 內容控制項（文字、下拉、日期、圖片、核取、重複節）與 CustomXmlPart。" },
+    { cat: "word", skia: "w15 / w16cex / people Threaded Comments", morion: "AddThreadedComment / AddCommentReply / WordTemplateEditor.ResolveComment", pkg: "Morion.Document.Wordprocessing", noteEn: "Full author/people registry, reply threads, and resolved status persisted & read back via WordReadDocument.ThreadedComments.", noteZh: "完整支援作者名冊、多層回覆與已解決狀態，可由 WordReadDocument.ThreadedComments 讀回。" },
+    { cat: "word", skia: "FontPart (ODTTF Obfuscated Fonts)", morion: "AddEmbeddedFont / WordFontObfuscator", pkg: "Morion.Document.Wordprocessing", noteEn: "ECMA-376 Part 2 §14.2.7 XOR-GUID font obfuscation/de-obfuscation with zero unsafe code.", noteZh: "純託管實作 ECMA-376 Part 2 §14.2.7 反向 GUID XOR 字型混淆與還原。" },
+    { cat: "word", skia: "Glossary / Tasks / WebSettings / Effects / CoverPage / altChunk / b:Sources / MailMerge", morion: "AddGlossaryEntry / AddDocumentTask / WithWebSettings / WithStylesWithEffects / WithCoverPageProperties / AddAltChunkHtml / AddBibliographySource / WithMailMerge", pkg: "Morion.Document.Wordprocessing", noteEn: "Builder + Reader coverage; preserved byte-for-byte via TemplatePackage when editing other parts.", noteZh: "具完整 Builder + Reader 支援；原地編輯其他 Part 時經 TemplatePackage 原位元組無損保留。" },
+    { cat: "word", skia: "wps:wsp / wpg:wgp Drawing Shapes", morion: "AddDrawingShape / AddDrawingShapeGroup", pkg: "Morion.Document.Wordprocessing", noteEn: "Native WordprocessingML shapes and grouped vector shapes with read-back.", noteZh: "支援原生 WordprocessingML 圖形與群組向量圖形寫入與讀回。" },
+    { cat: "word", skia: "w:documentProtection / w:permStart", morion: "WithDocumentProtection / BeginEditableRange", pkg: "Morion.Document.Wordprocessing", noteEn: "SHA-512 spinCount protection and editable range markers.", noteZh: "支援 SHA-512 spinCount 文件保護與可編輯範圍標記。" },
     { cat: "excel", skia: "SpreadsheetDocument.Create", morion: "MorionDocument.CreateWorkbook()", pkg: "Morion.Document", noteEn: "Fluent sheets, typed cells, styles, tables, charts, pivot tables & auto-evaluated <v> cache.", noteZh: "流暢式建表、型別儲存格、圖表、樞紐分析表，並於存檔時自動重算全部公式 <v> 快取。" },
     { cat: "excel", skia: "SpreadsheetDocument.Open (Read)", morion: "MorionDocument.ReadWorkbook(...) / ReadWorkbookRange(...)", pkg: "Morion.Document", noteEn: "Reads sharedStrings, inlineStr, numbers, dates, formulas, column widths & conditional formats.", noteZh: "完整還原共用字串、數值、日期、公式、欄寬列高與條件格式。" },
-    { cat: "excel", skia: "RdRichValueParts / Sparklines / Slicers", morion: "WorkbookBuilder / WorkbookReader (RdRichValue*, x14:sparklineGroups, Slicers)", pkg: "Morion.Document", noteEn: "Full offline 7+1 RdRichValue* parts, xl/metadata.xml (XLDAPR + XLRICHVALUE), Sparklines, Slicers & Timelines.", noteZh: "完整離線支援 7+1 RdRichValue*、xl/metadata.xml 動態陣列與富資料指標、走勢圖、切片器與時間軸。" },
+    { cat: "excel", skia: "RdRichValue* (7+1) + xl/metadata.xml", morion: "WithRichData / WorkbookTemplateEditor.SetRichValue / RichData / DynamicArrayCells", pkg: "Morion.Document.Spreadsheet", noteEn: "Full offline 7+1 RdRichValue* parts + xl/metadata.xml (XLDAPR & XLRICHVALUE) read/write/edit.", noteZh: "完整離線支援 7+1 RdRichValue* 與 xl/metadata.xml（XLDAPR + XLRICHVALUE）讀寫與原地編輯。" },
+    { cat: "excel", skia: "x14:sparklineGroups / SlicersPart / TimeLinePart", morion: "AddSparklineGroup / AddSlicer / AddTimeline", pkg: "Morion.Document.Spreadsheet", noteEn: "Sparklines (Line/Column/WinLoss), table/pivot slicers, and date timelines read back on WorksheetReadData.", noteZh: "支援走勢圖、切片器與時間軸寫入，並可自 WorksheetReadData 完整讀回。" },
+    { cat: "excel", skia: "PivotTable / PivotChart / ChartsheetPart", morion: "AddPivotTable / AddPivotChart / AddChartSheet", pkg: "Morion.Document.Spreadsheet", noteEn: "PivotTable definitions, PivotCharts (c:pivotSource), and standalone chartsheets.", noteZh: "支援樞紐分析表、PivotChart（c:pivotSource）與獨立圖表工作表。" },
+    { cat: "excel", skia: "ExternalWorkbook / Connections / QueryTable / xmlMaps / NamedSheetViews / Scenario / Consolidate / CellWatch", morion: "AddExternalLink / AddConnection / AddQueryTable / WithXmlMappings / AddNamedSheetView / AddScenario / WithDataConsolidate / AddCellWatch", pkg: "Morion.Document.Spreadsheet", noteEn: "Builder + Reader parity across enterprise SpreadsheetML metadata parts; TemplatePackage preserves untouched parts.", noteZh: "企業級 SpreadsheetML 中繼資料 Part 皆具 Builder + Reader；編輯時經 TemplatePackage 無損透傳。" },
     { cat: "excel", skia: "OpenXmlWriter / OpenXmlReader", morion: "CreateStreamingWorkbook / OpenStreamingWorkbookReader", pkg: "Morion.Document", noteEn: "Low-memory forward-only streaming for 50,000+ rows with typed mapper delegates.", noteZh: "五萬列以上超大型活頁簿正向串流讀寫，大幅降低記憶體配置。" },
     { cat: "excel", skia: "(No Formula Engine in OpenXml SDK)", morion: "SpreadsheetFormulaEvaluator + SpreadsheetFormulaCatalog", pkg: "Morion.Document", noteEn: "Built-in 525-function Excel 365 AST parser & zero-ZIP cross-sheet evaluator (LAMBDA/LET/XLOOKUP).", noteZh: "內建 525 函式 Excel 365 AST 解析器與零 ZIP 跨表記憶體求值引擎。" },
     { cat: "excel", skia: "Manual Cell Reference String Math", morion: "A1CellAddress / A1Range / A1FormulaReferenceRewriter", pkg: "Morion.Document", noteEn: "Enterprise A1 parser, range intersection, autofill, and insert/delete row/col formula shifting.", noteZh: "企業級 A1 座標解析、範圍運算、自動填滿與插入／刪除行列自動公式平移。" },
     { cat: "pptx", skia: "PresentationDocument.Create", morion: "MorionDocument.CreatePresentation()", pkg: "Morion.Document", noteEn: "Fluent & semantic slides (Bento, KPI, Timeline, Two-Column) with native <a:schemeClr> themes.", noteZh: "流暢式與語意版型投影片，原生綁定 <a:schemeClr> 主題色彩與母片。" },
     { cat: "pptx", skia: "PresentationDocument.Open (Read)", morion: "MorionDocument.ReadPresentation(...) / PresentationReader", pkg: "Morion.Document", noteEn: "16/16 PPT-specific parts (0 stubs) with unified slide → layout → master placeholder inheritance.", noteZh: "涵蓋全部 16/16 PPT 專屬 Part（0 存根），統一解析投影片→版面→母片繼承鏈。" },
     { cat: "pptx", skia: "DiagramDataPart / SmartArt", morion: "SmartArtDiagramModel / SmartArtXmlCodec", pkg: "Morion.Document", noteEn: "5-part SmartArt (dgm:* + dsp:*, 5 layouts) wired across Word, Excel, and PowerPoint.", noteZh: "5-Part SmartArt（dgm:* + dsp:*，5 種版面）跨 Word、Excel 與 PowerPoint 三格式全線接通。" },
-    { cat: "pptx", skia: "ExtendedChartPart (cx:*) / 3D Charts", morion: "ExtendedChartModel / ChartBuilder (3D, Surface, OfPie, PivotChart)", pkg: "Morion.Document", noteEn: "Waterfall/Treemap/Sunburst/Histogram/BoxWhisker/Funnel plus 3D/Surface/OfPie/PivotCharts & embedded .xlsx.", noteZh: "支援瀑布／矩陣／旭日／直方／盒鬚／漏斗圖與 3D／曲面／複合圓餅／PivotCharts 及內嵌 .xlsx。" },
+    { cat: "pptx", skia: "p:grpSp / a:custGeom / p:cxnSp", morion: "AddGroup / AddShape / AddConnector", pkg: "Morion.Document.Presentation", noteEn: "Recursive grouped shapes, 187 prstGeom + custom geometry, and connectors with affine transform parsing.", noteZh: "遞迴群組元件、187 種幾何與自訂路徑及連接線，含仿射座標解析。" },
+    { cat: "pptx", skia: "p14 / p15 / p159:morph, p:timing & MediaDataPart", morion: "WithTransition / AddAnimation / AddMotionPathAnimation / AddAudio / AddVideo", pkg: "Morion.Document.Presentation", noteEn: "Morph/modern transitions, motion-path animations, and embedded audio/video media parts.", noteZh: "支援 Morph 等現代轉場、移動路徑動畫與內嵌影音 MediaDataPart。" },
+    { cat: "pptx", skia: "p188 Comments / p:tagLst / SlideSyncDataPart", morion: "AddModernComment / AddTag / WithSlideSyncData / PresentationTemplateEditor.AddModernComment / SetSlideSyncData", pkg: "Morion.Document.Presentation", noteEn: "Full 16/16 PPT-specific part read/write and in-place editing.", noteZh: "完整支援 16/16 PPT 專屬 Part 讀寫與原地範本編輯。" },
+    { cat: "pptx", skia: "ViewProperties / PresentationProperties / HandoutMaster / PhotoAlbum / CustomShow", morion: "WithViewProperties / WithShowProperties / WithHandoutMaster / WithPhotoAlbum / AddCustomShow", pkg: "Morion.Document.Presentation", noteEn: "Builder + Reader parity (guides, gridSpacing, show props, handout headers/footers, photo albums, custom shows).", noteZh: "完整 Builder + Reader 對齊（輔助線、格線間距、放映設定、講義母片、相簿與自訂放映）。" },
+    { cat: "pptx", skia: "c:bar3DChart / c:surfaceChart / c:ofPieChart / c:userShapes / cs:chartStyle", morion: "ChartBuilder.With3DView / WithOfPieSplitPosition / WithPivotSource / AddUserShape / WithDefaultStyleParts / OoxmlChartReader.ReadUserShapes / ChartStyleXmlWriter", pkg: "Morion.Document.OoxmlCommon", noteEn: "Shared Charts V3 across Word, Excel, and PowerPoint including ChartEx (cx:*) & embedded .xlsx.", noteZh: "跨 Word／Excel／PowerPoint 共用之 Charts V3 引擎，含 ChartEx（cx:*）與內嵌 .xlsx 資料。" },
     { cat: "pptx", skia: "CustomFilePropertiesPart / ThumbnailPart", morion: "OoxmlCustomPropertiesCodec / OoxmlThumbnailCodec", pkg: "Morion.Document", noteEn: "Typed custom properties & zero-allocation thumbnail sniffing across Word, Excel, and PowerPoint.", noteZh: "跨三格式支援強型別自訂屬性與零配置格式偵測縮圖編解碼。" },
     { cat: "pptx", skia: "DocumentProtection / SheetProtection", morion: "OoxmlProtectionCrypto (SHA-512 spinCount)", pkg: "Morion.Document", noteEn: "Zero-allocation pure-BCL SHA-512/384/256 iterative spinCount hashing & constant-time verification.", noteZh: "零配置純 BCL SHA-512/384/256 迭代 spinCount 雜湊與常數時間驗密。" },
     { cat: "pptx", skia: "Manual DrawingML Layout Checks", morion: "MorionDocument.AuditPresentationLayout(...)", pkg: "Morion.Document", noteEn: "Deterministic slide bounds overflow, shape overlap, and WCAG 2.1 contrast auditing.", noteZh: "決定性投影片出界、元件重疊與 WCAG 2.1 文字對比度自動稽核。" },
@@ -683,6 +791,38 @@ byte[] pptx = MorionMarkdownDocument.ConvertMarkdownToPresentation(md);
 
 // Reverse: extract clean Markdown (preserving tables, headings & OMML->LaTeX)
 DocumentToMarkdownResult extracted = MorionMarkdownDocument.ConvertToMarkdown(docx);`
+    },
+    {
+      id: "ooxml-advanced-parts",
+      tabEn: "7. Advanced OOXML Parts",
+      tabZh: "7. 進階 OOXML Part",
+      titleEn: "Word SDT & SmartArt + PowerPoint ViewProperties & Morph Transition",
+      titleZh: "Word SDT／SmartArt 與 PowerPoint ViewProperties／Morph 轉場",
+      summaryEn: "Replace hundreds of lines of manual SdtBlock, DiagramDataPart, and ViewPropertiesPart XML wiring with fluent Builders and typed Readers.",
+      summaryZh: "以流暢式 Builder 與強型別 Reader 取代手動組裝 SdtBlock、DiagramDataPart 與 ViewPropertiesPart 之繁雜 XML。",
+      before: `// Open XML SDK requires manual XML DOM construction and relationship IDs:
+// 1. Word SDT dropdown: new SdtBlock(new SdtProperties(new Tag(), new SdtContentDropDownList(...)))
+// 2. SmartArt: manually create 5 linked parts (dgm:data, layout, quickStyle, colors, dsp:drawing)
+//    with matching Relationship IDs and ECMA-376 DrawingML anchor bounds.
+// 3. PowerPoint ViewPropertiesPart: manually build PresentationViewProperties,
+//    NormalViewProperties, SlideViewProperties, CommonSlideViewProperties, GuideList,
+//    and manually add p159:morph mc:AlternateContent markup onto each slide XML.`,
+      after: `using Morion.Document;
+using Morion.Document.Diagrams;
+using Morion.Document.Presentation;
+using Morion.Document.Word;
+
+byte[] docx = MorionDocument.CreateWord()
+    .AddContentControl(cc => { cc.Kind = WordContentControlKind.DropDownList; cc.Tag = "env"; cc.AddListItem("Prod", "prod"); })
+    .AddSmartArt(d => { d.Layout = SmartArtLayoutKind.BasicProcess; d.Nodes.Add(new SmartArtNode("1", "Step 1")); })
+    .ToBytes();
+WordReadDocument wordRead = MorionDocument.ReadWordDocument(docx);
+
+byte[] pptx = MorionDocument.CreatePresentation()
+    .WithViewProperties(v => v.LastView(PresentationViewKind.SlideView).AddSlideGuide(isHorizontal: true, positionEighthPoints: 2160))
+    .AddSlide(s => s.Title("Overview").WithTransition(SlideTransitionKind.Morph))
+    .ToBytes();
+PresentationReadDocument presRead = PresentationReader.Read(pptx);`
     }
   ];
 
@@ -768,7 +908,7 @@ DocumentToMarkdownResult extracted = MorionMarkdownDocument.ConvertToMarkdown(do
 
   function highlightCSharp(code) {
     const escaped = escapeHtml(code);
-    const tokenRe = /(\/\/[^\n]*|"""[\s\S]*?"""|@"(?:[^"]|"")*"|"(?:[^"\\]|\\.)*"|\b(?:using|var|new|true|false|null|default|await|async|for|foreach|in|out|ref|const|static|void|if|else|bool|byte|int|double|float|string|Console|File|MemoryStream|DateTimeOffset|IReadOnlyList|XElement|X509Certificate2|MorionDocument|MorionMarkdownDocument|MorionDocumentGraphicsBootstrap|OoxmlImageHelper|OoxmlImageInfo|WordTablePreset|WordTrackedRevision|TemplateDataModel|FormulaParseResult|SpreadsheetFormulaParser|SpreadsheetFormulaCatalog|SpreadsheetFormulaFunctionInfo|SpreadsheetFormulaEvaluator|SpreadsheetConditionalFormatRule|SpreadsheetConditionalFormatKind|StreamingWorkbookWriter|StreamingWorkbookReader|SpreadsheetRowData|MathRowNode|MathLatexParser|OmmlXmlCodec|MathAstSerializer|PresentationLayoutAuditReport|PresentationReader|SmartArtXmlCodec|ExtendedChartModel|OoxmlCustomPropertiesCodec|OoxmlProtectionCrypto|OoxmlThumbnailCodec|PdfAConformanceLevel|PdfRedactionBox|PdfCertificateSignOptions|PdfDocumentSignatureVerificationReport|PdfGraphics|PdfRasterizedPage|PdfRasterizationOptions|PdfRasterImageFormat|PdfImagePixelDiffResult|MarkdownBridgeGoldenSamples|DocumentToMarkdownResult|TextAlignment|WordReadDocument|WordprocessingDocument|WordprocessingDocumentType|MainDocumentPart|SpreadsheetDocument|SpreadsheetDocumentType|WorkbookPart|WorksheetPart|OpenXmlWriter|Document|Body|Paragraph|Run|Text|Table|TableRow|TableCell|Worksheet|SheetData|Row|Cell|CellValues|CellValue|CellFormula|LicenseType)\b|\b\d+(?:_\d+)*(?:\.\d+)?f?\b)/g;
+    const tokenRe = /(\/\/[^\n]*|"""[\s\S]*?"""|@"(?:[^"]|"")*"|"(?:[^"\\]|\\.)*"|\b(?:using|var|new|true|false|null|default|await|async|for|foreach|in|out|ref|const|static|void|if|else|bool|byte|int|double|float|string|Console|File|MemoryStream|DateTimeOffset|IReadOnlyList|XElement|X509Certificate2|MorionDocument|MorionMarkdownDocument|MorionDocumentGraphicsBootstrap|OoxmlImageHelper|OoxmlImageInfo|WordTablePreset|WordTrackedRevision|WordContentControlKind|WordReadDocument|TemplateDataModel|FormulaParseResult|SpreadsheetFormulaParser|SpreadsheetFormulaCatalog|SpreadsheetFormulaFunctionInfo|SpreadsheetFormulaEvaluator|SpreadsheetConditionalFormatRule|SpreadsheetConditionalFormatKind|StreamingWorkbookWriter|StreamingWorkbookReader|SpreadsheetRowData|WorkbookReadData|WorksheetReadData|ExcelRichValueKeyType|MathRowNode|MathLatexParser|OmmlXmlCodec|MathAstSerializer|PresentationLayoutAuditReport|PresentationReader|PresentationReadDocument|PresentationReadSlide|PresentationViewKind|PresentationShowType|SlideTransitionKind|ShapeKind|SmartArtXmlCodec|SmartArtLayoutKind|SmartArtNode|ExtendedChartModel|ExtendedChartSeries|ExtendedChartType|OoxmlCustomPropertiesCodec|OoxmlProtectionCrypto|OoxmlThumbnailCodec|PdfAConformanceLevel|PdfRedactionBox|PdfCertificateSignOptions|PdfDocumentSignatureVerificationReport|PdfGraphics|PdfRasterizedPage|PdfRasterizationOptions|PdfRasterImageFormat|PdfImagePixelDiffResult|MarkdownBridgeGoldenSamples|DocumentToMarkdownResult|TextAlignment|WordprocessingDocument|WordprocessingDocumentType|MainDocumentPart|SpreadsheetDocument|SpreadsheetDocumentType|WorkbookPart|WorksheetPart|OpenXmlWriter|Document|Body|Paragraph|Run|Text|Table|TableRow|TableCell|Worksheet|SheetData|Row|Cell|CellValues|CellValue|CellFormula|LicenseType)\b|\b\d+(?:_\d+)*(?:\.\d+)?f?\b)/g;
 
     const kwSet = new Set(["using", "var", "new", "true", "false", "null", "default", "await", "async", "for", "foreach", "in", "out", "ref", "const", "static", "void", "if", "else", "bool", "byte", "int", "double", "float", "string"]);
     return escaped.replace(tokenRe, (m) => {

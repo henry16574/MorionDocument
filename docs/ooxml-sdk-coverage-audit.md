@@ -117,6 +117,97 @@
   - `PresentationMerger`：合併傳統 `commentAuthors.xml` 與現代 `authors.xml` 並重映射 `authorId`、合併 `p14:sectionLst`、去重共用媒體，並提供 `keepSourceFormatting` 保留來源母片與版面。
   - HTML / PDF / C# 三大匯出管線全面對齊佔位符繼承、隱藏投影片、漸層／虛線／裁切／SVG／SmartArt／ChartEx 與切換／群組／連接線／合併表格輸出。
 
+### 2.5 公開 C# API 完整對照（XML 標籤 / Part → Builder / Reader / TemplateEditor）
+
+> 本表每一組公開類別、方法與屬性皆已對照 `docs/api-data.js` 實證存在。無專屬 `TemplateEditor` 變更方法之冷門 Part 標註為 **`TemplatePackage 原位元組無損透傳`**（即開啟既有檔案並修改其他 Part 時維持原位元組與原始時間戳保留）。
+
+#### 共用（`Morion.Document.OoxmlCommon` & `Morion.Document.Core`）
+
+| XML 標籤 / `OpenXmlPart` | Builder / Codec / 寫入 API | Reader / 讀取 API | `TemplateEditor` 原地編輯 API |
+| :--- | :--- | :--- | :--- |
+| `CustomFilePropertiesPart` / `ExtendedFilePropertiesPart`（`docProps/custom.xml`、`app.xml`） | `DocumentMetadata.AddCustomProperty` / `WithCustomProperties` / `WithApplication` / `WithAppVersion` / `WithCompany` / `WithManager` / `WithTemplate` / `WithDocSecurity` / `WithHyperlinkBase`；`OoxmlCustomPropertiesCodec.WriteCustomPropertiesXml` / `WriteExtendedPropertiesXml` | `OoxmlCustomPropertiesCodec.ReadCustomProperties` / `ReadExtendedProperties`；`WordReadDocument` / `WorkbookReadData` / `PresentationReadDocument` 的 `CustomProperties`、`ExtendedProperties` | `OoxmlCustomPropertiesCodec.PatchCorePropertiesLosslessly`；`SetMetadata` / `SetCustomProperty` / `SetExtendedProperties`（三格式 editor 支援） |
+| 保護雜湊（SHA-512 `spinCount` / 舊版 XOR） | `OoxmlProtectionCrypto.ComputePasswordHash` / `ComputeLegacyXorHash` / `ComputeLegacyXorVerifier` / `GetWordCryptAlgorithmSid` | `OoxmlProtectionCrypto.VerifyPasswordHash`；`MorionSpreadsheet.VerifyProtectionPassword` | 由各格式 `ProtectSheet` / `ProtectWorkbook` / `WithDocumentProtection` / `WithWriteProtectionPassword` 呼叫 |
+| `ThumbnailPart`（`docProps/thumbnail.*`） | `WithThumbnail`（三格式 Builder） | `OoxmlThumbnailCodec.ReadThumbnail` / `ResolveThumbnailPartPath`；`ThumbnailBytes`（三格式 Reader） | `WorkbookTemplateEditor.SetThumbnail`；`PresentationTemplateEditor.SetThumbnail`；Word 端由 `TemplatePackage 原位元組無損透傳` |
+| Charts V2/V3（`c:bar3DChart`、`c:line3DChart`、`c:pie3DChart`、`c:area3DChart`、`c:surfaceChart`、`c:surface3DChart`、`c:ofPieChart`、`c:pivotSource`、`c:userShapes`、`cs:chartStyle`、`cs:colorStyle`） | `ChartBuilder.With3DView` / `WithOfPieSplitPosition` / `WithPivotSource` / `AddUserShape` / `WithDefaultStyleParts` / `WithUserShapesRelId` / `AddSecondarySeries`；`ChartStyleXmlWriter.BuildDefaultChartStyleXml` / `BuildDefaultChartColorStyleXml` / `BuildUserShapesXml` | `OoxmlChartReader.Read` / `ReadUserShapes`；`WordReadDocument.Charts`、`WorksheetReadData.Charts` / `ChartUserShapes`、`PresentationReadSlide.Charts` | `TemplatePackage 原位元組無損透傳`（Excel 另可透過 `WorkbookTemplateEditor.AddExtendedChart` 新增擴充圖表） |
+| `ExtendedChartPart`（`cx:*`：Waterfall / Treemap / Sunburst / Histogram / BoxWhisker / Funnel） | `ExtendedChartXmlWriter.BuildChartExXml`；三格式 `AddExtendedChart` | `ExtendedChartXmlReader.Read`；`WordReadDocument.ExtendedCharts`、`WorksheetReadData.ExtendedCharts`、`PresentationReadSlide.ExtendedCharts` | `WorkbookTemplateEditor.AddExtendedChart`；Word / PowerPoint 既有 ChartEx 由 `TemplatePackage 原位元組無損透傳` |
+| 5-Part SmartArt（`dgm:*` / `dsp:*`） | `SmartArtXmlCodec.BuildParts`；三格式 `AddSmartArt` | `SmartArtXmlCodec.ReadDiagram` / `ReadNodes` / `ExtractPlainTextLines`；三格式 `SmartArtDiagrams` | `SmartArtXmlCodec.UpdateNodeText`；三格式 `UpdateSmartArtNodeText`（`WordTemplateEditor` / `WorkbookTemplateEditor` / `PresentationTemplateEditor`） |
+| OMML 數學（`m:*`） | `OmmlXmlCodec.ToOmmlElement` / `ToPresentationAlternateContent`；`AddEquation` | `OmmlXmlCodec.FromOmmlElement` / `ExtractLinearText`；`WordReadDocument.Equations`、`PresentationReadSlide.Equations` | `InsertEquation`（`WordTemplateEditor` / `PresentationTemplateEditor`） |
+
+#### WordprocessingML（`Morion.Document.Wordprocessing`）
+
+| XML 標籤 / `OpenXmlPart` | Builder / 寫入 API | Reader / 讀取 API | `TemplateEditor` 原地編輯 API |
+| :--- | :--- | :--- | :--- |
+| `w:sdt`（8 類）+ `CustomXmlPart` + `w:ffData` | `WordDocumentBuilder.AddContentControl` / `AddCustomXmlPart` / `AddLegacyFormField` | `WordReadDocument.ContentControls` / `CustomXmlParts` / `LegacyFormFields`；`MorionWord.ReadContentControls` | `WordTemplateEditor.SetContentControlValue` / `SetContentControlChecked`；`MorionWord.UpdateContentControl` |
+| 現代執行緒註解（`w15` / `w16cex` / `people`） | `WordDocumentBuilder.AddThreadedComment` / `AddCommentReply` / `AddPerson` | `WordReadDocument.ThreadedComments` / `Comments` / `People`；`MorionWord.ReadThreadedComments` | `WordTemplateEditor.AddCommentReply` / `ResolveComment`；`MorionWord.ReplyToComment` / `ResolveComment` |
+| `FontPart` 混淆內嵌字型 | `WordDocumentBuilder.AddEmbeddedFont` / `AddFontTableEntry` / `WithFontTable`；`WordFontObfuscator.Obfuscate` / `FormatFontKey` | `WordReadDocument.EmbeddedFonts` / `FontTable`；`WordFontObfuscator.Deobfuscate` | `TemplatePackage 原位元組無損透傳` |
+| `GlossaryDocumentPart`（`word/glossary/document.xml`） | `WordDocumentBuilder.AddGlossaryEntry` | `WordReadDocument.GlossaryEntries` | `TemplatePackage 原位元組無損透傳` |
+| `DocumentTasksPart`（`t:*`） | `WordDocumentBuilder.AddDocumentTask` | `WordReadDocument.Tasks` | `TemplatePackage 原位元組無損透傳` |
+| `WebSettingsPart`（`word/webSettings.xml`） | `WordDocumentBuilder.WithWebSettings` | `WordReadDocument.WebSettings` | `TemplatePackage 原位元組無損透傳` |
+| `StylesWithEffectsPart`（`stylesWithEffects.xml`） | `WordDocumentBuilder.WithStylesWithEffects` | `WordReadDocument.HasStylesWithEffects` | `TemplatePackage 原位元組無損透傳` |
+| `WordprocessingPrinterSettingsPart` | `WordDocumentBuilder.WithSectionPrinterSettings` | `WordReadDocument.PrinterSettingsParts` | `TemplatePackage 原位元組無損透傳` |
+| `CoverPageProperties`（`cppr:*`） | `WordDocumentBuilder.WithCoverPageProperties` | `WordReadDocument.CoverPageProperties` | `TemplatePackage 原位元組無損透傳` |
+| `w:altChunk`（`AlternativeFormatImportPart`） | `WordDocumentBuilder.AddAltChunk` / `AddAltChunkHtml` / `AddAltChunkRtf` / `AddAltChunkDocx` | `WordReadDocument.AltChunks` | `TemplatePackage 原位元組無損透傳` |
+| `b:Sources`（書目資料） | `WordDocumentBuilder.AddBibliographySource` | `WordReadDocument.BibliographySources` | `TemplatePackage 原位元組無損透傳` |
+| `MailMerge` / `MailMergeRecipientDataPart` | `WordDocumentBuilder.WithMailMerge` / `AddMailMergeRecipient` | `WordReadDocument.MailMerge` / `MailMergeRecipients` | `TemplatePackage 原位元組無損透傳` |
+| `wps:wsp` / `wpg:wgp`（繪圖圖案與群組） | `WordDocumentBuilder.AddDrawingShape` / `AddDrawingShapeGroup` | `WordReadDocument.Shapes` / `TextBoxes` | `TemplatePackage 原位元組無損透傳` |
+| `w:documentProtection` / `w:writeProtection` / `w:permStart` | `WordDocumentBuilder.WithDocumentProtection` / `WithWriteProtection` / `BeginEditableRange` / `EndEditableRange` | `WordReadDocument.DocumentSettings` / `EditableRanges` | `TemplatePackage 原位元組無損透傳` |
+| `w:smartTag`（智慧標籤） | （僅讀取／既有範本保留，無專屬 Builder 寫入 API） | `WordReadDocument.SmartTags` | `TemplatePackage 原位元組無損透傳` |
+| `FootnotesPart` / `EndnotesPart` | `WordDocumentBuilder.AddRichFootnote` / `AddRichEndnote` / `AddEndnote` / `WithFootnoteProperties` / `WithEndnoteProperties` | `WordReadDocument.Footnotes` / `Endnotes` / `FootnoteProperties` / `EndnoteProperties`；`MorionWord.ReadFootnotes` / `ReadEndnotes` | `TemplatePackage 原位元組無損透傳` |
+| Track Changes（`w:ins` / `w:del` / 7 `*PrChange` / `MoveFrom` / `MoveTo`） | `MorionWord.RecordTrackedParagraphChange` / `RecordTrackedParagraphChangeAsync` | `MorionWord.ReadRevisions` / `ReadRevisionsAsync`；`WordReadDocument.TrackedChanges` / `FormattingRevisions` | `MorionWord.ApplyRevisionDecisions` / `AcceptAllRevisions` / `RejectAllRevisions`（及 Async 對應） |
+| Word 端 SmartArt / `ChartEx` | `WordDocumentBuilder.AddSmartArt` / `AddExtendedChart` | `WordReadDocument.SmartArtDiagrams` / `ExtendedCharts`；`MorionWord.ReadSmartArtDiagrams` / `ReadExtendedCharts` | `WordTemplateEditor.UpdateSmartArtNodeText`；`ChartEx` 為 `TemplatePackage 原位元組無損透傳` |
+
+#### SpreadsheetML（`Morion.Document.Spreadsheet`）
+
+| XML 標籤 / `OpenXmlPart` | Builder / 寫入 API | Reader / 讀取 API | `TemplateEditor` 原地編輯 API |
+| :--- | :--- | :--- | :--- |
+| `RdRichValue*`（7+1 Part）+ `xl/metadata.xml`（`XLDAPR` / `XLRICHVALUE`）+ `_xlfn.` / `_xlws.` / `_xlpm.` | `WorkbookBuilder.WithRichData`；`MorionSpreadsheet.AddFormulaCompatibilityPrefixes` | `WorkbookReadData.RichData`；`WorksheetReadData.RichValueCells` / `DynamicArrayCells` | `WorkbookTemplateEditor.SetRichValue` / `SetCellFormula` |
+| `x14:sparklineGroups` | `WorksheetBuilder.AddSparklineGroup` | `WorksheetReadData.SparklineGroups` | `WorkbookTemplateEditor.AddSparklineGroup` / `RemoveSparklineGroups` |
+| `SlicersPart` / `SlicerCachePart` | `WorksheetBuilder.AddSlicer` | `WorksheetReadData.Slicers` | `TemplatePackage 原位元組無損透傳` |
+| `TimeLinePart` / `TimeLineCachePart` | `WorksheetBuilder.AddTimeline` | `WorksheetReadData.Timelines` | `TemplatePackage 原位元組無損透傳` |
+| `PivotTable` + `PivotChart`（`c:pivotSource`） | `WorksheetBuilder.AddPivotTable` / `AddPivotChart`；`ChartBuilder.WithPivotSource` | `WorkbookReadData.PivotTables` | `TemplatePackage 原位元組無損透傳`（刪除工作表時自動清理孤兒 `pivotCaches`） |
+| `ChartsheetPart` | `WorkbookBuilder.AddChartSheet` | `WorkbookReadData.ChartSheets` | `TemplatePackage 原位元組無損透傳` |
+| `ExternalWorkbookPart` | `WorkbookBuilder.AddExternalLink` | `WorkbookReadData.ExternalLinks` | `WorkbookTemplateEditor.AddExternalLink` |
+| `ConnectionsPart` | `WorkbookBuilder.AddConnection` | `WorkbookReadData.Connections` | `WorkbookTemplateEditor.AddConnection` |
+| `QueryTablePart` | `WorksheetBuilder.AddQueryTable` | `WorksheetReadData.QueryTables` | `TemplatePackage 原位元組無損透傳` |
+| `CustomXmlMappingsPart`（`xl/xmlMaps.xml`） | `WorkbookBuilder.WithXmlMappings` | `WorkbookReadData.XmlMaps` | `TemplatePackage 原位元組無損透傳` |
+| `SingleCellTablePart` | `WorksheetBuilder.AddSingleCellTableEntry` | `WorksheetReadData.SingleCellTables` | `TemplatePackage 原位元組無損透傳` |
+| `WorksheetSortMapPart` | `WorksheetBuilder.WithSortMap` | `WorksheetReadData.SortMap` | `TemplatePackage 原位元組無損透傳` |
+| `VolatileDependenciesPart` | `WorkbookBuilder.WithVolatileDependencies` | `WorkbookReadData.VolatileDependencies` | `TemplatePackage 原位元組無損透傳` |
+| `NamedSheetViewsPart`（`xnsv:*`） | `WorksheetBuilder.AddNamedSheetView` | `WorksheetReadData.NamedSheetViews` | `TemplatePackage 原位元組無損透傳` |
+| `SpreadsheetPrinterSettingsPart` | `WorksheetBuilder.WithPrinterSettings` | `WorksheetReadData.PrinterSettingsBytes` | `TemplatePackage 原位元組無損透傳` |
+| `EmbeddedObjectPart`（`oleObjects`） | `WorksheetBuilder.AddOleObject` | `WorksheetReadData.OleObjects` | `TemplatePackage 原位元組無損透傳` |
+| `scenarios` / `customSheetViews` / `dataConsolidate` / `phoneticPr` | `WorksheetBuilder.AddScenario` / `SetScenariosDisplay` / `AddCustomSheetView` / `WithDataConsolidate` / `WithPhoneticProperties` | `WorksheetReadData.Scenarios` / `CustomSheetViews` / `DataConsolidate` / `PhoneticProperties` | `WorkbookTemplateEditor.AddScenario` / `RemoveScenario`；其餘由 `TemplatePackage 原位元組無損透傳` |
+| `cellWatches` / `ignoredErrors` | `WorksheetBuilder.AddCellWatch` / `AddCellWatches` / `AddIgnoredError` | `WorksheetReadData.CellWatches` / `IgnoredErrors` | `WorkbookTemplateEditor.AddIgnoredError` / `RemoveIgnoredErrors`；`cellWatches` 由 `TemplatePackage 原位元組無損透傳` |
+| `x14:conditionalFormattings` / `x14:dataValidations` | `WorksheetBuilder.AddExtendedConditionalFormatting` / `AddExtendedDataValidation` | `WorksheetReadData.ConditionalFormats` / `DataValidations` | `WorkbookTemplateEditor.AddConditionalFormatRule` / `SetConditionalFormatRules` / `RemoveConditionalFormatRule` / `ClearConditionalFormatRules` |
+| `xdr:sp` / `xdr:cxnSp` / `xdr:grpSp`（繪圖與群組） | `WorksheetBuilder.AddShape` / `AddConnector` / `AddShapeGroup` | `WorksheetReadData.Drawings` | `WorkbookTemplateEditor.AddShape` / `AddConnector` |
+| 現代執行緒註解（`WorksheetThreadedCommentsPart`） | `WorksheetBuilder.AddThreadedComment` | `WorksheetReadData.ThreadedComments` | `WorkbookTemplateEditor.AddThreadedComment` / `ResolveThreadedComment` |
+| Excel 端 SmartArt / `ChartEx` | `WorksheetBuilder.AddSmartArt` / `AddExtendedChart` | `WorksheetReadData.SmartArtDiagrams` / `ExtendedCharts` | `WorkbookTemplateEditor.AddSmartArt` / `UpdateSmartArtNodeText` / `AddExtendedChart` |
+
+> **串流寫入邊界說明（`StreamingWorkbookWriter`）**：`StreamingWorkbookWriter`（`Create` / `BeginSheet` / `RegisterStyle` / `WriteHeaderRow` / `WriteRow` / `WriteRowValues` / `WriteStyledRow` / `WriteStyledTypedRow` / `WriteTypedRow` / `Finish`）聚焦於超大型工作表低記憶體零 DOM 序列化（支援 `.xltx`、樣式去重、欄寬、凍結窗格、AutoFilter、`<dimension>` 與動態陣列 `cm="1"`）；上述進階分析／繪圖／Rich Data / SmartArt / ChartEx Part 僅由 DOM `WorkbookBuilder` 與 `WorkbookTemplateEditor` 提供。
+
+#### PresentationML（`Morion.Document.Presentation`）
+
+| XML 標籤 / `OpenXmlPart` | Builder / 寫入 API | Reader / 讀取 API | `TemplateEditor` 原地編輯 API |
+| :--- | :--- | :--- | :--- |
+| 全 16/16 PPT 專屬 Parts 統一讀取入口 | `MorionPresentation.Create` / `PresentationBuilder` | `MorionPresentation.Read` / `PresentationReader.Read` → `PresentationReadDocument` / `PresentationReadSlide` | `MorionPresentation.Edit` / `PresentationTemplateEditor` |
+| `HandoutMasterPart` | `PresentationBuilder.WithHandoutMaster` | `PresentationReadDocument.HandoutMaster` / `HandoutMasterPartPath` | `TemplatePackage 原位元組無損透傳` |
+| `PresentationPropertiesPart`（`p:showPr`） | `PresentationBuilder.WithShowProperties` | `PresentationReadDocument.ShowProperties` | `TemplatePackage 原位元組無損透傳` |
+| `ViewPropertiesPart`（參考線 / `gridSpacing`） | `PresentationBuilder.WithViewProperties` | `PresentationReadDocument.ViewProperties` | `PresentationTemplateEditor.SetViewProperties` |
+| `TableStylesPart`（`a:tblStyle`） | 預設與自訂母片管線自動產出 3 組真實 `a:tblStyle` | `PresentationReadDocument.TableStyles` | `TemplatePackage 原位元組無損透傳` |
+| `SlideCommentsPart` / `CommentAuthorsPart` + `PowerPointCommentPart` / `PowerPointAuthorsPart`（`p188`） | `PresentationSlideBuilder.AddComment` / `AddModernComment` | `PresentationReadSlide.Comments`（含傳統與現代註解） | `PresentationTemplateEditor.AddComment` / `AddModernComment` |
+| `UserDefinedTagsPart`（`p:tagLst`） | `PresentationBuilder.AddTag`；`PresentationSlideBuilder.AddTag` | `PresentationReadDocument.PresentationTags`；`PresentationReadSlide.Tags` | `PresentationTemplateEditor.AddSlideTag` |
+| `SlideSyncDataPart`（`p:sldSyncPr`） | `PresentationSlideBuilder.WithSlideSyncData` | `PresentationReadSlide.SlideSyncData` | `PresentationTemplateEditor.SetSlideSyncData` |
+| `p:grpSp` / `a:custGeom` / 連接線 | `PresentationSlideBuilder.AddGroup` / `AddShape` / `AddConnector` | `PresentationReadSlide.Groups` / `Shapes` / `Connectors` | `TemplatePackage 原位元組無損透傳` |
+| `p14` / `p15` / `p159:morph` 切換 | `PresentationSlideBuilder.WithTransition` | `PresentationReadSlide.Transition` | `TemplatePackage 原位元組無損透傳` |
+| `p:timing` / `p:animMotion` 動畫 | `PresentationSlideBuilder.AddAnimation` / `AddAnimationForLastElement` / `AddMotionPathAnimation` | `PresentationReadSlide.Animations` | `TemplatePackage 原位元組無損透傳` |
+| `MediaDataPart`（音訊 / 視訊） | `PresentationSlideBuilder.AddAudio` / `AddVideo` | `PresentationReadSlide.MediaItems` | `TemplatePackage 原位元組無損透傳` |
+| `p14:sectionLst`（區段） | `PresentationBuilder.AddSection` | `PresentationReadDocument.Sections` | `PresentationTemplateEditor.AddSection` / `RenameSection` / `RemoveSection` |
+| `p:custShowLst`（自訂放映） | `PresentationBuilder.AddCustomShow` | `PresentationReadDocument.CustomShows` | `TemplatePackage 原位元組無損透傳`（刪除投影片時自動修剪失效參照） |
+| `p:photoAlbum` / `p:kinsoku` / `p:modifyVerifier` | `PresentationBuilder.WithPhotoAlbum` / `WithKinsoku` / `WithWriteProtectionPassword` | `PresentationReadDocument.PhotoAlbum` / `Kinsoku` / `ModifyVerifier` | `TemplatePackage 原位元組無損透傳` |
+| `ThemeOverridePart` | `PresentationSlideBuilder.WithThemeOverride` | `PresentationReadSlide.ThemeOverride` | `PresentationTemplateEditor.SetThemeOverride` |
+| `FontPart` / `EmbeddedObjectPart`（`p:oleObj`） | `PresentationBuilder.AddEmbeddedFont`；`PresentationSlideBuilder.AddOleObject` | `PresentationReadDocument.EmbeddedFonts`；`PresentationReadSlide.OleObjects` | `TemplatePackage 原位元組無損透傳` |
+| PowerPoint 端 SmartArt / `ChartEx` | `PresentationSlideBuilder.AddSmartArt` / `AddExtendedChart` | `PresentationReadSlide.SmartArtDiagrams` / `ExtendedCharts` | `PresentationTemplateEditor.UpdateSmartArtNodeText`；`ChartEx` 為 `TemplatePackage 原位元組無損透傳` |
+
 ---
 
 ## 3. 安全邊界與刻意排除項目

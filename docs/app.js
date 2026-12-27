@@ -358,8 +358,8 @@
       cat: "word",
       capEn: "Native Track Changes, Content Controls, Threaded Comments & Fonts",
       capZh: "原生追蹤修訂、內容控制項、執行緒註解與混淆字型",
-      implEn: "<code>w:ins</code>/<code>w:del</code>/7 <code>*PrChange</code>/<code>MoveFrom</code>/<code>MoveTo</code>, 8 <code>w:sdt</code> kinds + <code>CustomXmlPart</code>, modern comments (<code>w15</code>/<code>w16cex</code>/<code>people</code>), <code>WordFontObfuscator</code>, <code>GlossaryDocumentPart</code>, <code>DocumentTasksPart</code>, <code>WebSettingsPart</code>, <code>MailMergeRecipientDataPart</code> &amp; <code>TemplateDataModel</code>.",
-      implZh: "<code>w:ins</code>/<code>w:del</code>、7 種 <code>*PrChange</code>、<code>MoveFrom</code>/<code>MoveTo</code>、8 類 <code>w:sdt</code> 內容控制項與 <code>CustomXmlPart</code>、現代執行緒註解、<code>WordFontObfuscator</code>（<code>FontPart</code>）、<code>Glossary</code>/<code>Tasks</code>/<code>WebSettings</code>/<code>MailMerge</code> 與零反射 <code>TemplateDataModel</code>。",
+      implEn: "<code>w:ins</code>/<code>w:del</code>/7 <code>*PrChange</code>/<code>MoveFrom</code>/<code>MoveTo</code>, <code>AddContentControl</code> (8 <code>w:sdt</code> kinds + <code>CustomXmlPart</code>), <code>AddThreadedComment</code>/<code>AddCommentReply</code>/<code>ResolveComment</code>, <code>AddEmbeddedFont</code> (<code>WordFontObfuscator</code>), <code>AddGlossaryEntry</code>, <code>AddDocumentTask</code>, <code>WithWebSettings</code>, <code>WithCoverPageProperties</code>, <code>AddAltChunkHtml</code>, <code>AddBibliographySource</code>, <code>WithMailMerge</code>, <code>AddDrawingShape</code>/<code>AddDrawingShapeGroup</code> &amp; <code>TemplateDataModel</code>.",
+      implZh: "<code>w:ins</code>/<code>w:del</code>/7 種 <code>*PrChange</code>/<code>MoveFrom</code>/<code>MoveTo</code>、<code>AddContentControl</code>（8 類 <code>w:sdt</code> + <code>CustomXmlPart</code>）、<code>AddThreadedComment</code>/<code>AddCommentReply</code>/<code>ResolveComment</code>、<code>AddEmbeddedFont</code>（<code>WordFontObfuscator</code>）、<code>AddGlossaryEntry</code>、<code>AddDocumentTask</code>、<code>WithWebSettings</code>、<code>WithCoverPageProperties</code>、<code>AddAltChunkHtml</code>、<code>AddBibliographySource</code>、<code>WithMailMerge</code>、<code>AddDrawingShape</code>/<code>AddDrawingShapeGroup</code> 與 <code>TemplateDataModel</code>。",
       fbEn: "<code>92.2%</code> <code>w:*</code> R/W parity (261/283); 0 reflection &amp; span lookups.",
       fbZh: "<code>w:*</code> 讀寫對等度 <code>92.2%</code>（261/283）；零反射且採 Span 查鍵。"
     },
@@ -367,8 +367,8 @@
       cat: "excel",
       capEn: "525-Function Excel 365 AST, Rich Data & Dynamic Arrays",
       capZh: "525 函式 Excel 365 AST、富資料型別與動態陣列",
-      implEn: "<code>SpreadsheetFormulaParser</code>/<code>Catalog</code> (525 fns incl. <code>LAMBDA</code>/<code>LET</code>/<code>XLOOKUP</code>/<code>GROUPBY</code>), <code>_xlfn.</code>/<code>xl/metadata.xml</code> (<code>XLDAPR</code> + <code>XLRICHVALUE</code>), <code>7+1</code> <code>RdRichValue*</code> parts, <code>x14:sparklineGroups</code>, Slicers, Timelines &amp; PivotCharts (<code>c:pivotSource</code>).",
-      implZh: "<code>SpreadsheetFormulaParser</code>/<code>Catalog</code>（525 函式）、<code>_xlfn.</code> 與 <code>xl/metadata.xml</code> 動態陣列／富資料指標、<code>7+1</code> <code>RdRichValue*</code> Part、走勢圖、切片器、時間軸與 PivotCharts（<code>c:pivotSource</code>）。",
+      implEn: "<code>SpreadsheetFormulaParser</code>/<code>Catalog</code> (525 fns incl. <code>LAMBDA</code>/<code>LET</code>/<code>XLOOKUP</code>/<code>GROUPBY</code>), <code>WithRichData</code> (<code>7+1</code> <code>RdRichValue*</code> + <code>xl/metadata.xml</code> <code>XLDAPR</code>/<code>XLRICHVALUE</code>), <code>AddSparklineGroup</code>, <code>AddSlicer</code>, <code>AddTimeline</code>, <code>AddPivotTable</code>/<code>AddPivotChart</code>, <code>AddChartSheet</code>, <code>AddNamedSheetView</code>, <code>AddThreadedComment</code> &amp; <code>SetRichValue</code>.",
+      implZh: "<code>SpreadsheetFormulaParser</code>/<code>Catalog</code>（525 函式）、<code>WithRichData</code>（<code>7+1</code> <code>RdRichValue*</code> + <code>xl/metadata.xml</code>）、<code>AddSparklineGroup</code>、<code>AddSlicer</code>、<code>AddTimeline</code>、<code>AddPivotTable</code>/<code>AddPivotChart</code>、<code>AddChartSheet</code>、<code>AddNamedSheetView</code>、<code>AddThreadedComment</code> 與 <code>SetRichValue</code>。",
       fbEn: "<code>85.9%</code> <code>x:*</code> R/W parity; deterministic <code>#CIRC!</code> &amp; bounds guards.",
       fbZh: "<code>x:*</code> 讀寫對等度 <code>85.9%</code>；內建 <code>#CIRC!</code> 循環與陣列上限保護。"
     },
@@ -385,8 +385,8 @@
       cat: "pptx",
       capEn: "16/16 PPT Parts, PresentationReader, Transitions & Themes",
       capZh: "16/16 PPT 專屬 Part、PresentationReader、轉場與主題",
-      implEn: "<code>PresentationReader</code> (<code>MorionDocument.ReadPresentation</code>), <code>16/16</code> PPT-specific parts (<code>0</code> stubs, incl. <code>SlideSyncDataPart</code>, <code>p:photoAlbum</code>, <code>p:tagLst</code>, <code>p188</code> comments, <code>HandoutMasterPart</code>, <code>TableStylesPart</code>), <code>187</code> <code>prstGeom</code>, <code>p14</code>/<code>p15</code>/<code>p159:morph</code>, <code>p:timing</code> &amp; <code>.thmx</code>.",
-      implZh: "<code>PresentationReader</code>（<code>MorionDocument.ReadPresentation</code>）、全部 <code>16/16</code> PPT 專屬 Part（<code>0</code> 存根，含 <code>SlideSyncDataPart</code>、<code>p:photoAlbum</code>、<code>p:tagLst</code>、<code>p188</code> 註解、<code>HandoutMasterPart</code>、<code>TableStylesPart</code>）、<code>187</code> 種幾何圖形、<code>p14</code>/<code>p15</code>/<code>p159:morph</code> 切換與 <code>.thmx</code>。",
+      implEn: "<code>PresentationReader.Read</code> (<code>16/16</code> PPT parts, <code>0</code> stubs), <code>WithViewProperties</code>, <code>WithShowProperties</code>, <code>WithHandoutMaster</code>, <code>WithPhotoAlbum</code>, <code>AddCustomShow</code>, <code>WithSlideSyncData</code>, <code>AddTag</code>, <code>AddModernComment</code>, <code>AddGroup</code>, <code>WithTransition(SlideTransitionKind.Morph)</code>, <code>AddAnimation</code>/<code>AddMotionPathAnimation</code>, <code>AddAudio</code>/<code>AddVideo</code> &amp; <code>.thmx</code>.",
+      implZh: "<code>PresentationReader.Read</code>（<code>16/16</code> PPT 專屬 Part、<code>0</code> 存根）、<code>WithViewProperties</code>、<code>WithShowProperties</code>、<code>WithHandoutMaster</code>、<code>WithPhotoAlbum</code>、<code>AddCustomShow</code>、<code>WithSlideSyncData</code>、<code>AddTag</code>、<code>AddModernComment</code>、<code>AddGroup</code>、<code>WithTransition(SlideTransitionKind.Morph)</code>、<code>AddAnimation</code>/<code>AddMotionPathAnimation</code>、<code>AddAudio</code>/<code>AddVideo</code> 與 <code>.thmx</code>。",
       fbEn: "Unified placeholder inheritance + WCAG 2.1 AA contrast &amp; overlap audit.",
       fbZh: "統一母片／版面佔位符繼承解析與 WCAG 2.1 AA 對比度稽核。"
     },
@@ -394,8 +394,8 @@
       cat: "pptx",
       capEn: "Charts V3 / ChartEx, Cross-Format SmartArt & OMML Math",
       capZh: "圖表 V3／ChartEx、跨三格式 SmartArt 與 OMML 公式",
-      implEn: "3D/Surface/OfPie/PivotCharts + <code>ExtendedChartPart</code> (<code>cx:*</code>) + embedded <code>.xlsx</code>, 5-part SmartArt (<code>dgm:*</code>/<code>dsp:*</code>) across Word/Excel/PPT (<code>SmartArtXmlCodec</code>), plus <code>MathLatexParser</code>/<code>OmmlXmlCodec</code> &amp; vector PDF math.",
-      implZh: "3D／曲面／複合圓餅／PivotCharts + <code>ExtendedChartPart</code>（<code>cx:*</code>）+ 內嵌 <code>.xlsx</code>、跨 Word／Excel／PPT 之 5-Part SmartArt（<code>SmartArtXmlCodec</code>），及雙向 LaTeX ⇄ OMML 與 PDF 向量數學。",
+      implEn: "<code>ChartBuilder</code> (<code>With3DView</code>/<code>WithOfPieSplitPosition</code>/<code>WithPivotSource</code>/<code>AddUserShape</code>/<code>WithDefaultStyleParts</code>) + <code>AddExtendedChart</code> (<code>cx:*</code>) + <code>ChartStyleXmlWriter</code>, 5-part SmartArt via <code>AddSmartArt</code>/<code>SmartArtXmlCodec</code> across Word/Excel/PPT, plus <code>MathLatexParser</code>/<code>OmmlXmlCodec</code> &amp; vector PDF math.",
+      implZh: "<code>ChartBuilder</code>（<code>With3DView</code>／<code>WithOfPieSplitPosition</code>／<code>WithPivotSource</code>／<code>AddUserShape</code>／<code>WithDefaultStyleParts</code>）+ <code>AddExtendedChart</code>（<code>cx:*</code>）+ <code>ChartStyleXmlWriter</code>、跨三格式 <code>AddSmartArt</code>/<code>SmartArtXmlCodec</code>，及雙向 LaTeX ⇄ OMML 與 PDF 向量數學。",
       fbEn: "<code>85.9%</code> <code>c:*</code> R/W parity; bounded recursion (<code>MaxDepth = 64</code>).",
       fbZh: "<code>c:*</code> 讀寫對等度 <code>85.9%</code>；遞迴深度防禦（<code>MaxDepth = 64</code>）。"
     },
@@ -630,6 +630,59 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
     Namespace = "GeneratedDocuments",
     ClassName = "ArchitectureBriefFactory"
 });`
+    },
+    {
+      id: "ooxml-advanced",
+      labelEn: "Advanced OOXML APIs",
+      labelZh: "進階 OOXML API",
+      titleEn: "Word SDT/Comments/Tasks/SmartArt, Excel Rich Data/Sparklines/Slicers & PPT 16/16 Parts",
+      titleZh: "Word SDT／註解／工作／SmartArt、Excel Rich Data／走勢圖／切片器與 PPT 16/16 Part",
+      captionEn: "Compile-verified fluent Builder + Reader round-trip using concrete Morion Document v1.0.0 OOXML APIs.",
+      captionZh: "經編譯驗證之 Morion Document v1.0.0 進階 OOXML Builder + Reader 實戰範例。",
+      code: `using Morion.Document;
+using Morion.Document.Charts;
+using Morion.Document.Diagrams;
+using Morion.Document.Presentation;
+using Morion.Document.Spreadsheet;
+using Morion.Document.Word;
+
+byte[] docx = MorionDocument.CreateWord()
+    .AddContentControl(cc => { cc.Kind = WordContentControlKind.DropDownList; cc.Tag = "status"; cc.AddListItem("Approved", "approved"); })
+    .AddParagraph("Contract terms.")
+    .AddThreadedComment("Contract terms", c => { c.Author = "Alice"; c.Text = "Verified."; }, out _)
+    .AddDocumentTask(t => { t.Title = "Sign off"; t.AssigneeName = "Bob"; })
+    .AddSmartArt(d => { d.Layout = SmartArtLayoutKind.BasicProcess; d.Nodes.Add(new SmartArtNode("1", "Draft")); })
+    .ToBytes();
+WordReadDocument wordRead = MorionDocument.ReadWordDocument(docx);
+
+byte[] xlsx = MorionDocument.CreateWorkbook()
+    .WithRichData(rd => rd.AddKeyValueRecord("Item", [("Name", ExcelRichValueKeyType.String, "Core")], "Core"))
+    .AddSheet("Q4", ws => ws
+        .AddTable(["Region", "Q1", "Q2"], [["APAC", 10, 14]])
+        .AddExcelTable("SalesTbl", "A1:C2")
+        .AddSparklineGroup(sg => sg.Add("B2:C2", "D2"))
+        .AddSlicer(s => { s.Name = "Reg"; s.TargetName = "SalesTbl"; s.SourceFieldName = "Region"; s.TableColumnIndex1Based = 1; })
+        .AddExtendedChart(new ExtendedChartModel
+        {
+            ChartType = ExtendedChartType.Waterfall,
+            Title = "Delta",
+            Series = { new ExtendedChartSeries { Name = "S1", Categories = ["Q1", "Q2"], Values = [10, 4] } }
+        }))
+    .ToBytes();
+WorkbookReadData wbRead = MorionDocument.ReadWorkbook(xlsx);
+
+byte[] pptx = MorionDocument.CreatePresentation()
+    .WithViewProperties(v => v.LastView(PresentationViewKind.SlideView))
+    .WithHandoutMaster(include: true, headerText: "Morion")
+    .AddSlide(s => s
+        .Title("Roadmap")
+        .WithTransition(SlideTransitionKind.Morph)
+        .AddGroup("Cards", 0.7, 1.4, 5.5, 2.0, g => g.AddShape(ShapeKind.RoundedRectangle, 0, 0, 5.5, 2.0))
+        .AddModernComment("Alice", "LGTM")
+        .WithSlideSyncData("srv-01"))
+    .ToBytes();
+PresentationReadDocument presRead = PresentationReader.Read(pptx);
+_ = (wordRead.ContentControls.Count, wbRead["Q4"].SparklineGroups.Count, presRead.Slides[0].Groups.Count);`
     }
   ];
 
@@ -766,7 +819,7 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
 
   function highlightCSharp(code) {
     const escaped = escapeHtml(code);
-    const tokenRe = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|@"(?:[^"]|"")*"|"(?:[^"\\]|\\.)*"|\b(?:using|var|new|true|false|null|default|await|async|for|foreach|in|out|ref|const|static|void|if|else|bool|byte|int|double|float|string|DateTimeOffset|IReadOnlyList|MorionDocument|MorionMarkdownDocument|WordTablePreset|WordTrackedRevision|InMemoryWorksheet|SpreadsheetReadValueType|SpreadsheetFormulaEvaluator|StreamingWorkbookWriter|StreamingWorkbookReader|SpreadsheetRowData|PresentationLayoutAuditReport|PdfAConformanceLevel|PdfConformanceProfile|PdfConformanceAuditReport|HtmlToPdfOptions|PdfGraphics|PdfRasterizedPage|PdfRasterizationOptions|PdfRasterImageFormat|PdfImagePixelDiffResult|MarkdownBridgeGoldenSamples|DocumentToMarkdownResult|DocumentCSharpExportResult|DocumentCSharpExportOptions|DocumentCSharpCodeStyle|DocumentCSharpImageMode)\b|\b\d+(?:_\d+)*(?:\.\d+)?f?\b)/g;
+    const tokenRe = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|@"(?:[^"]|"")*"|"(?:[^"\\]|\\.)*"|\b(?:using|var|new|true|false|null|default|await|async|for|foreach|in|out|ref|const|static|void|if|else|bool|byte|int|double|float|string|DateTimeOffset|IReadOnlyList|MorionDocument|MorionMarkdownDocument|WordTablePreset|WordTrackedRevision|WordContentControlKind|WordReadDocument|InMemoryWorksheet|SpreadsheetReadValueType|SpreadsheetFormulaEvaluator|StreamingWorkbookWriter|StreamingWorkbookReader|SpreadsheetRowData|WorkbookReadData|ExcelRichValueKeyType|SmartArtLayoutKind|SmartArtNode|ExtendedChartModel|ExtendedChartSeries|ExtendedChartType|PresentationLayoutAuditReport|PresentationReader|PresentationReadDocument|PresentationViewKind|SlideTransitionKind|ShapeKind|PdfAConformanceLevel|PdfConformanceProfile|PdfConformanceAuditReport|HtmlToPdfOptions|PdfGraphics|PdfRasterizedPage|PdfRasterizationOptions|PdfRasterImageFormat|PdfImagePixelDiffResult|MarkdownBridgeGoldenSamples|DocumentToMarkdownResult|DocumentCSharpExportResult|DocumentCSharpExportOptions|DocumentCSharpCodeStyle|DocumentCSharpImageMode)\b|\b\d+(?:_\d+)*(?:\.\d+)?f?\b)/g;
 
     const kwSet = new Set(["using", "var", "new", "true", "false", "null", "default", "await", "async", "for", "foreach", "in", "out", "ref", "const", "static", "void", "if", "else", "bool", "byte", "int", "double", "float", "string"]);
     return escaped.replace(tokenRe, (m) => {
