@@ -8,13 +8,12 @@
 
 <p align="center">
   <a href="https://www.nuget.org/packages/Morion.Document"><img alt="NuGet 版本" src="https://flat.badgen.net/nuget/v/Morion.Document?color=004880&label=NuGet&icon=nuget" /></a>
-  <img alt="版本 1.0.0" src="https://img.shields.io/badge/version-1.0.0-10B981?style=flat-square" />
-  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" />
-  <img alt="NativeAOT" src="https://img.shields.io/badge/NativeAOT-相容-059669?style=flat-square" />
-  <img alt="零 Unsafe" src="https://img.shields.io/badge/unsafe-0%20區塊-2DD4BF?style=flat-square" />
-  <img alt="零外部相依 9/10 套件" src="https://img.shields.io/badge/零外部相依-9%2F10%20套件-16A34A?style=flat-square" />
-  <img alt="測試 1,660 通過" src="https://img.shields.io/badge/測試-1%2C660%20通過-34D399?style=flat-square" />
-  <a href="LICENSE"><img alt="MITNC-1.0 授權" src="https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square" /></a>
+  <img alt=".NET 10" src="https://flat.badgen.net/badge/.NET/10.0/512BD4" />
+  <img alt="NativeAOT" src="https://flat.badgen.net/badge/NativeAOT/%E7%9B%B8%E5%AE%B9/059669" />
+  <img alt="零 Unsafe" src="https://flat.badgen.net/badge/unsafe/0%20%E5%8D%80%E5%A1%8A/2DD4BF" />
+  <img alt="零外部相依 9/10 套件" src="https://flat.badgen.net/badge/%E9%9B%B6%E5%A4%96%E9%83%A8%E7%9B%B8%E4%BE%9D/9%2F10%20%E5%A5%97%E4%BB%B6/16A34A" />
+  <img alt="測試 1,660 通過" src="https://flat.badgen.net/badge/%E6%B8%AC%E8%A9%A6/1%2C660%20%E9%80%9A%E9%81%8E/34D399" />
+  <a href="LICENSE"><img alt="MITNC-1.0 授權" src="https://flat.badgen.net/badge/license/MITNC-1.0/047857" /></a>
   <img alt="Gemini Neon" src="https://img.shields.io/badge/Built%20with-Gemini%20Neon-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" />
   <a href="https://ko-fi.com/morionl"><img alt="Support .Morion. ❤️" src="https://img.shields.io/badge/Support%20.Morion.%20%E2%9D%A4%EF%B8%8F-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" /></a>
 </p>

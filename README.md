@@ -8,13 +8,12 @@
 
 <p align="center">
   <a href="https://www.nuget.org/packages/Morion.Document"><img alt="NuGet" src="https://flat.badgen.net/nuget/v/Morion.Document?color=004880&label=NuGet&icon=nuget" /></a>
-  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-10B981?style=flat-square" />
-  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" />
-  <img alt="NativeAOT" src="https://img.shields.io/badge/NativeAOT-ready-059669?style=flat-square" />
-  <img alt="Zero Unsafe" src="https://img.shields.io/badge/unsafe-0%20blocks-2DD4BF?style=flat-square" />
-  <img alt="Core Zero External Deps" src="https://img.shields.io/badge/zero%20external%20deps-9%2F10%20pkgs-16A34A?style=flat-square" />
-  <img alt="Tests 1,660 Passed" src="https://img.shields.io/badge/tests-1%2C660%20passed-34D399?style=flat-square" />
-  <a href="LICENSE"><img alt="License MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square" /></a>
+  <img alt=".NET 10" src="https://flat.badgen.net/badge/.NET/10.0/512BD4" />
+  <img alt="NativeAOT" src="https://flat.badgen.net/badge/NativeAOT/ready/059669" />
+  <img alt="Zero Unsafe" src="https://flat.badgen.net/badge/unsafe/0%20blocks/2DD4BF" />
+  <img alt="Core Zero External Deps" src="https://flat.badgen.net/badge/zero%20external%20deps/9%2F10%20pkgs/16A34A" />
+  <img alt="Tests 1,660 Passed" src="https://flat.badgen.net/badge/tests/1%2C660%20passed/34D399" />
+  <a href="LICENSE"><img alt="License MITNC-1.0" src="https://flat.badgen.net/badge/license/MITNC-1.0/047857" /></a>
   <img alt="Built with Gemini Neon" src="https://img.shields.io/badge/Built%20with-Gemini%20Neon-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" />
   <a href="https://ko-fi.com/morionl"><img alt="Support .Morion. ❤️" src="https://img.shields.io/badge/Support%20.Morion.%20%E2%9D%A4%EF%B8%8F-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" /></a>
 </p>
