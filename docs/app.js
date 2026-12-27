@@ -801,10 +801,10 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
     if (langLabel) langLabel.textContent = lang === "zh-TW" ? "English" : "繁體中文";
 
     const readmeLink = document.getElementById("readmeLink");
-    if (readmeLink) readmeLink.setAttribute("href", lang === "zh-TW" ? "../README.zh-TW.md" : "../README.md");
+    if (readmeLink) readmeLink.setAttribute("href", lang === "zh-TW" ? "https://github.com/henry16574/MorionDocument/blob/main/README.zh-TW.md" : "https://github.com/henry16574/MorionDocument/blob/main/README.md");
 
     const footerChangelogLink = document.getElementById("footerChangelogLink");
-    if (footerChangelogLink) footerChangelogLink.setAttribute("href", lang === "zh-TW" ? "../CHANGELOG.zh-TW.md" : "../CHANGELOG.md");
+    if (footerChangelogLink) footerChangelogLink.setAttribute("href", lang === "zh-TW" ? "https://github.com/henry16574/MorionDocument/blob/main/CHANGELOG.zh-TW.md" : "https://github.com/henry16574/MorionDocument/blob/main/CHANGELOG.md");
 
     const q = `?lang=${lang}`;
     const pageLinks = [

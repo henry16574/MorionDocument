@@ -1,0 +1,145 @@
+name: Publish NuGet Packages
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional package version override (e.g., 1.0.0). Leave empty to use Directory.Build.props or tag.'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Build, test, and pack without pushing to NuGet.org'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: "publish-nuget-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  pack-and-publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve Package Version
+        id: version
+        shell: pwsh
+        run: |
+          $raw = ''
+          if ('${{ inputs.version }}' -ne '') {
+            $raw = '${{ inputs.version }}'
+          } elseif ('${{ github.event_name }}' -eq 'release') {
+            $raw = '${{ github.event.release.tag_name }}'
+          } elseif ('${{ github.ref_type }}' -eq 'tag') {
+            $raw = '${{ github.ref_name }}'
+          }
+          $ver = $raw.Trim().TrimStart('v')
+          if ($ver -ne '') {
+            Write-Host "Resolved package version: $ver"
+            "arg=-p:Version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            Write-Host "Using version from Directory.Build.props"
+            "arg=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      - name: Restore
+        run: dotnet restore MorionDocument.sln --source https://api.nuget.org/v3/index.json
+
+      - name: Build
+        run: dotnet build MorionDocument.sln -c Release --no-restore -p:ContinuousIntegrationBuild=true ${{ steps.version.outputs.arg }}
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $suites = @(
+            'tests/Morion.Document.Tests/Morion.Document.Tests.csproj',
+            'tests/Morion.Document.Graphics.Tests/Morion.Document.Graphics.Tests.csproj',
+            'tests/Morion.Document.Markdown.Tests/Morion.Document.Markdown.Tests.csproj',
+            'tests/Morion.Document.Markdown.Core.Tests/Morion.Document.Markdown.Core.Tests.csproj',
+            'tests/Morion.Document.Pdf.StandaloneTests/Morion.Document.Pdf.StandaloneTests.csproj',
+            'tests/Morion.Document.Spreadsheet.StandaloneTests/Morion.Document.Spreadsheet.StandaloneTests.csproj',
+            'tests/Morion.Document.Wordprocessing.StandaloneTests/Morion.Document.Wordprocessing.StandaloneTests.csproj',
+            'tests/Morion.Document.Presentation.StandaloneTests/Morion.Document.Presentation.StandaloneTests.csproj',
+            'tests/Morion.Document.Graphics.StandaloneTests/Morion.Document.Graphics.StandaloneTests.csproj'
+          )
+          foreach ($proj in $suites) {
+            Write-Host "=== Testing $proj ==="
+            dotnet test $proj -c Release --no-build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Pack NuGet Packages
+        run: dotnet pack MorionDocument.sln -c Release --no-build -o artifacts/nupkg -p:ContinuousIntegrationBuild=true -p:SkipMorionLocalFeedCopy=true ${{ steps.version.outputs.arg }}
+
+      - name: List Packed Packages
+        shell: pwsh
+        run: |
+          $pkgs = Get-ChildItem artifacts/nupkg -Filter '*.nupkg' | Sort-Object Name
+          $pkgs | Format-Table Name, Length -AutoSize
+          if ($pkgs.Count -ne 10) {
+            throw "Expected 10 .nupkg files in artifacts/nupkg, found $($pkgs.Count)."
+          }
+
+      - name: Upload Package Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/nupkg/*
+
+      - name: NuGet Login (Trusted Publishing)
+        if: ${{ inputs.dry_run != true }}
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: Henry.Lin
+
+      - name: Push to NuGet.org
+        if: ${{ inputs.dry_run != true }}
+        shell: pwsh
+        run: |
+          $order = @(
+            'Morion.Document.Core',
+            'Morion.Document.OoxmlCommon',
+            'Morion.Document.Wordprocessing',
+            'Morion.Document.Presentation',
+            'Morion.Document.Spreadsheet',
+            'Morion.Document.Pdf',
+            'Morion.Document',
+            'Morion.Document.Graphics',
+            'Morion.Document.Markdown.Core',
+            'Morion.Document.Markdown'
+          )
+          $all = Get-ChildItem artifacts/nupkg -Filter '*.nupkg'
+          $pushed = 0
+          foreach ($pkgId in $order) {
+            $pattern = "^$([regex]::Escape($pkgId))\.\d+.*\.nupkg$"
+            $matches = @($all | Where-Object { $_.Name -match $pattern })
+            if ($matches.Count -ne 1) {
+              throw "Expected exactly 1 package matching '$pattern', found $($matches.Count)."
+            }
+            $pkg = $matches[0]
+            Write-Host "Pushing $($pkg.Name)..."
+            dotnet nuget push $pkg.FullName --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $pushed++
+          }
+          if ($pushed -ne 10) {
+            throw "Expected to push 10 packages, pushed $pushed."
+          }
+          Write-Host "Successfully pushed $pushed packages in topological order."

@@ -2,14 +2,9 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Spreadsheet</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible SpreadsheetML (.xlsx, .xltx) standalone package in the 9-package modular Morion.Document architecture (v1.0.0): exposes the MorionSpreadsheet facade for building, reading, streaming I/O, A1 notation, 525-function formula evaluation, template editing, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible SpreadsheetML (.xlsx, .xltx) standalone package in the 10-package modular Morion.Document architecture (v1.0.0): exposes the MorionSpreadsheet facade for building, reading, streaming I/O, A1 notation, 525-function formula evaluation, template editing, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
     <PackageTags>excel;xlsx;xltx;ooxml;spreadsheetml;formula;a1-notation;templates;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
-    <RepositoryType>git</RepositoryType>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
   <ItemGroup>

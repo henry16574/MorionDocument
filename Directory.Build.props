@@ -17,7 +17,13 @@
     <Version>1.0.0</Version>
     <Authors>Morion</Authors>
     <Company>Morion</Company>
+    <Product>Morion.Document</Product>
     <Copyright>Copyright (c) 2026 Morion</Copyright>
+    <PackageProjectUrl>https://henry16574.github.io/MorionDocument/</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

@@ -41,6 +41,46 @@
       en: "Forward & reverse Markdown conversion options, outline/statistics models, asset extraction modes, and golden samples.",
       zh: "正向與反向 Markdown 轉檔選項、大綱與統計資訊模型、圖片資產抽取模式及標準測試樣本。"
     },
+    "Morion.Document.Markdown.Core": {
+      en: "Zero-dependency MorionMarkdown static facade and pipeline orchestrating CommonMark/GFM parsing, 13-family Mermaid SVG rendering, and HTML5 output.",
+      zh: "零相依 MorionMarkdown 靜態門面與管線，協調 CommonMark／GFM 解析、13 家族 Mermaid 向量 SVG 與 HTML5 輸出。"
+    },
+    "Morion.Document.Markdown.Core.ColorCodes": {
+      en: "Inline color-code literal parsing and swatch pill HTML rendering (MarkdownColorCodeEngine, MarkdownColorPillHtmlRenderer, ColorCodeFormat).",
+      zh: "行內色碼字面值解析與色塊膠囊 HTML 渲染（MarkdownColorCodeEngine、MarkdownColorPillHtmlRenderer、ColorCodeFormat）。"
+    },
+    "Morion.Document.Markdown.Core.Contracts": {
+      en: "Core Markdown parse/render option records, color-pill settings, and golden sample contracts for Morion.Document.Markdown.Core.",
+      zh: "Morion.Document.Markdown.Core 解析／渲染選項紀錄、色碼膠囊設定與標準測試樣本契約。"
+    },
+    "Morion.Document.Markdown.Core.Mermaid": {
+      en: "Mermaid diagram AST models, theme definitions, and 13-family vector SVG diagram contracts.",
+      zh: "Mermaid 圖表 AST 模型、佈景主題定義與 13 家族向量 SVG 圖表契約。"
+    },
+    "Morion.Document.Markdown.Core.Mermaid.Layout": {
+      en: "Pure-managed layout engines positioning Mermaid flowcharts, sequence, class, state, ER, Gantt, mindmap, timeline, and chart nodes.",
+      zh: "純託管 Mermaid 版面引擎，負責流程圖、循序圖、類別圖、狀態圖、ER 圖、甘特圖、心智圖、時間軸與統計圖表定位。"
+    },
+    "Morion.Document.Markdown.Core.Mermaid.Parsing": {
+      en: "Offline parsers converting Mermaid diagram source text into typed AST models across all 13 diagram families.",
+      zh: "離線 Mermaid 圖表語法解析器，將文字原始碼轉為全部 13 家族強型別 AST 模型。"
+    },
+    "Morion.Document.Markdown.Core.Mermaid.Rendering": {
+      en: "Pure-managed SVG renderers producing standalone vector graphics for all 13 Mermaid diagram families.",
+      zh: "純託管 SVG 渲染器，為全部 13 家族 Mermaid 圖表產生獨立向量圖形。"
+    },
+    "Morion.Document.Markdown.Core.Parsing": {
+      en: "Zero-reflection CommonMark 0.31 and GitHub Flavored Markdown (GFM) block and inline parsers.",
+      zh: "零反射 CommonMark 0.31 與 GitHub Flavored Markdown（GFM）區塊與行內解析器。"
+    },
+    "Morion.Document.Markdown.Core.Rendering": {
+      en: "XSS-safe HTML5 renderer emitting escaped text, sanitized URLs, tables, fenced code blocks, and inline color-code pills.",
+      zh: "防 XSS HTML5 渲染器，輸出跳脫文字、安全 URL、表格、程式碼區塊與行內色碼膠囊。"
+    },
+    "Morion.Document.Markdown.Core.Syntax": {
+      en: "Immutable MarkdownDocument AST node types for headings, paragraphs, lists, tables, fenced code blocks, links, math, and Mermaid fences.",
+      zh: "不可變 MarkdownDocument AST 節點型別，涵蓋標題、段落、清單、表格、程式碼區塊、連結、數學與 Mermaid 區塊。"
+    },
     "Morion.Document.Markdown.Workspace": {
       en: "Markdown workspace helper utilities for live preview, outline extraction, and document statistics.",
       zh: "Markdown 工作區輔助元件，提供大綱解析與文件字數／區塊統計。"

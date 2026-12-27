@@ -1,0 +1,59 @@
+name: CI Build and Test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore MorionDocument.sln --source https://api.nuget.org/v3/index.json
+
+      - name: Build
+        run: dotnet build MorionDocument.sln -c Release --no-restore -p:ContinuousIntegrationBuild=true
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $suites = @(
+            'tests/Morion.Document.Tests/Morion.Document.Tests.csproj',
+            'tests/Morion.Document.Graphics.Tests/Morion.Document.Graphics.Tests.csproj',
+            'tests/Morion.Document.Markdown.Tests/Morion.Document.Markdown.Tests.csproj',
+            'tests/Morion.Document.Markdown.Core.Tests/Morion.Document.Markdown.Core.Tests.csproj',
+            'tests/Morion.Document.Pdf.StandaloneTests/Morion.Document.Pdf.StandaloneTests.csproj',
+            'tests/Morion.Document.Spreadsheet.StandaloneTests/Morion.Document.Spreadsheet.StandaloneTests.csproj',
+            'tests/Morion.Document.Wordprocessing.StandaloneTests/Morion.Document.Wordprocessing.StandaloneTests.csproj',
+            'tests/Morion.Document.Presentation.StandaloneTests/Morion.Document.Presentation.StandaloneTests.csproj',
+            'tests/Morion.Document.Graphics.StandaloneTests/Morion.Document.Graphics.StandaloneTests.csproj'
+          )
+          foreach ($proj in $suites) {
+            Write-Host "=== Testing $proj ==="
+            dotnet test $proj -c Release --no-build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
