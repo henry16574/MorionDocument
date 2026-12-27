@@ -22,10 +22,10 @@
 | 6 | `Morion.Document.Pdf` | **僅 `Core`**（零 OOXML） | `124` | `1,549.0 KB` (`1,586,176 B`) | `MorionPdf` |
 | 7 | `Morion.Document`（傘狀） | 上述全部 6 套件 | `39` | `272.0 KB` (`278,528 B`) | `MorionDocument` |
 | 8 | `Morion.Document.Graphics` | **僅 `Pdf`** + `Morion.Graphics` | `10` | `63.5 KB` (`65,024 B`) | `PdfGraphics` |
-| 9 | `Morion.Document.Markdown.Core` | *無*（`0` 外部相依） | `31` | `564.5 KB` (`578,048 B`) | `MorionMarkdown` |
+| 9 | `Morion.Document.Markdown.Core` | *無*（`0` 外部相依） | `31` | `565.0 KB` (`578,560 B`) | `MorionMarkdown` |
 | 10 | `Morion.Document.Markdown` | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` (`342,528 B`) | `MorionMarkdownDocument` |
 
-- **獨立部署體積**：純 PDF（`Core`+`Pdf`）= `1,899.5 KB`（約 `1.86 MB`）；僅 Word = `1,675.5 KB`（約 `1.64 MB`）；僅 PPT = `2,003.5 KB`（約 `1.96 MB`）；僅 Excel = `2,692.5 KB`（約 `2.63 MB`）；獨立 `Markdown.Core` = `564.5 KB`（NativeAOT `2.49 MB`）；全部 10 套件整合 = `7,529.0 KB`（`7,709,696 bytes` / `7.35 MB`，共 `544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）。
+- **獨立部署體積**：純 PDF（`Core`+`Pdf`）= `1,899.5 KB`（約 `1.86 MB`）；僅 Word = `1,675.5 KB`（約 `1.64 MB`）；僅 PPT = `2,003.5 KB`（約 `1.96 MB`）；僅 Excel = `2,692.5 KB`（約 `2.63 MB`）；獨立 `Markdown.Core` = `565.0 KB`（NativeAOT `2.49 MB`）；全部 10 套件整合 = `7,529.5 KB`（`7,710,208 bytes` / `7.35 MB`，共 `544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）。
 - **C# 14 `extension(...)` 相容性橋接**：
   - `OoxmlThemePackageExtensions`（`OoxmlCommon`）：為純 `Core` 之 `OoxmlTheme` 補上 `Load`/`LoadFromOfficeFile`/`ToThmxBytes`/`SaveThmx`/`ToThemeXml`，並提供公開 `EnsureRegistered()` 與 `[ModuleInitializer]` 註冊 `IOoxmlThemePackageCodec`（純 PDF 模式載入非 JSON 主題拋出 `NotSupportedException` 並提示明確解決方案）。
   - `PresentationSlideInspector`（`Presentation`）：以 `extension(OoxmlPackageInspector)` 提供 `InspectPresentationSlides(string|byte[]|Stream)`，保留 `OoxmlPackageInspector` 主體於 `OoxmlCommon`。

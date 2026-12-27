@@ -8,7 +8,7 @@ Pure **.NET 10 NativeAOT** CommonMark 0.31, GitHub Flavored Markdown (GFM), 13-f
 dotnet add package Morion.Document.Markdown.Core --version 1.0.0
 ```
 
-- **Dependencies**: None (`0` external NuGet packages, `0` project references; DLL `564.5 KB`, standalone NativeAOT smoke ~`2.49 MB`)
+- **Dependencies**: None (`0` external NuGet packages, `0` project references; DLL `565.0 KB`, standalone NativeAOT smoke ~`2.49 MB`)
 - **Safety**: `net10.0` · C# 14 · `AllowUnsafeBlocks=false` · `IsAotCompatible=true` · `MITNC-1.0`
 - **Repository**: [henry16574/MorionDocument](https://github.com/henry16574/MorionDocument)
 

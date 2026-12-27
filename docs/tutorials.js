@@ -21,7 +21,7 @@
   const pdfSizeStr = formatBytes(pkgBytes.get("Morion.Document.Pdf") || 1586176);
   const umbrellaSizeStr = formatBytes(pkgBytes.get("Morion.Document") || 278528);
   const gfxSizeStr = formatBytes(pkgBytes.get("Morion.Document.Graphics") || 65024);
-  const mdCoreSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown.Core") || 578048);
+  const mdCoreSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown.Core") || 578560);
   const mdSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown") || 342528);
 
   const I18N = {

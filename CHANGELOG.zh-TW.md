@@ -6,11 +6,11 @@
 
 ## `v1.0.0`（2026-12-27）— 初始正式版（GA）
 
-`v1.0.0` 為 **Morion Document** 生態系首次正式版發佈，採用 **十套件模組化純託管 `.NET 10` NativeAOT 架構**（純託管 Release DLL 總計 **7.35 MB** / `7,529.0 KB` / `7,709,696 bytes`，`544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員），全數強制啟用 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`、`<IsAotCompatible>true</IsAotCompatible>`、`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，**`9 / 10` 個套件維持嚴格 `0` 外部 NuGet 相依**。
+`v1.0.0` 為 **Morion Document** 生態系首次正式版發佈，採用 **十套件模組化純託管 `.NET 10` NativeAOT 架構**（純託管 Release DLL 總計 **7.35 MB** / `7,529.5 KB` / `7,710,208 bytes`，`544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員），全數強制啟用 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`、`<IsAotCompatible>true</IsAotCompatible>`、`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，**`9 / 10` 個套件維持嚴格 `0` 外部 NuGet 相依**。
 
 ### 0. 十套件模組化架構、獨立公開門面與體積縮減
-- **嚴格無環分層（PDF／Graphics／Markdown.Core 零 OOXML）**：涵蓋 `Morion.Document.Core`（`350.5 KB`、0 相依）、`Morion.Document.OoxmlCommon`（`462.5 KB`、`Core`）、`Morion.Document.Wordprocessing`（`862.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Presentation`（`1,190.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Spreadsheet`（`1,879.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Pdf`（`1,549.0 KB`、**僅 `Core`**）、`Morion.Document` 傘狀套件（`272.0 KB`、引用上述全部 6 套件）、`Morion.Document.Graphics`（`63.5 KB`、**僅 `Pdf`** + `Morion.Graphics 1.1.0`）、**`Morion.Document.Markdown.Core`**（`564.5 KB`、**0 相依**，CommonMark 0.31 / GFM / 13 家族 Mermaid SVG）與 `Morion.Document.Markdown`（`334.5 KB`、`Morion.Document` + `Markdown.Core`、**`0` 外部相依**）。
-- **獨立公開門面與部署體積**：統一靜態入口 `MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf` 與 `MorionMarkdown`。純 PDF（`Core`+`Pdf`）= **`1,899.5 KB`（約 `1.86 MB`）**；僅 Word = **`1,675.5 KB`（約 `1.64 MB`）**；僅 PPT = **`2,003.5 KB`（約 `1.96 MB`）**；僅 Excel = **`2,692.5 KB`（約 `2.63 MB`）**；`Markdown.Core` = **`564.5 KB`**（NativeAOT `2.49 MB`）；全部 10 套件整合 = **`7,529.0 KB`（`7.35 MB`）**。
+- **嚴格無環分層（PDF／Graphics／Markdown.Core 零 OOXML）**：涵蓋 `Morion.Document.Core`（`350.5 KB`、0 相依）、`Morion.Document.OoxmlCommon`（`462.5 KB`、`Core`）、`Morion.Document.Wordprocessing`（`862.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Presentation`（`1,190.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Spreadsheet`（`1,879.5 KB`、`Core`+`OoxmlCommon`）、`Morion.Document.Pdf`（`1,549.0 KB`、**僅 `Core`**）、`Morion.Document` 傘狀套件（`272.0 KB`、引用上述全部 6 套件）、`Morion.Document.Graphics`（`63.5 KB`、**僅 `Pdf`** + `Morion.Graphics 1.1.0`）、**`Morion.Document.Markdown.Core`**（`565.0 KB`、**0 相依**，CommonMark 0.31 / GFM / 13 家族 Mermaid SVG）與 `Morion.Document.Markdown`（`334.5 KB`、`Morion.Document` + `Markdown.Core`、**`0` 外部相依**）。
+- **獨立公開門面與部署體積**：統一靜態入口 `MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf` 與 `MorionMarkdown`。純 PDF（`Core`+`Pdf`）= **`1,899.5 KB`（約 `1.86 MB`）**；僅 Word = **`1,675.5 KB`（約 `1.64 MB`）**；僅 PPT = **`2,003.5 KB`（約 `1.96 MB`）**；僅 Excel = **`2,692.5 KB`（約 `2.63 MB`）**；`Markdown.Core` = **`565.0 KB`**（NativeAOT `2.49 MB`）；全部 10 套件整合 = **`7,529.5 KB`（`7.35 MB`）**。
 - **保留命名空間與 C# 14 `extension(...)` 相容性橋接**：完整保留所有 `Morion.Document.*` 命名空間；透過 `OoxmlThemePackageExtensions`（`OoxmlTheme`：`Load`、`LoadFromOfficeFile`、`ToThmxBytes`、`SaveThmx`、`ToThemeXml` + 公開 `EnsureRegistered()`）、`PresentationSlideInspector`（`OoxmlPackageInspector.InspectPresentationSlides`）與 `PdfWordTableExtensions`（`WordTableBuilder` → 純 `PdfTableBuilder` / `AddFlowTable` / `FlowTable`，並繼承主題 `WordTablePreset`），在零向上耦合前提下維持 100% 原始碼相容。
 
 ### 1. 全離線非巨集 OOXML 引擎與 Read ≡ Write 對等（Open XML SDK 3.5.1 稽核）
@@ -31,7 +31,7 @@
 
 ### 4. 模組化伴隨橋接套件（`Morion.Document.Graphics` 與 `Morion.Document.Markdown`）
 - **`Morion.Document.Graphics`（`63.5 KB`、`unsafe = false`）**：由 `Morion.Graphics 1.1.0` 驅動之零 Skia 可抽換影像編解碼／濾鏡、SVG 與 PDF 頁面光柵化橋接（**僅相依 `Morion.Document.Pdf`** — 零 OOXML），透過編譯期 `Morion.Graphics.SourceGen` + 不覆寫自訂實作之 `RegisterIfUnset()` 自動註冊，並提供 `PdfGraphics`（`ToPngAsync`、`ToJpegAsync`、`RasterizePagesAsync`、`ComparePagesAsync`）與紅綠像素差異熱力圖。
-- **`Morion.Document.Markdown.Core`（`564.5 KB`、`0` 相依、`unsafe = false`）**：純 BCL 獨立 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 引擎（`MorionMarkdown` 入口）。
+- **`Morion.Document.Markdown.Core`（`565.0 KB`、`0` 相依、`unsafe = false`）**：純 BCL 獨立 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 引擎（`MorionMarkdown` 入口）。
 - **`Morion.Document.Markdown`（`334.5 KB`、`0` 外部相依、`unsafe = false`）**：雙向 NativeAOT 橋接（`Morion.Document.Markdown.Core` ⇄ `Morion.Document`），支援 CommonMark / GFM / LaTeX 數學 / 13 家族 Mermaid 向量 SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
 
 ### 5. 安全政策、獨立工作區拆分與驗收閘門

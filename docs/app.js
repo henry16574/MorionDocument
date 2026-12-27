@@ -12,7 +12,7 @@
 
   // Dynamically sync DLL sizes and type/member counts from api-data.js if available
   const apiPkgMap = new Map();
-  let totalDllBytes = 7709696;
+  let totalDllBytes = 7710208;
   let totalTypes = 988;
   let totalNamespaces = 34;
   let totalMembers = 9439;
@@ -41,7 +41,7 @@
   const pdfBytes = apiPkgMap.get("Morion.Document.Pdf")?.dllBytes || 1586176;
   const umbrellaBytes = apiPkgMap.get("Morion.Document")?.dllBytes || 278528;
   const gfxBytes = apiPkgMap.get("Morion.Document.Graphics")?.dllBytes || 65024;
-  const mdCoreBytes = apiPkgMap.get("Morion.Document.Markdown.Core")?.dllBytes || 578048;
+  const mdCoreBytes = apiPkgMap.get("Morion.Document.Markdown.Core")?.dllBytes || 578560;
   const mdBytes = apiPkgMap.get("Morion.Document.Markdown")?.dllBytes || 342528;
   const purePdfFootprint = formatBytes(coreOnlyBytes + pdfBytes);
 
@@ -185,8 +185,8 @@
       titleEn: "4. 10-Package Modular Split & Zero-External-Dep Markdown Core",
       titleZh: "4. 十套件模組化拆分與零外部相依 Markdown Core",
       badge: "9/10 Zero Deps",
-      descEn: "Standalone Pure PDF (Core + Pdf) ships in 1.86 MB (zero OOXML) and Markdown.Core in 564.5 KB (0 deps, CommonMark/GFM/13-family Mermaid). Morion.Document.Graphics (63.5 KB, Pdf only) adds PdfGraphics; Markdown (334.5 KB, 0 external deps) bridges Markdown/LaTeX/Mermaid.",
-      descZh: "獨立純 PDF（Core + Pdf）僅 1.86 MB（零 OOXML），Markdown.Core 僅 564.5 KB（零相依、支援 CommonMark／GFM／13 家族 Mermaid）。Graphics（63.5 KB、僅相依 Pdf）提供光柵；Markdown（334.5 KB、零外部相依）提供雙向轉換。",
+      descEn: "Standalone Pure PDF (Core + Pdf) ships in 1.86 MB (zero OOXML) and Markdown.Core in 565.0 KB (0 deps, CommonMark/GFM/13-family Mermaid). Morion.Document.Graphics (63.5 KB, Pdf only) adds PdfGraphics; Markdown (334.5 KB, 0 external deps) bridges Markdown/LaTeX/Mermaid.",
+      descZh: "獨立純 PDF（Core + Pdf）僅 1.86 MB（零 OOXML），Markdown.Core 僅 565.0 KB（零相依、支援 CommonMark／GFM／13 家族 Mermaid）。Graphics（63.5 KB、僅相依 Pdf）提供光柵；Markdown（334.5 KB、零外部相依）提供雙向轉換。",
       tags: ["1,660 Pass", "5/5 NativeAOT", "9/10 Zero Deps"]
     }
   ];

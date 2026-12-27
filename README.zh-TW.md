@@ -37,7 +37,7 @@
 - **全離線非巨集 OOXML SDK 3.5.1 對齊**：PresentationML PPT 專屬 `OpenXmlPart` 達 **`16 / 16`（`100.0%`）讀寫全齊、`0` 存根**並新增 `PresentationReader`（`MorionDocument.ReadPresentation`）；WordprocessingML 達 `41 / 58` 寫入／`38 / 58` 讀取（**`92.2%` `w:*` 讀寫對等**）；SpreadsheetML 達 `53 / 83` 寫入／`46 / 83` 讀取（**`85.9%` `x:*` 讀寫對等**）並支援 `7+1` 個 `RdRichValue*` Part；SmartArt（`dgm:*`/`dsp:*`）與擴充圖表（`cx:*` 及 3D／曲面／複合圓餅／PivotCharts）全面接通 Word、Excel、PowerPoint，搭配 `OoxmlCustomPropertiesCodec`、`OoxmlProtectionCrypto`、`OoxmlThumbnailCodec`、無損 `TemplatePackage` 與 `Office2021`/`Microsoft365` `OpenXmlValidator` **`0` Schema 錯誤**。
 - **525 函式 Excel 365 AST 引擎與五萬列正向串流**：離線支援 12 大分類（`LAMBDA`、`LET`、`MAP`、`REDUCE`、`SCAN`、`XLOOKUP`、`FILTER`、`SORTBY`、`UNIQUE`、`GROUPBY`、`PIVOTBY`）、`_xlfn.`/`_xlws.`/`_xlpm.` 與 `xl/metadata.xml`（`XLDAPR` + `XLRICHVALUE`）相容輸出、零 ZIP 跨表求值及 `StreamingWorkbookWriter` / `StreamingWorkbookReader`。
 - **可組合 PDF 1.7 / 2.0 引擎與企業合規**：QuestPDF 風格 `Compose` 排版、純託管 HTML5 + CSS3 → PDF、TTF/OTF CFF 字型子集與 `GSUB`/`GPOS`/BiDi 塑形、PDF/A（`1b`–`4e`）、PDF/UA-1/2、Factur-X、Annex F 線性化、純 BCL X.509/CMS PAdES（`B-B`..`B-LTA`）、真內容剝離 `ApplyPdfRedactions`、可插拔 `IPdfOcrEngine`（`3 Tr`）、防 XXE XFA 平面化、雙向 PDF ⇄ OOXML 與 `MorionDocument.ConvertToCSharp`。
-- **十套件模組化拆分與零外部相依 Markdown Core**：獨立公開門面（`MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf`、`MorionMarkdown`）讓 **純 PDF**（`Core` + `Pdf`）僅 **`1.86 MB`**（`1,899.5 KB`、零 OOXML），單一 OOXML 格式部署分別僅 **`1.64 MB`**（Word）／**`1.96 MB`**（PPT）／**`2.63 MB`**（Excel），獨立 **`Morion.Document.Markdown.Core`** 僅 **`564.5 KB`**（零相依、CommonMark + GFM + 13 家族 Mermaid SVG，NativeAOT 冒煙 `2.49 MB`）。`Morion.Document.Graphics`（`63.5 KB`，僅相依 `Pdf` + `Morion.Graphics 1.1.0`）提供 `PdfGraphics` 與差異熱力圖；`Morion.Document.Markdown`（`334.5 KB`、**零外部相依**）雙向轉換 Markdown/LaTeX/Mermaid ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
+- **十套件模組化拆分與零外部相依 Markdown Core**：獨立公開門面（`MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf`、`MorionMarkdown`）讓 **純 PDF**（`Core` + `Pdf`）僅 **`1.86 MB`**（`1,899.5 KB`、零 OOXML），單一 OOXML 格式部署分別僅 **`1.64 MB`**（Word）／**`1.96 MB`**（PPT）／**`2.63 MB`**（Excel），獨立 **`Morion.Document.Markdown.Core`** 僅 **`565.0 KB`**（零相依、CommonMark + GFM + 13 家族 Mermaid SVG，NativeAOT 冒煙 `2.49 MB`）。`Morion.Document.Graphics`（`63.5 KB`，僅相依 `Pdf` + `Morion.Graphics 1.1.0`）提供 `PdfGraphics` 與差異熱力圖；`Morion.Document.Markdown`（`334.5 KB`、**零外部相依**）雙向轉換 Markdown/LaTeX/Mermaid ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
 
 ---
 
@@ -55,10 +55,10 @@
 | 6 | **`Morion.Document.Pdf`** | **僅 `Core`** *（零 OOXML）* | `124` | `1,549.0 KB` | 獨立 `MorionPdf` 入口：PDF 1.7/2.0 `Compose`、HTML5→PDF、CFF/TTF 塑形、PDF/A（`1b`–`4e`）、PDF/UA-1/2、PAdES、真密文、OCR 與 XFA | `dotnet add package Morion.Document.Pdf --version 1.0.0` |
 | 7 | **`Morion.Document`** *（傘狀）* | 上述全部 6 套件 | `39` | `272.0 KB` | 統一 `MorionDocument` 入口、跨格式 OOXML ⇄ PDF、HTML5／C# 匯出與 `PdfWordTableExtensions` 相容橋接 | `dotnet add package Morion.Document --version 1.0.0` |
 | 8 | **`Morion.Document.Graphics`** | **僅 `Pdf`** + `Morion.Graphics` | `10` | `63.5 KB` | 零 Skia 可抽換影像編解碼／濾鏡、SVG 與 PDF 頁面光柵化（`PdfGraphics`）暨紅綠像素差異熱力圖 | `dotnet add package Morion.Document.Graphics --version 1.0.0` |
-| 9 | **`Morion.Document.Markdown.Core`** | *無*（`0` 外部相依） | `31` | `564.5 KB` | 獨立 `MorionMarkdown` 入口：CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
+| 9 | **`Morion.Document.Markdown.Core`** | *無*（`0` 外部相依） | `31` | `565.0 KB` | 獨立 `MorionMarkdown` 入口：CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
 | 10 | **`Morion.Document.Markdown`** | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` | 雙向 NativeAOT 橋接（`0` 外部相依）：CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
 
-> **全部 10 個套件 Release DLL 總計大小：** **7.35 MB**（`7,529.0 KB` / `7,709,696 bytes`，`544` 個 `.cs` 檔，`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）— 全為純託管 `net10.0` Release DLL，無需附帶任何原生動態庫。
+> **全部 10 個套件 Release DLL 總計大小：** **7.35 MB**（`7,529.5 KB` / `7,710,208 bytes`，`544` 個 `.cs` 檔，`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）— 全為純託管 `net10.0` Release DLL，無需附帶任何原生動態庫。
 
 ### 獨立部署體積與相依圖
 
@@ -69,8 +69,8 @@
 | **僅 Word** | `Core` + `OoxmlCommon` + `Wordprocessing` | **`1,675.5 KB`（約 `1.64 MB`）** |
 | **僅 PowerPoint** | `Core` + `OoxmlCommon` + `Presentation` | **`2,003.5 KB`（約 `1.96 MB`）** |
 | **僅 Excel** | `Core` + `OoxmlCommon` + `Spreadsheet` | **`2,692.5 KB`（約 `2.63 MB`）** |
-| **僅 Markdown.Core** *（零相依）* | `Markdown.Core` | **`564.5 KB`（約 `0.55 MB`）** |
-| **全部 10 套件整合** | 傘狀套件 + 6 子套件 + Graphics + Markdown.Core + Markdown | **`7,529.0 KB`（`7.35 MB`）** |
+| **僅 Markdown.Core** *（零相依）* | `Markdown.Core` | **`565.0 KB`（約 `0.55 MB`）** |
+| **全部 10 套件整合** | 傘狀套件 + 6 子套件 + Graphics + Markdown.Core + Markdown | **`7,529.5 KB`（`7.35 MB`）** |
 
 ```text
 Morion.Document.Core
