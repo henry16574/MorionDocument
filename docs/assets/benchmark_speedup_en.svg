@@ -1,0 +1,277 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 1320" width="980" height="1320" role="img" aria-label="Morion Document v1.0.0 Benchmarks — Pure .NET 10 NativeAOT vs Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071018" />
+      <stop offset="100%" stop-color="#0D1824" />
+    </linearGradient>
+    <linearGradient id="emGradV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="ambGradV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+    <linearGradient id="winGradH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+    <linearGradient id="loseGradH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#B45309" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="overallBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#047857" stop-opacity="0.06" />
+    </linearGradient>
+    <linearGradient id="sumBg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.08" />
+    </linearGradient>
+  </defs>
+  <style>
+    text { font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', Arial, sans-serif; }
+    .title { font-size: 16.5px; font-weight: 700; fill: #F8FAFC; letter-spacing: -0.2px; }
+    .subtitle { font-size: 11.5px; fill: #94A3B8; }
+    .sec-title { font-size: 12.5px; font-weight: 700; fill: #E2E8F0; }
+    .legend { font-size: 11px; font-weight: 600; fill: #CBD5E1; }
+    .axis-lbl { font-size: 10.5px; fill: #64748B; font-weight: 600; }
+    .cat-main { font-size: 11.5px; font-weight: 700; fill: #E2E8F0; }
+    .cat-sub { font-size: 10.5px; fill: #94A3B8; }
+    .cat-range { font-size: 10px; fill: #64748B; }
+    .val-em { font-size: 11.5px; font-weight: 700; fill: #6EE7B7; }
+    .val-win { font-size: 11px; font-weight: 700; fill: #6EE7B7; }
+    .val-lose { font-size: 11px; font-weight: 700; fill: #FCD34D; }
+    .row-lbl { font-size: 10.8px; font-weight: 600; fill: #E2E8F0; }
+    .row-lbl-sum { font-size: 11px; font-weight: 700; fill: #F8FAFC; }
+    .time-col { font-size: 10.5px; font-weight: 600; fill: #94A3B8; }
+    .time-col-sum { font-size: 10.5px; font-weight: 700; fill: #6EE7B7; }
+    .base-tag { font-size: 10.5px; font-weight: 700; fill: #FBBF24; }
+    .footer { font-size: 10px; fill: #64748B; }
+  </style>
+  <rect x="1" y="1" width="978" height="1318" rx="16" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.5" />
+  <text x="28" y="34" class="title">Morion Document v1.0.0 Benchmarks — Pure .NET 10 NativeAOT vs Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig</text>
+  <text x="28" y="54" class="subtitle">AMD Ryzen 7 9800X3D 4.70GHz · .NET 10 Release · BenchmarkDotNet (35/37 compared scenarios &gt;= external baseline · Overall GeoMean 4.92×)</text>
+  <text x="28" y="80" class="sec-title">1. Category Geometric Mean Speedup Across All 7 Domains (All 37 Compared Scenarios · log₂ scale · 1.0× = Baseline)</text>
+  <rect x="28" y="91.5" width="13" height="9" rx="2.5" fill="url(#emGradV)" />
+  <text x="47" y="100.0" class="legend">Morion Pure .NET 10 (Faster ≥ 1.0×)</text>
+  <line x1="284" y1="96.0" x2="300" y2="96.0" stroke="#F59E0B" stroke-width="2" stroke-dasharray="4,3" />
+  <text x="306" y="100.0" class="legend">External Baseline Library (1.0×)</text>
+  <line x1="74" y1="308.0" x2="950" y2="308.0" stroke="#334155" stroke-width="1.2" />
+  <text x="64" y="311.5" text-anchor="end" class="axis-lbl">0.5×</text>
+  <line x1="74" y1="270.8" x2="950" y2="270.8" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="6,4" opacity="0.9" />
+  <text x="64" y="274.3" text-anchor="end" class="base-tag">1.0×</text>
+  <line x1="74" y1="233.6" x2="950" y2="233.6" stroke="#1E293B" stroke-width="1" />
+  <text x="64" y="237.1" text-anchor="end" class="axis-lbl">2×</text>
+  <line x1="74" y1="196.4" x2="950" y2="196.4" stroke="#1E293B" stroke-width="1" />
+  <text x="64" y="199.9" text-anchor="end" class="axis-lbl">4×</text>
+  <line x1="74" y1="159.2" x2="950" y2="159.2" stroke="#1E293B" stroke-width="1" />
+  <text x="64" y="162.7" text-anchor="end" class="axis-lbl">8×</text>
+  <line x1="74" y1="122.0" x2="950" y2="122.0" stroke="#1E293B" stroke-width="1" />
+  <text x="64" y="125.5" text-anchor="end" class="axis-lbl">16×</text>
+  <line x1="824.0" y1="118" x2="824.0" y2="364" stroke="#334155" stroke-width="1" stroke-dasharray="4,4" />
+  <rect x="836.0" y="118" width="114.0" height="246.0" rx="10" fill="url(#overallBg)" stroke="#065F46" stroke-width="1" />
+  <rect x="107.9" y="141.2" width="38.0" height="166.8" rx="5" fill="url(#emGradV)" />
+  <text x="126.9" y="134.7" text-anchor="middle" class="val-em">111×</text>
+  <text x="126.9" y="326" text-anchor="middle" class="cat-main">PDF 1.7/2.0</text>
+  <text x="126.9" y="341" text-anchor="middle" class="cat-sub">vs Quest/Pig</text>
+  <text x="126.9" y="356" text-anchor="middle" class="cat-range">(4.9–56×)</text>
+  <rect x="213.6" y="172.9" width="38.0" height="135.1" rx="5" fill="url(#emGradV)" />
+  <text x="232.6" y="166.4" text-anchor="middle" class="val-em">6.20×</text>
+  <text x="232.6" y="326" text-anchor="middle" class="cat-main">Word</text>
+  <text x="232.6" y="341" text-anchor="middle" class="cat-sub">(.docx)</text>
+  <text x="232.6" y="356" text-anchor="middle" class="cat-range">(3.0–29×)</text>
+  <rect x="319.3" y="184.6" width="38.0" height="123.4" rx="5" fill="url(#emGradV)" />
+  <text x="338.3" y="178.1" text-anchor="middle" class="val-em">4.99×</text>
+  <text x="338.3" y="326" text-anchor="middle" class="cat-main">Excel &amp;</text>
+  <text x="338.3" y="341" text-anchor="middle" class="cat-sub">10k Stream</text>
+  <text x="338.3" y="356" text-anchor="middle" class="cat-range">(2.8–8.0×)</text>
+  <rect x="425.0" y="188.9" width="38.0" height="119.1" rx="5" fill="url(#emGradV)" />
+  <text x="444.0" y="182.4" text-anchor="middle" class="val-em">4.60×</text>
+  <text x="444.0" y="326" text-anchor="middle" class="cat-main">Zero-Skia</text>
+  <text x="444.0" y="341" text-anchor="middle" class="cat-sub">Raster &amp; Diff</text>
+  <text x="444.0" y="356" text-anchor="middle" class="cat-range">(1.9–8.5×)</text>
+  <rect x="530.7" y="199.5" width="38.0" height="108.5" rx="5" fill="url(#emGradV)" />
+  <text x="549.7" y="193.0" text-anchor="middle" class="val-em">3.78×</text>
+  <text x="549.7" y="326" text-anchor="middle" class="cat-main">PowerPoint</text>
+  <text x="549.7" y="341" text-anchor="middle" class="cat-sub">(.pptx)</text>
+  <text x="549.7" y="356" text-anchor="middle" class="cat-range">(3.2–4.5×)</text>
+  <rect x="636.4" y="205.8" width="38.0" height="102.2" rx="5" fill="url(#emGradV)" />
+  <text x="655.4" y="199.3" text-anchor="middle" class="val-em">3.36×</text>
+  <text x="655.4" y="326" text-anchor="middle" class="cat-main">Math &amp;</text>
+  <text x="655.4" y="341" text-anchor="middle" class="cat-sub">OMML</text>
+  <text x="655.4" y="356" text-anchor="middle" class="cat-range">(1.0–11×)</text>
+  <rect x="742.1" y="237.8" width="38.0" height="70.2" rx="5" fill="url(#emGradV)" />
+  <text x="761.1" y="231.3" text-anchor="middle" class="val-em">1.85×</text>
+  <text x="761.1" y="326" text-anchor="middle" class="cat-main">Markdown</text>
+  <text x="761.1" y="341" text-anchor="middle" class="cat-sub">Bridge</text>
+  <text x="761.1" y="356" text-anchor="middle" class="cat-range">(0.29–6.7×)</text>
+  <rect x="871.0" y="185.3" width="44.0" height="122.7" rx="5" fill="url(#emGradV)" />
+  <text x="893.0" y="178.8" text-anchor="middle" class="val-em">4.92×</text>
+  <text x="893.0" y="326" text-anchor="middle" class="cat-main">Overall</text>
+  <text x="893.0" y="341" text-anchor="middle" class="cat-sub">(37 tests)</text>
+  <text x="893.0" y="356" text-anchor="middle" class="cat-range">35/37 &gt;= base</text>
+  <line x1="74" y1="270.8" x2="950" y2="270.8" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="6,4" opacity="0.80" />
+  <line x1="28" y1="374" x2="952" y2="374" stroke="#1E293B" stroke-width="1.2" />
+  <text x="28" y="396.0" class="sec-title">2. PDF 1.7/2.0 Engine &amp; Zero-Skia Graphics Rasterizer: Morion vs QuestPDF / PdfPig / SkiaSharp CPU (1.0× = Baseline)</text>
+  <rect x="28" y="407.5" width="13" height="9" rx="2.5" fill="url(#winGradH)" />
+  <text x="47" y="416.0" class="legend">Morion Pure .NET 10 (Faster ≥ 1.0×)</text>
+  <rect x="284" y="407.5" width="13" height="9" rx="2.5" fill="url(#loseGradH)" />
+  <text x="303" y="416.0" class="legend">External Baseline Faster (&lt; 1.0×)</text>
+  <line x1="514" y1="412.0" x2="530" y2="412.0" stroke="#F59E0B" stroke-width="2" stroke-dasharray="4,3" />
+  <text x="536" y="416.0" class="legend">External Baseline Library (1.0×)</text>
+  <line x1="248.0" y1="452.0" x2="248.0" y2="788.0" stroke="#334155" stroke-width="1" />
+  <text x="248.0" y="445.0" text-anchor="middle" class="axis-lbl">0×</text>
+  <line x1="310.4" y1="452.0" x2="310.4" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="310.4" y="445.0" text-anchor="middle" class="axis-lbl">8×</text>
+  <line x1="372.8" y1="452.0" x2="372.8" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="372.8" y="445.0" text-anchor="middle" class="axis-lbl">16×</text>
+  <line x1="435.2" y1="452.0" x2="435.2" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="435.2" y="445.0" text-anchor="middle" class="axis-lbl">24×</text>
+  <line x1="497.6" y1="452.0" x2="497.6" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="497.6" y="445.0" text-anchor="middle" class="axis-lbl">32×</text>
+  <line x1="560.0" y1="452.0" x2="560.0" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="560.0" y="445.0" text-anchor="middle" class="axis-lbl">40×</text>
+  <line x1="622.4" y1="452.0" x2="622.4" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="622.4" y="445.0" text-anchor="middle" class="axis-lbl">48×</text>
+  <line x1="684.8" y1="452.0" x2="684.8" y2="788.0" stroke="#1E293B" stroke-width="1" />
+  <text x="684.8" y="445.0" text-anchor="middle" class="axis-lbl">56×</text>
+  <line x1="255.8" y1="452.0" x2="255.8" y2="788.0" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="5,3" opacity="0.95" />
+  <text x="874" y="445.0" text-anchor="middle" class="axis-lbl">Morion vs Baseline Time</text>
+  <text x="238.0" y="475.0" text-anchor="end" class="row-lbl">PDF Read 1p (vs PdfPig)</text>
+  <rect x="248" y="464.0" width="438.3" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="475.0" text-anchor="end" class="time-col">160 μs vs 9.01 ms</text>
+  <text x="238.0" y="501.5" text-anchor="end" class="row-lbl">PDF KPI Dashboard (vs QuestPDF)</text>
+  <rect x="248" y="490.5" width="125.2" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="501.5" text-anchor="end" class="time-col">111 μs vs 1.78 ms</text>
+  <text x="238.0" y="528.0" text-anchor="end" class="row-lbl">PDF Read 500r (vs PdfPig)</text>
+  <rect x="248" y="517.0" width="67.2" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="528.0" text-anchor="end" class="time-col">2.67 ms vs 22.98 ms</text>
+  <text x="238.0" y="554.5" text-anchor="end" class="row-lbl">Raster 300 DPI RGBA (vs SkiaSharp)</text>
+  <rect x="248" y="543.5" width="66.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="554.5" text-anchor="end" class="time-col">3.05 ms vs 25.96 ms</text>
+  <text x="238.0" y="581.0" text-anchor="end" class="row-lbl">PDF Invoice 1p (vs QuestPDF)</text>
+  <rect x="248" y="570.0" width="62.7" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="581.0" text-anchor="end" class="time-col">463 μs vs 3.72 ms</text>
+  <text x="238.0" y="607.5" text-anchor="end" class="row-lbl">Raster 150 DPI PNG (vs SkiaSharp)</text>
+  <rect x="248" y="596.5" width="51.6" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="607.5" text-anchor="end" class="time-col">8.17 ms vs 54.08 ms</text>
+  <text x="238.0" y="634.0" text-anchor="end" class="row-lbl">PDF CJK Subset Font (vs QuestPDF)</text>
+  <rect x="248" y="623.0" width="51.3" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="634.0" text-anchor="end" class="time-col">1.29 ms vs 8.48 ms</text>
+  <text x="238.0" y="660.5" text-anchor="end" class="row-lbl">PDF Report 100r (vs QuestPDF)</text>
+  <rect x="248" y="649.5" width="45.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="660.5" text-anchor="end" class="time-col">1.56 ms vs 9.07 ms</text>
+  <text x="238.0" y="687.0" text-anchor="end" class="row-lbl">Raster 96 DPI PNG (vs SkiaSharp)</text>
+  <rect x="248" y="676.0" width="42.3" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="687.0" text-anchor="end" class="time-col">4.31 ms vs 23.37 ms</text>
+  <text x="238.0" y="713.5" text-anchor="end" class="row-lbl">PDF Report 500r (vs QuestPDF)</text>
+  <rect x="248" y="702.5" width="38.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="713.5" text-anchor="end" class="time-col">8.47 ms vs 41.72 ms</text>
+  <text x="238.0" y="740.0" text-anchor="end" class="row-lbl">PixelDiff 150 DPI (vs SkiaSharp)</text>
+  <rect x="248" y="729.0" width="27.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="740.0" text-anchor="end" class="time-col">7.44 ms vs 26.26 ms</text>
+  <line x1="28" y1="753.5" x2="952" y2="753.5" stroke="#334155" stroke-width="1" stroke-dasharray="4,4" />
+  <rect x="24" y="757.0" width="932" height="26" rx="7" fill="url(#sumBg)" stroke="#047857" stroke-width="1" />
+  <text x="238.0" y="773.5" text-anchor="end" class="row-lbl-sum">PDF &amp; Graphics GeoMean (13/13)</text>
+  <rect x="248" y="762.5" width="62.0" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="773.5" text-anchor="end" class="time-col-sum">Morion &gt;= baseline on 13 / 13</text>
+  <line x1="255.8" y1="452.0" x2="255.8" y2="788.0" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5,3" opacity="0.85" />
+  <text x="693.3" y="475.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">561×</text>
+  <text x="380.2" y="501.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">161×</text>
+  <text x="322.2" y="528.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">8.62×</text>
+  <text x="321.4" y="554.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">8.52×</text>
+  <text x="317.7" y="581.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">8.03×</text>
+  <text x="306.6" y="607.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">6.62×</text>
+  <text x="306.3" y="634.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">6.58×</text>
+  <text x="300.5" y="660.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">5.83×</text>
+  <text x="297.3" y="687.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">5.42×</text>
+  <text x="293.4" y="713.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">4.93×</text>
+  <text x="282.5" y="740.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">3.53×</text>
+  <text x="317.0" y="773.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">7.94×</text>
+  <line x1="28" y1="810.0" x2="952" y2="810.0" stroke="#1E293B" stroke-width="1.2" />
+  <text x="28" y="834.0" class="sec-title">3. OOXML (Word / Excel 10k Stream / PPTX / OMML) &amp; Markdown Bridge: Morion vs Open XML SDK / Markdig</text>
+  <rect x="28" y="845.5" width="13" height="9" rx="2.5" fill="url(#winGradH)" />
+  <text x="47" y="854.0" class="legend">Morion Pure .NET 10 (Faster ≥ 1.0×)</text>
+  <rect x="284" y="845.5" width="13" height="9" rx="2.5" fill="url(#loseGradH)" />
+  <text x="303" y="854.0" class="legend">External Baseline Faster (&lt; 1.0×)</text>
+  <line x1="514" y1="850.0" x2="530" y2="850.0" stroke="#F59E0B" stroke-width="2" stroke-dasharray="4,3" />
+  <text x="536" y="854.0" class="legend">External Baseline Library (1.0×)</text>
+  <line x1="248.0" y1="890.0" x2="248.0" y2="1252.5" stroke="#334155" stroke-width="1" />
+  <text x="248.0" y="883.0" text-anchor="middle" class="axis-lbl">0×</text>
+  <line x1="306.5" y1="890.0" x2="306.5" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="306.5" y="883.0" text-anchor="middle" class="axis-lbl">4×</text>
+  <line x1="365.0" y1="890.0" x2="365.0" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="365.0" y="883.0" text-anchor="middle" class="axis-lbl">8×</text>
+  <line x1="423.5" y1="890.0" x2="423.5" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="423.5" y="883.0" text-anchor="middle" class="axis-lbl">12×</text>
+  <line x1="482.0" y1="890.0" x2="482.0" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="482.0" y="883.0" text-anchor="middle" class="axis-lbl">16×</text>
+  <line x1="540.5" y1="890.0" x2="540.5" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="540.5" y="883.0" text-anchor="middle" class="axis-lbl">20×</text>
+  <line x1="599.0" y1="890.0" x2="599.0" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="599.0" y="883.0" text-anchor="middle" class="axis-lbl">24×</text>
+  <line x1="657.5" y1="890.0" x2="657.5" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="657.5" y="883.0" text-anchor="middle" class="axis-lbl">28×</text>
+  <line x1="716.0" y1="890.0" x2="716.0" y2="1252.5" stroke="#1E293B" stroke-width="1" />
+  <text x="716.0" y="883.0" text-anchor="middle" class="axis-lbl">32×</text>
+  <line x1="262.6" y1="890.0" x2="262.6" y2="1252.5" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="5,3" opacity="0.95" />
+  <text x="874" y="883.0" text-anchor="middle" class="axis-lbl">Morion vs Baseline Time</text>
+  <text x="238.0" y="913.0" text-anchor="end" class="row-lbl">Word Create 200r (vs OpenXml)</text>
+  <rect x="248" y="902.0" width="417.7" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="913.0" text-anchor="end" class="time-col">761 μs vs 2.16 ms</text>
+  <text x="238.0" y="939.5" text-anchor="end" class="row-lbl">Word Create 20r (vs OpenXml)</text>
+  <rect x="248" y="928.5" width="165.6" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="939.5" text-anchor="end" class="time-col">241 μs vs 268 μs</text>
+  <text x="238.0" y="966.0" text-anchor="end" class="row-lbl">Excel DOM 500r (vs OpenXml)</text>
+  <rect x="248" y="955.0" width="116.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="966.0" text-anchor="end" class="time-col">297 μs vs 2.36 ms</text>
+  <text x="238.0" y="992.5" text-anchor="end" class="row-lbl">MD → PDF Rich (vs Markdig+Quest)</text>
+  <rect x="248" y="981.5" width="97.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="992.5" text-anchor="end" class="time-col">249 μs vs 1.66 ms</text>
+  <text x="238.0" y="1019.0" text-anchor="end" class="row-lbl">Excel StreamWrite 10k (vs OpenXml)</text>
+  <rect x="248" y="1008.0" width="89.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1019.0" text-anchor="end" class="time-col">4.71 ms vs 28.76 ms</text>
+  <text x="238.0" y="1045.5" text-anchor="end" class="row-lbl">PPTX Create 30s (vs OpenXml)</text>
+  <rect x="248" y="1034.5" width="66.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1045.5" text-anchor="end" class="time-col">321 μs vs 1.46 ms</text>
+  <text x="238.0" y="1072.0" text-anchor="end" class="row-lbl">Word Read 200r (vs OpenXml)</text>
+  <rect x="248" y="1061.0" width="52.4" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1072.0" text-anchor="end" class="time-col">1.42 ms vs 5.09 ms</text>
+  <text x="238.0" y="1098.5" text-anchor="end" class="row-lbl">DOCX → Markdown (vs OpenXml)</text>
+  <rect x="248" y="1087.5" width="44.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1098.5" text-anchor="end" class="time-col">1.74 ms vs 5.31 ms</text>
+  <text x="238.0" y="1125.0" text-anchor="end" class="row-lbl">Word Mustache 25r (vs OpenXml)</text>
+  <rect x="248" y="1114.0" width="43.7" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1125.0" text-anchor="end" class="time-col">200 μs vs 598 μs</text>
+  <text x="238.0" y="1151.5" text-anchor="end" class="row-lbl">Excel StreamRead 10k (vs OpenXml)</text>
+  <rect x="248" y="1140.5" width="40.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1151.5" text-anchor="end" class="time-col">13.16 ms vs 36.44 ms</text>
+  <text x="238.0" y="1178.0" text-anchor="end" class="row-lbl">MD → HTML5 Large (vs Markdig)</text>
+  <rect x="248" y="1167.0" width="30.1" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1178.0" text-anchor="end" class="time-col">251 μs vs 516 μs</text>
+  <text x="238.0" y="1204.5" text-anchor="end" class="row-lbl">OMML 12 Equations (vs OpenXml)</text>
+  <rect x="248" y="1193.5" width="15.1" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1204.5" text-anchor="end" class="time-col">91 μs vs 101 μs</text>
+  <line x1="28" y1="1218.0" x2="952" y2="1218.0" stroke="#334155" stroke-width="1" stroke-dasharray="4,4" />
+  <rect x="24" y="1221.5" width="932" height="26" rx="7" fill="url(#sumBg)" stroke="#047857" stroke-width="1" />
+  <text x="238.0" y="1238.0" text-anchor="end" class="row-lbl-sum">OOXML &amp; Markdown GeoMean (22/24)</text>
+  <rect x="248" y="1227.0" width="55.5" height="14" rx="3.5" fill="url(#winGradH)" />
+  <text x="946" y="1238.0" text-anchor="end" class="time-col-sum">Morion &gt;= baseline on 22 / 24</text>
+  <line x1="262.6" y1="890.0" x2="262.6" y2="1252.5" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5,3" opacity="0.85" />
+  <text x="672.7" y="913.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">291×</text>
+  <text x="420.6" y="939.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">111×</text>
+  <text x="371.5" y="966.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">7.97×</text>
+  <text x="352.4" y="992.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">6.66×</text>
+  <text x="344.4" y="1019.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">6.11×</text>
+  <text x="321.4" y="1045.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">4.54×</text>
+  <text x="307.4" y="1072.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">3.58×</text>
+  <text x="299.5" y="1098.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">3.04×</text>
+  <text x="298.7" y="1125.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">2.99×</text>
+  <text x="295.5" y="1151.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">2.77×</text>
+  <text x="285.1" y="1178.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">2.06×</text>
+  <text x="270.1" y="1204.5" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">1.03×</text>
+  <text x="310.5" y="1238.0" paint-order="stroke" stroke="#071018" stroke-width="4" stroke-linejoin="round" class="val-win">3.80×</text>
+  <text x="28" y="1284.5" class="footer">Note: All figures measured via BenchmarkDotNet (-c Release, [MemoryDiagnoser], [ThreadingDiagnoser]); outputs verified via Microsoft365 OpenXmlValidator &amp; PSNR/SSIM fidelity gates.</text>
+  <text x="28" y="1301.5" class="footer">Full 6-suite tables (including Median P50, P95, StdDev, Gen0/1/2, Alloc Ratio, multi-core concurrency scaling &amp; Trade-off analysis) are in BENCHMARKS.md &amp; docs/benchmarks.html.</text>
+</svg>

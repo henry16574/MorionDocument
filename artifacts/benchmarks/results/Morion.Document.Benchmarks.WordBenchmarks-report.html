@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Morion.Document.Benchmarks.WordBenchmarks-20261227-100020</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300.10253)
+AMD Ryzen 7 9800X3D 4.70GHz, 1 CPU, 16 logical and 8 physical cores
+.NET SDK 11.0.101
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  Job-IJPESX : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>IterationCount=5  LaunchCount=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                  </th><th>Categories             </th><th>Mean </th><th>Error </th><th>StdDev</th><th>Median</th><th>P95  </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Completed Work Items</th><th>Lock Contentions</th><th>Gen1</th><th>Gen2</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Word_Create_200Rows_OpenXmlSdk</td><td>Word_Create_Large_200Rows</td><td>2,156.85 &mu;s</td><td>1,430.059 &mu;s</td><td>371.382 &mu;s</td><td>1,988.89 &mu;s</td><td>2,626.31 &mu;s</td><td>1.02</td><td>0.22</td><td>2</td><td>121.0938</td><td>-</td><td>-</td><td>121.0938</td><td>121.0938</td><td>1569.88 KB</td><td>1.00</td>
+</tr><tr><td>Word_Create_200Rows_Morion</td><td>Word_Create_Large_200Rows</td><td>75.52 &mu;s</td><td>4.409 &mu;s</td><td>1.145 &mu;s</td><td>75.96 &mu;s</td><td>76.62 &mu;s</td><td>0.04</td><td>0.01</td><td>1</td><td>1.5869</td><td>-</td><td>-</td><td>0.2441</td><td>-</td><td>79.26 KB</td><td>0.05</td>
+</tr><tr><td>Word_Create_20Rows_OpenXmlSdk</td><td>Word_Create_Report_20Rows</td><td>267.63 &mu;s</td><td>97.062 &mu;s</td><td>25.207 &mu;s</td><td>270.83 &mu;s</td><td>296.13 &mu;s</td><td>1.01</td><td>0.12</td><td>2</td><td>4.8828</td><td>-</td><td>-</td><td>1.9531</td><td>-</td><td>246.61 KB</td><td>1.00</td>
+</tr><tr><td>Word_Create_20Rows_Morion</td><td>Word_Create_Report_20Rows</td><td>23.64 &mu;s</td><td>3.535 &mu;s</td><td>0.918 &mu;s</td><td>23.32 &mu;s</td><td>24.63 &mu;s</td><td>0.09</td><td>0.01</td><td>1</td><td>0.5188</td><td>-</td><td>-</td><td>-</td><td>-</td><td>26.7 KB</td><td>0.11</td>
+</tr><tr><td>Word_Merge_5Docs_OpenXmlSdk</td><td>Word_Merge_5Documents</td><td>4,040.85 &mu;s</td><td>1,070.969 &mu;s</td><td>278.127 &mu;s</td><td>3,867.10 &mu;s</td><td>4,358.58 &mu;s</td><td>1.00</td><td>0.09</td><td>2</td><td>31.2500</td><td>-</td><td>-</td><td>15.6250</td><td>-</td><td>1783.68 KB</td><td>1.00</td>
+</tr><tr><td>Word_Merge_5Docs_Morion</td><td>Word_Merge_5Documents</td><td>861.74 &mu;s</td><td>445.262 &mu;s</td><td>68.905 &mu;s</td><td>876.37 &mu;s</td><td>919.12 &mu;s</td><td>0.21</td><td>0.02</td><td>1</td><td>35.1563</td><td>-</td><td>-</td><td>23.4375</td><td>-</td><td>1834.76 KB</td><td>1.03</td>
+</tr><tr><td>Word_Read_200Rows_OpenXmlSdk</td><td>Word_Read_ExtractText_200Rows</td><td>5,091.78 &mu;s</td><td>2,460.575 &mu;s</td><td>639.004 &mu;s</td><td>5,233.66 &mu;s</td><td>5,767.07 &mu;s</td><td>1.01</td><td>0.17</td><td>2</td><td>31.2500</td><td>-</td><td>-</td><td>-</td><td>-</td><td>2297.92 KB</td><td>1.00</td>
+</tr><tr><td>Word_Read_200Rows_Morion</td><td>Word_Read_ExtractText_200Rows</td><td>1,421.04 &mu;s</td><td>1,368.074 &mu;s</td><td>355.285 &mu;s</td><td>1,252.49 &mu;s</td><td>1,814.42 &mu;s</td><td>0.28</td><td>0.07</td><td>1</td><td>46.8750</td><td>-</td><td>-</td><td>31.2500</td><td>-</td><td>2602.98 KB</td><td>1.13</td>
+</tr><tr><td>Word_Read_20Rows_OpenXmlSdk</td><td>Word_Read_ExtractText_20Rows</td><td>1,050.90 &mu;s</td><td>246.221 &mu;s</td><td>63.943 &mu;s</td><td>1,050.25 &mu;s</td><td>1,129.88 &mu;s</td><td>1.00</td><td>0.08</td><td>2</td><td>7.8125</td><td>-</td><td>-</td><td>-</td><td>-</td><td>502.02 KB</td><td>1.00</td>
+</tr><tr><td>Word_Read_20Rows_Morion</td><td>Word_Read_ExtractText_20Rows</td><td>299.17 &mu;s</td><td>66.765 &mu;s</td><td>17.339 &mu;s</td><td>305.90 &mu;s</td><td>314.54 &mu;s</td><td>0.29</td><td>0.02</td><td>1</td><td>9.7656</td><td>-</td><td>-</td><td>3.9063</td><td>-</td><td>527.48 KB</td><td>1.05</td>
+</tr><tr><td>Word_Template_Bind_OpenXmlSdk</td><td>Word_Template_Bind_25Items</td><td>597.86 &mu;s</td><td>1,594.227 &mu;s</td><td>246.708 &mu;s</td><td>506.32 &mu;s</td><td>897.53 &mu;s</td><td>1.11</td><td>0.53</td><td>2</td><td>3.9063</td><td>-</td><td>-</td><td>-</td><td>-</td><td>372.84 KB</td><td>1.00</td>
+</tr><tr><td>Word_Template_Bind_Morion</td><td>Word_Template_Bind_25Items</td><td>199.89 &mu;s</td><td>59.455 &mu;s</td><td>15.440 &mu;s</td><td>201.04 &mu;s</td><td>215.39 &mu;s</td><td>0.37</td><td>0.11</td><td>1</td><td>7.8125</td><td>-</td><td>-</td><td>1.9531</td><td>-</td><td>405.81 KB</td><td>1.09</td>
+</tr></tbody></table>
+</body>
+</html>

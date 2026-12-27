@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Morion.Document.Core</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Pure .NET 10 NativeAOT-compatible core primitives, enums, metadata, XML security, image contracts, chart/theme/math AST models, and C# export helpers for Morion.Document (v1.0.0) with zero external dependencies.</Description>
+    <PackageTags>document;core;ooxml;pdf;theme;math;latex;charts;aot;nativeaot;net10;morion</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Morion.Document.OoxmlCommon" />
+    <InternalsVisibleTo Include="Morion.Document.Wordprocessing" />
+    <InternalsVisibleTo Include="Morion.Document.Presentation" />
+    <InternalsVisibleTo Include="Morion.Document.Spreadsheet" />
+    <InternalsVisibleTo Include="Morion.Document.Pdf" />
+    <InternalsVisibleTo Include="Morion.Document" />
+    <InternalsVisibleTo Include="Morion.Document.Tests" />
+  </ItemGroup>
+</Project>

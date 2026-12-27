@@ -1,0 +1,153 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Morion.Document.Pdf;
+
+namespace Morion.Document.Tests;
+
+/// <summary>
+/// 驗證 Stage B1 (PDF/A 2b..3a 與 PDF/UA-1 合規稽核器) 與 Stage B2 (OCG 可選內容圖層讀寫)。
+/// </summary>
+[TestClass]
+public sealed class PdfConformanceAuditorAndOcgTests
+{
+    [TestMethod]
+    public void AuditPdfConformance_GivenPdfA2bDocument_WhenAudited_ThenCompliant()
+    {
+        byte[] pdf = MorionDocument.CreatePdf()
+            .WithMetadata(m => m.Title("Archive Invoice").Author("Morion"))
+            .WithPdfAConformance(PdfAConformanceLevel.PdfA2b)
+            .Compose(c => c.Text("Deterministic archival body text"))
+            .ToBytes();
+
+        PdfConformanceAuditReport report = MorionDocument.AuditPdfConformance(pdf, PdfConformanceProfile.PdfA2b);
+
+        Assert.IsTrue(report.IsCompliant, string.Join("; ", report.Findings));
+        Assert.AreEqual(0, report.ErrorCount);
+        Assert.IsTrue(report.HasXmpMetadata);
+        Assert.IsTrue(report.HasOutputIntent);
+        Assert.IsFalse(report.HasNonEmbeddedFonts);
+    }
+
+    [TestMethod]
+    public void AuditPdfConformance_GivenPdfUa1Document_WhenAudited_ThenCompliant()
+    {
+        byte[] pdf = MorionDocument.CreatePdf()
+            .WithMetadata(m => m.Title("Accessible Handbook").Author("Morion"))
+            .WithPdfUaConformance("zh-TW")
+            .Compose(c => c.Column(col =>
+            {
+                col.Item().SemanticHeading(1).Text("Accessible Section");
+                col.Item().SemanticParagraph().Text("Body paragraph mapped to structure tree.");
+            }))
+            .ToBytes();
+
+        PdfConformanceAuditReport report = MorionDocument.AuditPdfConformance(pdf, PdfConformanceProfile.PdfUa1);
+
+        Assert.IsTrue(report.IsCompliant, string.Join("; ", report.Findings));
+        Assert.IsTrue(report.HasStructTreeRoot);
+        Assert.IsTrue(report.HasMarkInfoMarked);
+        Assert.IsTrue(report.HasLang);
+        Assert.IsTrue(report.DisplayDocTitle);
+    }
+
+    [TestMethod]
+    public void AuditPdfConformance_GivenPlainDocumentAuditedAgainstPdfUa1_WhenAudited_ThenReportsStructureAndMetadataErrors()
+    {
+        byte[] pdf = MorionDocument.CreatePdf()
+            .AddParagraph("Plain untagged document")
+            .ToBytes();
+
+        PdfConformanceAuditReport report = MorionDocument.AuditPdfConformance(pdf, PdfConformanceProfile.PdfUa1);
+
+        Assert.IsFalse(report.IsCompliant);
+        Assert.IsTrue(report.ErrorCount >= 3);
+        Assert.IsFalse(report.HasStructTreeRoot);
+        Assert.IsFalse(report.HasLang);
+    }
+
+    [TestMethod]
+    public void AuditPdfConformance_GivenLinearizedPdf_WhenAudited_ThenDetectsLinearizedFlag()
+    {
+        byte[] pdf = MorionDocument.CreatePdf()
+            .WithMetadata(m => m.Title("Linearized Archive"))
+            .WithPdfAConformance(PdfAConformanceLevel.PdfA3b)
+            .WithLinearization(true)
+            .Compose(c => c.Text("Fast Web View enabled"))
+            .ToBytes();
+
+        PdfConformanceAuditReport report = MorionDocument.AuditPdfConformance(pdf, PdfConformanceProfile.PdfA3b);
+
+        Assert.IsTrue(report.IsCompliant, string.Join("; ", report.Findings));
+        Assert.IsTrue(report.IsLinearized);
+    }
+
+    [TestMethod]
+    public async Task OptionalContentLayers_GivenDefinedLayers_WhenWrittenReadAndToggled_ThenRoundTripsCleanly()
+    {
+        byte[] pdf = MorionDocument.CreatePdf()
+            .DefineLayer("guides", "Designer Guides", visibleByDefault: true)
+            .DefineLayer("draft", "Watermark Draft", visibleByDefault: false, printable: false)
+            .Compose(c => c.Column(col =>
+            {
+                col.Item().OptionalLayer("guides").Text("Grid guide overlay");
+                col.Item().OptionalLayer("draft").Text("DRAFT STAMP");
+                col.Item().Text("Base content always visible");
+            }))
+            .ToBytes();
+
+        using (PdfReaderDocument doc = PdfReaderDocument.Open(pdf))
+        {
+            Assert.IsTrue(doc.Catalog?.ContainsKey("OCProperties") == true);
+            PdfReaderPage page = doc.GetPage(1);
+            Assert.IsTrue(page.PageDict.TryGet("Contents", out PdfObject? rawContents));
+            string contentOps = Encoding.Latin1.GetString(doc.GetStreamBytes(doc.ResolveStream(rawContents)!));
+            Assert.IsTrue(contentOps.Contains("/OC /OC1 BDC", System.StringComparison.Ordinal));
+            Assert.IsTrue(contentOps.Contains("/OC /OC2 BDC", System.StringComparison.Ordinal));
+            Assert.IsTrue(contentOps.Contains("EMC", System.StringComparison.Ordinal));
+        }
+
+        IReadOnlyList<PdfOptionalLayerInfo> layers = MorionDocument.ReadPdfOptionalLayers(pdf);
+        Assert.AreEqual(2, layers.Count);
+        Assert.AreEqual("Designer Guides", layers[0].Name);
+        Assert.IsTrue(layers[0].IsVisibleByDefault);
+        Assert.AreEqual("Watermark Draft", layers[1].Name);
+        Assert.IsFalse(layers[1].IsVisibleByDefault);
+
+        byte[] updated = MorionDocument.SetPdfOptionalLayerVisibility(pdf, new Dictionary<string, bool>
+        {
+            ["Designer Guides"] = false,
+            ["Watermark Draft"] = true
+        });
+
+        IReadOnlyList<PdfOptionalLayerInfo> reloaded = MorionDocument.ReadPdfOptionalLayers(updated);
+        Assert.AreEqual(2, reloaded.Count);
+        Assert.IsFalse(reloaded[0].IsVisibleByDefault);
+        Assert.IsTrue(reloaded[1].IsVisibleByDefault);
+
+        string tempDir = Path.Combine(Path.GetTempPath(), "MorionDoc_OcgAsyncTests");
+        Directory.CreateDirectory(tempDir);
+        string srcPath = Path.Combine(tempDir, "in.pdf");
+        string outPath = Path.Combine(tempDir, "out.pdf");
+        try
+        {
+            await File.WriteAllBytesAsync(srcPath, pdf);
+            PdfConformanceAuditReport asyncAudit = await MorionDocument.AuditPdfConformanceAsync(srcPath, PdfConformanceProfile.PdfA2b);
+            Assert.IsFalse(asyncAudit.IsCompliant);
+
+            IReadOnlyList<PdfOptionalLayerInfo> asyncLayers = await MorionDocument.ReadPdfOptionalLayersAsync(srcPath);
+            Assert.AreEqual(2, asyncLayers.Count);
+
+            await MorionDocument.SetPdfOptionalLayerVisibilityAsync(
+                srcPath, outPath, new Dictionary<string, bool> { ["Watermark Draft"] = true });
+            IReadOnlyList<PdfOptionalLayerInfo> asyncAfter = await MorionDocument.ReadPdfOptionalLayersAsync(outPath);
+            Assert.IsTrue(asyncAfter[1].IsVisibleByDefault);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+}

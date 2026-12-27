@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Morion.Document.Benchmarks.PresentationAndMathBenchmarks-20261227-095640</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.15.8, Windows 11 (10.0.26300.10253)
+AMD Ryzen 7 9800X3D 4.70GHz, 1 CPU, 16 logical and 8 physical cores
+.NET SDK 11.0.101
+  [Host]     : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  Job-IJPESX : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>IterationCount=5  LaunchCount=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                         </th><th>Categories                </th><th>Mean  </th><th>Error  </th><th>StdDev</th><th>Median</th><th>P95   </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Completed Work Items</th><th>Lock Contentions</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Math_Omml_ExtractRuns_OpenXmlSdk</td><td>Math_Omml_Decode_12Presets</td><td>180.524 &mu;s</td><td>12.8890 &mu;s</td><td>1.9946 &mu;s</td><td>180.247 &mu;s</td><td>182.789 &mu;s</td><td>1.00</td><td>0.01</td><td>2</td><td>8.0566</td><td>-</td><td>-</td><td>0.4883</td><td>397.56 KB</td><td>1.00</td>
+</tr><tr><td>Math_OmmlToLatex_12Presets_Morion</td><td>Math_Omml_Decode_12Presets</td><td>16.486 &mu;s</td><td>8.9978 &mu;s</td><td>2.3367 &mu;s</td><td>16.314 &mu;s</td><td>19.524 &mu;s</td><td>0.09</td><td>0.01</td><td>1</td><td>0.9308</td><td>-</td><td>-</td><td>-</td><td>45.88 KB</td><td>0.12</td>
+</tr><tr><td>Math_Omml_ParseDom_OpenXmlSdk</td><td>Math_Omml_Encode_12Presets</td><td>9.636 &mu;s</td><td>3.4444 &mu;s</td><td>0.8945 &mu;s</td><td>9.214 &mu;s</td><td>10.796 &mu;s</td><td>1.01</td><td>0.12</td><td>1</td><td>2.5635</td><td>-</td><td>-</td><td>0.0916</td><td>126.09 KB</td><td>1.00</td>
+</tr><tr><td>Math_LatexToOmml_12Presets_Morion</td><td>Math_Omml_Encode_12Presets</td><td>9.344 &mu;s</td><td>0.3701 &mu;s</td><td>0.0573 &mu;s</td><td>9.339 &mu;s</td><td>9.407 &mu;s</td><td>0.98</td><td>0.08</td><td>1</td><td>0.8698</td><td>-</td><td>-</td><td>-</td><td>43.03 KB</td><td>0.34</td>
+</tr><tr><td>Math_ApplyPdfEquations_Morion</td><td>Math_PdfVectorEquations_4Presets</td><td>172.465 &mu;s</td><td>179.3062 &mu;s</td><td>46.5652 &mu;s</td><td>160.033 &mu;s</td><td>234.994 &mu;s</td><td>?</td><td>?</td><td>1</td><td>3.9063</td><td>-</td><td>-</td><td>-</td><td>203.86 KB</td><td>?</td>
+</tr><tr><td>PowerPoint_Create_10Slides_OpenXmlSdk</td><td>PowerPoint_Create_10Slides</td><td>445.455 &mu;s</td><td>34.9483 &mu;s</td><td>5.4083 &mu;s</td><td>445.062 &mu;s</td><td>450.934 &mu;s</td><td>1.00</td><td>0.02</td><td>2</td><td>9.7656</td><td>-</td><td>-</td><td>3.9063</td><td>533 KB</td><td>1.00</td>
+</tr><tr><td>PowerPoint_Create_10Slides_Morion</td><td>PowerPoint_Create_10Slides</td><td>139.802 &mu;s</td><td>5.8583 &mu;s</td><td>0.9066 &mu;s</td><td>139.534 &mu;s</td><td>140.885 &mu;s</td><td>0.31</td><td>0.00</td><td>1</td><td>1.4648</td><td>-</td><td>-</td><td>-</td><td>82.24 KB</td><td>0.15</td>
+</tr><tr><td>PowerPoint_Create_30Slides_OpenXmlSdk</td><td>PowerPoint_Create_30Slides</td><td>1,459.909 &mu;s</td><td>274.6857 &mu;s</td><td>71.3350 &mu;s</td><td>1,436.661 &mu;s</td><td>1,548.697 &mu;s</td><td>1.00</td><td>0.06</td><td>2</td><td>27.3438</td><td>-</td><td>-</td><td>21.4844</td><td>1460.32 KB</td><td>1.00</td>
+</tr><tr><td>PowerPoint_Create_30Slides_Morion</td><td>PowerPoint_Create_30Slides</td><td>321.386 &mu;s</td><td>10.6376 &mu;s</td><td>2.7625 &mu;s</td><td>320.724 &mu;s</td><td>324.926 &mu;s</td><td>0.22</td><td>0.01</td><td>1</td><td>3.4180</td><td>-</td><td>-</td><td>-</td><td>169.63 KB</td><td>0.12</td>
+</tr><tr><td>PowerPoint_Read_10Slides_OpenXmlSdk</td><td>PowerPoint_Read_10Slides</td><td>1,901.584 &mu;s</td><td>270.0948 &mu;s</td><td>41.7975 &mu;s</td><td>1,894.599 &mu;s</td><td>1,949.212 &mu;s</td><td>1.00</td><td>0.03</td><td>2</td><td>31.2500</td><td>-</td><td>-</td><td>7.8125</td><td>1877.66 KB</td><td>1.00</td>
+</tr><tr><td>PowerPoint_Read_10Slides_Morion</td><td>PowerPoint_Read_10Slides</td><td>459.110 &mu;s</td><td>136.8624 &mu;s</td><td>35.5427 &mu;s</td><td>443.860 &mu;s</td><td>498.308 &mu;s</td><td>0.24</td><td>0.02</td><td>1</td><td>27.3438</td><td>-</td><td>-</td><td>1.9531</td><td>1399.77 KB</td><td>0.75</td>
+</tr><tr><td>PowerPoint_Read_30Slides_OpenXmlSdk</td><td>PowerPoint_Read_30Slides</td><td>4,368.782 &mu;s</td><td>1,190.7852 &mu;s</td><td>309.2431 &mu;s</td><td>4,188.461 &mu;s</td><td>4,775.653 &mu;s</td><td>1.00</td><td>0.09</td><td>2</td><td>78.1250</td><td>-</td><td>-</td><td>31.2500</td><td>4403.69 KB</td><td>1.00</td>
+</tr><tr><td>PowerPoint_Read_30Slides_Morion</td><td>PowerPoint_Read_30Slides</td><td>1,285.216 &mu;s</td><td>874.7624 &mu;s</td><td>135.3705 &mu;s</td><td>1,330.013 &mu;s</td><td>1,386.061 &mu;s</td><td>0.30</td><td>0.03</td><td>1</td><td>54.6875</td><td>-</td><td>-</td><td>39.0625</td><td>3035.61 KB</td><td>0.69</td>
+</tr></tbody></table>
+</body>
+</html>

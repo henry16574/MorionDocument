@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Morion.Document.Pdf</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Pure .NET 10 NativeAOT-compatible PDF 1.7/2.0 standalone engine in the 9-package modular Morion.Document architecture (v1.0.0) with zero OOXML or external dependencies: exposes the MorionPdf facade for composable layout, HTML-to-PDF, reader/writer, text patching, true content-stripping redaction, AcroForm, encryption, PAdES X.509/CMS signatures, OCR/rasterization contracts, and vector math rendering.</Description>
+    <PackageTags>pdf;pdf2;pades;redaction;acroform;annotations;html-to-pdf;ocr;rasterize;aot;nativeaot;net10;morion</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Morion.Document.Core\Morion.Document.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Morion.Document" />
+    <InternalsVisibleTo Include="Morion.Document.Graphics" />
+    <InternalsVisibleTo Include="Morion.Document.Tests" />
+  </ItemGroup>
+</Project>

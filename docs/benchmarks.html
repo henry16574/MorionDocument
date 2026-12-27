@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benchmarks, Fidelity &amp; Conformance — Morion Document v1.0.0</title>
+  <meta name="description" content="Reproducible BenchmarkDotNet speed &amp; memory benchmarks (vs Open XML SDK, QuestPDF, PdfPig, SkiaSharp CPU, and Markdig), 1:1 visual &amp; structural fidelity gates (PSNR/SSIM), and public standards conformance suites for Morion Document v1.0.0." />
+  <link rel="icon" type="image/svg+xml" href="assets/morion_document_icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="benchmarks.css" />
+</head>
+<body class="bench-body">
+  <div class="ambient-glow glow-cyan" aria-hidden="true"></div>
+  <div class="ambient-glow glow-indigo" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a id="brandHomeLink" class="brand" href="index.html" aria-label="Morion Document Home">
+        <img src="assets/morion_document_icon.svg" alt="Morion Document Logo" class="brand-icon" width="34" height="34" />
+        <span class="brand-text">Morion Document</span>
+        <span class="badge-version">v1.0.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a id="navOverview" href="index.html" data-i18n="nav.overview">Overview</a>
+        <a id="navTutorials" href="tutorials.html" data-i18n="nav.tutorials">Tutorials</a>
+        <a id="navBenchmarks" href="benchmarks.html" class="nav-active" data-i18n="nav.benchmarks">Benchmarks</a>
+        <a id="navApi" href="api.html" data-i18n="nav.apiDocs">API Docs</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <label class="search-wrap" aria-label="Search benchmarks">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input id="globalSearch" type="search" autocomplete="off" placeholder="Search PDF, DOCX, 525-fn, Raster, Markdown..." data-i18n-placeholder="nav.searchPlaceholder" />
+        </label>
+
+        <button id="langToggle" class="icon-pill" type="button" aria-label="Switch language">
+          <span class="pill-dot"></span>
+          <span id="langLabel">繁體中文</span>
+        </button>
+
+        <button id="themeToggle" class="icon-pill icon-only" type="button" aria-label="Toggle color theme" title="Toggle Dark/Light Theme">
+          <span id="themeIcon" aria-hidden="true">☀</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="bench-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-pulse"></span>
+          <span data-i18n="hero.eyebrow">REPRODUCIBLE BENCHMARKS · SPEED · MEMORY/GC · FIDELITY · CONFORMANCE</span>
+        </div>
+
+        <h1 class="bench-title" data-i18n="hero.title">
+          Speed Benchmarks, Visual Fidelity &amp; Standards Conformance
+        </h1>
+        <p class="bench-subtitle" data-i18n="hero.subtitle">
+          Measured directly via BenchmarkDotNet ([MemoryDiagnoser] + [ThreadingDiagnoser], P50/P95) against DocumentFormat.OpenXml, QuestPDF, UglyToad.PdfPig, SkiaSharp CPU, and Markdig.
+        </p>
+
+        <div id="envStrip" class="env-strip" aria-label="Measurement Environment"></div>
+
+        <div class="kpi-strip bench-kpi-strip" id="kpiStrip">
+          <div class="kpi-card glass-subtle">
+            <strong class="kpi-val" id="kpiSpeedVal">—</strong>
+            <span class="kpi-lbl" id="kpiSpeedLbl" data-i18n="kpi.speed">Speed Benchmarks</span>
+          </div>
+          <div class="kpi-card glass-subtle">
+            <strong class="kpi-val kpi-pass" id="kpiFidelityVal">—</strong>
+            <span class="kpi-lbl" id="kpiFidelityLbl" data-i18n="kpi.fidelity">Fidelity Gates Passed</span>
+          </div>
+          <div class="kpi-card glass-subtle">
+            <strong class="kpi-val kpi-pass" id="kpiConformanceVal">—</strong>
+            <span class="kpi-lbl" id="kpiConformanceLbl" data-i18n="kpi.conformance">Public Standards Passed</span>
+          </div>
+          <a href="#repro" class="kpi-card glass-subtle kpi-link">
+            <strong class="kpi-val" id="kpiReproVal">--verify / --fidelity</strong>
+            <span class="kpi-lbl" data-i18n="kpi.repro">Reproducible CLI</span>
+          </a>
+        </div>
+
+        <div class="pillar-nav" role="navigation" aria-label="Benchmark Sections">
+          <a href="#speed" class="pillar-pill" data-i18n="pillars.speed">1. Speed &amp; Memory Benchmarks</a>
+          <a href="#fidelity" class="pillar-pill" data-i18n="pillars.fidelity">2. Fidelity Verification</a>
+          <a href="#conformance" class="pillar-pill" data-i18n="pillars.conformance">3. Public Standards</a>
+          <a href="#repro" class="pillar-pill" data-i18n="pillars.repro">4. Reproducible CLI</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: SPEED & MEMORY BENCHMARKS -->
+    <section id="speed" class="section bench-section">
+      <div class="container">
+        <div class="section-head bench-section-head">
+          <div>
+            <h2 class="section-title" data-i18n="speed.title">Speed &amp; Memory Efficiency Benchmarks</h2>
+            <p class="section-sub" data-i18n="speed.subtitle">
+              Pure .NET 10 Morion Document, Graphics &amp; Markdown vs Open XML SDK, QuestPDF, PdfPig, SkiaSharp CPU &amp; Markdig (Ratio &lt; 1.00 = faster than external baseline).
+            </p>
+          </div>
+          <div class="mode-switch" id="speedModeSwitch" role="group" aria-label="Comparison Filter">
+            <button type="button" class="mode-btn active" data-mode="all" data-i18n="speed.modeAll">All</button>
+            <button type="button" class="mode-btn" data-mode="compared" data-i18n="speed.modeCompared">vs Baselines</button>
+            <button type="button" class="mode-btn" data-mode="scalability" data-i18n="speed.modeScalability">Scalability</button>
+            <button type="button" class="mode-btn" data-mode="standalone" data-i18n="speed.modeStandalone">Standalone</button>
+          </div>
+        </div>
+
+        <div class="filter-bar glass-subtle">
+          <div class="filter-pills" id="speedCategoryPills"></div>
+          <div class="filter-right">
+            <input id="speedSearch" type="search" class="matrix-search" placeholder="Filter scenario or method..." data-i18n-placeholder="speed.searchPlaceholder" />
+            <span id="speedCount" class="count-pill">0</span>
+          </div>
+        </div>
+
+        <div id="speedGroupsContainer" class="speed-cards-list"></div>
+        <div id="speedEmpty" class="matrix-empty glass-card hidden" data-i18n="speed.noResults">
+          No matching speed benchmarks for the current filter.
+        </div>
+
+        <!-- Multi-Core Batch Concurrency Stress Matrix -->
+        <div id="batchThroughputBlock" class="cross-os-card glass-card hidden">
+          <div class="cross-os-head">
+            <div>
+              <span class="env-badge" id="batchThroughputEnv">Multi-Core Batch Throughput</span>
+              <h3 class="cross-os-title" data-i18n="speed.batchTitle">Multi-Core Concurrency &amp; Batch Throughput (1T vs All Cores)</h3>
+              <p class="cross-os-sub" data-i18n="speed.batchSub">
+                End-to-end single-thread (Seq 1T) vs parallel all-core (Par All) batch scaling across PDF, Word, Excel Streaming, 525-Formula Engine, 150 DPI PDF Rasterization, and Markdown from artifacts/benchmarks/results/BatchDocumentThroughput-report.md (--batch-throughput).
+              </p>
+            </div>
+          </div>
+          <div class="table-wrap-inner">
+            <table class="bench-table compact-table">
+              <thead>
+                <tr>
+                  <th data-i18n="speed.bColWorkload">Workload</th>
+                  <th data-i18n="speed.bColScenario">Scenario</th>
+                  <th class="num-col" data-i18n="speed.bColTotal">Total (ms)</th>
+                  <th class="num-col" data-i18n="speed.bColMsOp">ms/op</th>
+                  <th class="num-col" data-i18n="speed.bColTp">Throughput (ops/s)</th>
+                  <th class="num-col" data-i18n="speed.bColSpeedup">Speedup</th>
+                  <th class="num-col" data-i18n="speed.bColCores">Active Cores</th>
+                  <th class="num-col" data-i18n="speed.bColAlloc">Alloc (MB)</th>
+                  <th class="num-col" data-i18n="speed.bColGc">GC (0/1/2)</th>
+                </tr>
+              </thead>
+              <tbody id="batchThroughputBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: FIDELITY VERIFICATION -->
+    <section id="fidelity" class="section bench-section">
+      <div class="container">
+        <div class="section-head bench-section-head">
+          <div>
+            <h2 class="section-title" data-i18n="fidelity.title">Output Parity &amp; Visual Fidelity Verification</h2>
+            <p class="section-sub" data-i18n="fidelity.subtitle">
+              1:1 visual &amp; structural parity gates measured with PSNR, SSIM, character/cell/row exactness, lossless linearization, and round-trip audits against SkiaSharp, QuestPDF, PdfPig, and Open XML SDK.
+            </p>
+          </div>
+        </div>
+
+        <div class="filter-bar glass-subtle">
+          <div class="filter-pills" id="fidelityCategoryPills"></div>
+          <div class="filter-right">
+            <input id="fidelitySearch" type="search" class="matrix-search" placeholder="Filter fidelity cases..." data-i18n-placeholder="fidelity.searchPlaceholder" />
+            <span id="fidelityCount" class="count-pill">0</span>
+          </div>
+        </div>
+
+        <div class="table-wrap glass-card">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th data-i18n="fidelity.colCase">Case</th>
+                <th data-i18n="fidelity.colTarget">Target</th>
+                <th data-i18n="fidelity.colStatus">Status</th>
+                <th data-i18n="fidelity.colKeyMetrics">Key Metrics</th>
+                <th data-i18n="fidelity.colDetails">Measured Details</th>
+              </tr>
+            </thead>
+            <tbody id="fidelityBody"></tbody>
+          </table>
+          <div id="fidelityEmpty" class="matrix-empty hidden" data-i18n="fidelity.noResults">
+            No matching fidelity cases found.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: PUBLIC STANDARDS CONFORMANCE -->
+    <section id="conformance" class="section bench-section">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="conformance.title">Public Standards &amp; Schema Conformance</h2>
+          <p class="section-sub" data-i18n="conformance.subtitle">
+            Verified against official schema validators and public specifications (Microsoft 365 OpenXmlValidator, Excel 365 525-Function Vectors, ISO 32000-1/2 + PAdES B-B, ISO 19005 PDF/A &amp; ISO 14289-1 PDF/UA-1, ECMA-376 OMML, CommonMark 0.31.2 + GFM).
+          </p>
+        </div>
+
+        <div id="conformanceGrid" class="conformance-grid"></div>
+        <div id="conformanceEmpty" class="matrix-empty glass-card hidden" data-i18n="conformance.noResults">
+          No conformance suites available yet. Run --fidelity to generate artifacts/benchmarks/fidelity-report.json.
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: REPRODUCIBLE CLI -->
+    <section id="repro" class="section bench-section">
+      <div class="container">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="repro.title">Reproduce Locally</h2>
+          <p class="section-sub" data-i18n="repro.subtitle">
+            Run functional parity verification, fidelity &amp; conformance gates, multi-core throughput stress tests, full BenchmarkDotNet suites, and regenerate all reports from real outputs.
+          </p>
+        </div>
+
+        <div class="glass-card repro-card">
+          <div class="cmd-stack" id="reproCommands"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/morion_document_icon.svg" alt="Morion Document Icon" width="28" height="28" class="footer-ico" />
+        <div>
+          <strong>Morion Document v1.0.0</strong>
+          <div class="footer-muted" data-i18n="footer.copy">Copyright (c) 2026 Morion · MITNC-1.0 License</div>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a id="footerOverview" href="index.html" data-i18n="nav.overview">Overview</a>
+        <a id="footerTutorials" href="tutorials.html" data-i18n="nav.tutorials">Tutorials</a>
+        <a id="footerApi" href="api.html" data-i18n="nav.apiDocs">API Docs</a>
+        <a href="../BENCHMARKS.md" data-i18n="footer.benchMdEn">BENCHMARKS.md (EN)</a>
+        <a href="../BENCHMARKS.zh-TW.md" data-i18n="footer.benchMdZh">BENCHMARKS.zh-TW.md</a>
+        <a href="../README.md" data-i18n="footer.readmeEn">README (English)</a>
+        <a href="../README.zh-TW.md" data-i18n="footer.readmeZh">README (繁體中文)</a>
+        <a href="../LICENSE" data-i18n="footer.license">MITNC-1.0 License</a>
+        <a href="https://ko-fi.com/morionl" target="_blank" rel="noopener noreferrer">Support .Morion. ❤️</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="benchmarks-data.js"></script>
+  <script src="benchmarks.js"></script>
+</body>
+</html>

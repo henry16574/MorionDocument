@@ -1,0 +1,99 @@
+{
+  "framework": "WinUI 3 \u002B SkiaSharp",
+  "sample": "SpreadSheet",
+  "runtime": "NativeAOT (.NET 10.0.16)",
+  "backend": "WinUI 3 DirectComposition \u002B SkiaSharp",
+  "windowWidth": 1440,
+  "windowHeight": 900,
+  "internalStartupMs": 554.7276,
+  "coldIdle": {
+    "workingSetBytes": 167092224,
+    "privateMemoryBytes": 149786624,
+    "managedHeapBytes": 10567912,
+    "threads": 65,
+    "handles": 1131,
+    "loadedModules": 122
+  },
+  "idleCpu": {
+    "durationMs": 1508.4477,
+    "cpuTimeMs": 0,
+    "cpuPctSingleCore": 0,
+    "cpuPctTotal": 0
+  },
+  "workloads": {
+    "uncappedWorkRender": {
+      "ops": 60,
+      "elapsedMs": 386.4706,
+      "opsPerSec": 155.25113682644943,
+      "cpuTimeMs": 390.625,
+      "allocBytes": 45098800,
+      "gen0": 2,
+      "gen1": 2,
+      "gen2": 2,
+      "latencyAvgMs": 5.833785000000001,
+      "latencyP50Ms": 4.5705,
+      "latencyP95Ms": 7.0191,
+      "latencyP99Ms": 38.8525,
+      "latencyMaxMs": 38.8525
+    },
+    "livePresentedRender": {
+      "ops": 60,
+      "elapsedMs": 1070.0218,
+      "opsPerSec": 56.07362392055938,
+      "cpuTimeMs": 1640.625,
+      "allocBytes": 99834104,
+      "gen0": 5,
+      "gen1": 4,
+      "gen2": 3,
+      "latencyAvgMs": 17.169466666666665,
+      "latencyP50Ms": 10.2312,
+      "latencyP95Ms": 38.7139,
+      "latencyP99Ms": 307.3778,
+      "latencyMaxMs": 307.3778
+    },
+    "interactiveEdit": {
+      "ops": 30,
+      "elapsedMs": 334.6106,
+      "opsPerSec": 89.65645439803761,
+      "cpuTimeMs": 421.875,
+      "allocBytes": 30976120,
+      "gen0": 1,
+      "gen1": 1,
+      "gen2": 1,
+      "latencyAvgMs": 10.637233333333333,
+      "latencyP50Ms": 9.3294,
+      "latencyP95Ms": 14.4332,
+      "latencyP99Ms": 39.6914,
+      "latencyMaxMs": 39.6914
+    },
+    "tabAndThemeSwitch": {
+      "ops": 24,
+      "elapsedMs": 474.9459,
+      "opsPerSec": 50.53207112641672,
+      "cpuTimeMs": 671.875,
+      "allocBytes": 4257832,
+      "gen0": 1,
+      "gen1": 1,
+      "gen2": 1,
+      "latencyAvgMs": 19.058991666666667,
+      "latencyP50Ms": 12.0107,
+      "latencyP95Ms": 38.5929,
+      "latencyP99Ms": 57.088,
+      "latencyMaxMs": 57.088
+    }
+  },
+  "verification": {
+    "passed": true,
+    "notes": "WinUI 3 DirectComposition \u002B SkiaSharp live window benchmark verified."
+  },
+  "postStress": {
+    "workingSetBytes": 384790528,
+    "privateMemoryBytes": 363323392,
+    "managedHeapBytes": 19226752,
+    "threads": 65,
+    "handles": 1214,
+    "loadedModules": 125,
+    "peakWorkingSetBytes": 384790528,
+    "peakPrivateMemoryBytes": 363323392
+  }
+}

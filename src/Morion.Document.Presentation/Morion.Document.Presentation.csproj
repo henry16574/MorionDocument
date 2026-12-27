@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Morion.Document.Presentation</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Pure .NET 10 NativeAOT-compatible PresentationML (.pptx, .potx, .ppsx, .sldx) standalone package in the 9-package modular Morion.Document architecture (v1.0.0): exposes the MorionPresentation facade for building, reading, slide inspection, layout auditing, template editing, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
+    <PackageTags>powerpoint;pptx;potx;ppsx;sldx;ooxml;presentationml;templates;aot;nativeaot;net10;morion</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Morion.Document.Core\Morion.Document.Core.csproj" />
+    <ProjectReference Include="..\Morion.Document.OoxmlCommon\Morion.Document.OoxmlCommon.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Morion.Document" />
+    <InternalsVisibleTo Include="Morion.Document.Tests" />
+  </ItemGroup>
+</Project>

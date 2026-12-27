@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>1.0.0</Version>
+    <Authors>Morion</Authors>
+    <Company>Morion</Company>
+    <Copyright>Copyright (c) 2026 Morion</Copyright>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <MorionLocalFeedDir Condition="'$(MORION_LOCAL_NUPKG_FEED)' != ''">$([System.IO.Path]::GetFullPath('$(MORION_LOCAL_NUPKG_FEED)'))</MorionLocalFeedDir>
+    <MorionLocalFeedDir Condition="'$(MorionLocalFeedDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\MorionData\local-nupkgs'))</MorionLocalFeedDir>
+    <PackageOutputPath Condition="'$(PackageOutputPath)' == '' And Exists('$(MorionLocalFeedDir)')">$(MorionLocalFeedDir)</PackageOutputPath>
+    <NoWarn>$(NoWarn);NU1510;CA1062;CA1848;CA1812;CA1852;CA1031;CA2007;CA1051;CA1716;CA1720;CA1034;CA1000;CA1707;CA1822;CA1815;CA1819;CA2227</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="MorionAutoRegister" />
+  </ItemGroup>
+</Project>

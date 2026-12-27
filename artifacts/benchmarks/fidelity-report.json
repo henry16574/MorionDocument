@@ -1,0 +1,236 @@
+{
+  "generatedAt": "2026-12-27T01:48:29.7281051\u002B00:00",
+  "environment": {
+    "os": "Microsoft Windows 10.0.26300",
+    "runtime": ".NET 10.0.16",
+    "openXmlVersion": "3.5.1.0",
+    "questPdfVersion": "2026.9.2.0",
+    "skiaSharpVersion": "4.156.0.0",
+    "markdigVersion": "0.40.0.0"
+  },
+  "summary": {
+    "total": 18,
+    "passed": 18,
+    "failed": 0
+  },
+  "fidelityCases": [
+    {
+      "name": "Raster_Invoice_150Dpi_MorionVsSkia",
+      "category": "graphics",
+      "target": "A4 150 DPI RGBA32",
+      "status": "PASS",
+      "metrics": "Dim=1240x1754 | PSNR=23.31 dB | SSIM=0.9670 | MAE=3.03",
+      "psnrDb": 23.31,
+      "ssim": 0.96696
+    },
+    {
+      "name": "Raster_Dashboard_150Dpi_MorionVsSkia",
+      "category": "graphics",
+      "target": "A4 150 DPI RGBA32",
+      "status": "PASS",
+      "metrics": "Dim=1240x1754 | PSNR=29.86 dB | SSIM=0.9910 | MAE=0.74",
+      "psnrDb": 29.86,
+      "ssim": 0.99095
+    },
+    {
+      "name": "Raster_UnicodeCjk_150Dpi_MorionVsSkia",
+      "category": "graphics",
+      "target": "A4 150 DPI CJK RGBA32",
+      "status": "PASS",
+      "metrics": "Dim=1240x1754 | PSNR=24.80 dB | SSIM=0.9762 | MAE=2.00",
+      "psnrDb": 24.8,
+      "ssim": 0.97618
+    },
+    {
+      "name": "PixelDiff_Determinism_And_Heatmap",
+      "category": "graphics",
+      "target": "150 DPI Heatmap PNG",
+      "status": "PASS",
+      "metrics": "SelfDiff=0px (PSNR=INF dB, SSIM=1.00000) | PatchedChanged=20521px (0.944%), Heatmap=119999B",
+      "psnrDb": 999,
+      "ssim": 1
+    },
+    {
+      "name": "Pdf_LayoutPagination_Parity_VsQuestPDF",
+      "category": "pdf",
+      "target": "Invoice 1p \u002B Report 100r",
+      "status": "PASS",
+      "metrics": "Invoice pages=1/1 | Report100 pages=3/3",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Pdf_TextExtraction_SmallAndLarge_VsPdfPig",
+      "category": "pdf",
+      "target": "1p \u0026 500-row PDFs",
+      "status": "PASS",
+      "metrics": "1p chars: Morion=1996/PdfPig=1861 | 500-row chars: Morion=24109/PdfPig=21525",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Pdf_Linearize_AnnexF_LosslessText",
+      "category": "pdf",
+      "target": "ISO 32000-1 Annex F",
+      "status": "PASS",
+      "metrics": "Bytes=16233B | /Linearized=True | ExtractedChars=4759",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Pdf_TrueContentStripping_Redaction",
+      "category": "pdf",
+      "target": "Content Stream Strip",
+      "status": "PASS",
+      "metrics": "SourceTokenRemoved=True | OutputBytes=5501B",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Pdf_Html5Css3_DirectLayoutCompiler",
+      "category": "pdf",
+      "target": "50-Row HTML Table",
+      "status": "PASS",
+      "metrics": "Pages=2 | Bytes=9225B | Chars=2448",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Word_ReadExtract_ExactCharParity",
+      "category": "ooxml",
+      "target": "20-Row \u0026 200-Row .docx",
+      "status": "PASS",
+      "metrics": "20-Row=4940/4940 chars (diff=0) | 200-Row=19858/19858 chars (diff=0)",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Word_Merge5Docs_And_MustacheBind25Rows",
+      "category": "ooxml",
+      "target": "Merge \u002B Template Loop",
+      "status": "PASS",
+      "metrics": "Merged5Docs=5517B | BoundTableRows=26 (1 hdr \u002B 25 items)",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Excel_DomAndStreaming_ExactCellRowParity",
+      "category": "ooxml",
+      "target": "500 DOM \u0026 10,000 Stream",
+      "status": "PASS",
+      "metrics": "DOM500=3006/3006 cells | Stream10k=10001/10001 rows (exact match)",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "PowerPoint_SlideText_ExactCharParity",
+      "category": "ooxml",
+      "target": "10-Slide \u0026 30-Slide .pptx",
+      "status": "PASS",
+      "metrics": "10-Slide=2619/2619 chars (diff=0) | 30-Slide=8331/8331 chars (diff=0)",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Formula_InMemory_Vs_PackageCachedValues",
+      "category": "formulas",
+      "target": "50 Cross-Sheet Formulas",
+      "status": "PASS",
+      "metrics": "Evaluated=50/50 error-free | CachedWorkbookBytes=7530B",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Math_PdfVectorOverlay_MetadataRoundTrip",
+      "category": "math",
+      "target": "4 Vector Equations Form XObject",
+      "status": "PASS",
+      "metrics": "PersistedEquations=4/4 | PdfBytes=9213B",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Markdown_ForwardHtml5_MermaidSvgAndMath",
+      "category": "markdown",
+      "target": "Standalone Fluent HTML5",
+      "status": "PASS",
+      "metrics": "HtmlChars=7880 | InlineMermaidSvg=True",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Markdown_Ooxml_BidirectionalRoundTrip",
+      "category": "markdown",
+      "target": "MD \u003C-\u003E DOCX / XLSX / PPTX",
+      "status": "PASS",
+      "metrics": "RevWord=664ch | RevXlsx=236ch | RevPptx=755ch",
+      "psnrDb": null,
+      "ssim": null
+    },
+    {
+      "name": "Markdown_ToCSharp_All4FluentTargets",
+      "category": "markdown",
+      "target": "Word / PDF / PPTX / XLSX Codegen",
+      "status": "PASS",
+      "metrics": "C# sizes: Word=2875ch, PDF=4838ch, PPTX=2336ch, XLSX=1402ch",
+      "psnrDb": null,
+      "ssim": null
+    }
+  ],
+  "conformanceSuites": [
+    {
+      "name": "Conformance_Ecma376_OpenXmlValidator",
+      "standard": "ECMA-376 / ISO/IEC 29500 (Microsoft 365 Schema)",
+      "reference": "DocumentFormat.OpenXml OpenXmlValidator 3.5.1",
+      "vectorsTotal": 12,
+      "vectorsPassed": 12,
+      "status": "PASS",
+      "metrics": "12/12 OPC packages PASS | OpenXmlValidator schemaErrors=0 | Word\u002BExcel\u002BPowerPoint\u002BMerge\u002BTemplates\u002BOMML"
+    },
+    {
+      "name": "Conformance_Excel365_FormulaEngine",
+      "standard": "ECMA-376 SpreadsheetML \u0026 Excel 365 Dynamic Array / LAMBDA Grammar",
+      "reference": "Morion 525-Function Catalog (525 registered) \u0026 IEEE-754 Oracle",
+      "vectorsTotal": 16,
+      "vectorsPassed": 16,
+      "status": "PASS",
+      "metrics": "CatalogFunctions=525 (12 categories) | 16/16 evaluation vectors PASS (XLOOKUP/LET/LAMBDA/REDUCE/MAP/Financial/Complex)"
+    },
+    {
+      "name": "Conformance_Iso32000_PdfAndPadesCrypto",
+      "standard": "ISO 32000-1/2 (PDF 1.7/2.0, Annex F, AES-256 R6) \u0026 ETSI EN 319 142 (PAdES B-B)",
+      "reference": ".NET 10 X.509 / RFC 5652 CMS Verifier \u0026 PdfReaderDocument",
+      "vectorsTotal": 6,
+      "vectorsPassed": 6,
+      "status": "PASS",
+      "metrics": "6/6 PASS | XRef/ObjStm \u002B Annex F Linearized \u002B AES-256 V5/R6 \u002B RSA-2048 \u0026 ECDSA P-256 PAdES B-B \u002B Tamper Detection"
+    },
+    {
+      "name": "Conformance_Iso19005_PdfA_And_Iso14289_PdfUa",
+      "standard": "ISO 19005-1/2/3 (PDF/A-1b, 2b, 2u, 3b) \u0026 ISO 14289-1 (PDF/UA-1 Tagged PDF)",
+      "reference": "PdfConformanceAuditor (XMP, sRGB OutputIntent, Font Subsets, /StructTreeRoot)",
+      "vectorsTotal": 5,
+      "vectorsPassed": 5,
+      "status": "PASS",
+      "metrics": "5/5 ISO profiles PASS (0 error findings) | PDF/A-1b, 2b, 2u, 3b \u002B PDF/UA-1 Tagged Structure Tree"
+    },
+    {
+      "name": "Conformance_Ecma376_OmmlMathPresets",
+      "standard": "ECMA-376 Part 1 \u00A722.1 Office Math Markup Language (OMML \u003Cm:oMathPara\u003E)",
+      "reference": "12 Built-In Office Equation Presets (Idempotent LaTeX \u003C-\u003E OMML AST)",
+      "vectorsTotal": 12,
+      "vectorsPassed": 12,
+      "status": "PASS",
+      "metrics": "12/12 classic Office equations PASS idempotent LaTeX -\u003E \u003Cm:oMathPara\u003E -\u003E LaTeX round-trip"
+    },
+    {
+      "name": "Conformance_CommonMark_Gfm_Mermaid_Security",
+      "standard": "CommonMark 0.31 \u002B GitHub Flavored Markdown \u002B Mermaid Vector SVG \u002B XSS Sanitization",
+      "reference": "Morion.Markdown.Core \u0026 OoxmlPackageValidator",
+      "vectorsTotal": 6,
+      "vectorsPassed": 6,
+      "status": "PASS",
+      "metrics": "6/6 PASS | Outline \u002B AST Stats \u002B XSS/javascript: URI Block \u002B Valid PDF/DOCX/XLSX Bridge Outputs"
+    }
+  ]
+}

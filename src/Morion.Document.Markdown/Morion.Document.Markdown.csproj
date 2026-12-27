@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Morion.Document.Markdown</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Pure .NET 10 NativeAOT bidirectional bridge library integrating Morion.Markdown.Core and Morion.Document: converts CommonMark / GFM / LaTeX Math / 13-family Mermaid Markdown to PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), HTML5, and C# Fluent code, and reverse-extracts OOXML &amp; PDF documents back into clean Markdown.</Description>
+    <PackageTags>markdown;mermaid;latex;docx;pptx;xlsx;pdf;ooxml;bridge;aot;nativeaot;net10;morion</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Morion.Markdown.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Morion.Document\Morion.Document.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Morion.Document.Markdown.Tests" />
+  </ItemGroup>
+</Project>

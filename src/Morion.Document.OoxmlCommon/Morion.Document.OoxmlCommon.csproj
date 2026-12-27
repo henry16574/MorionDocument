@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Morion.Document.OoxmlCommon</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Shared .NET 10 NativeAOT-compatible Open XML (OPC, XML writer, validation, Flat OPC, DrawingML charts/SmartArt/effects, OMML math codec, theme XML codec, template data binding, and merge helpers) for Morion.Document (v1.0.0) with zero external dependencies.</Description>
+    <PackageTags>ooxml;opc;drawingml;omml;smartart;charts;theme;templates;aot;nativeaot;net10;morion</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/henry16574/MorionDocument</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/henry16574/MorionDocument.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Morion.Document.Core\Morion.Document.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="Morion.Document.Wordprocessing" />
+    <InternalsVisibleTo Include="Morion.Document.Presentation" />
+    <InternalsVisibleTo Include="Morion.Document.Spreadsheet" />
+    <InternalsVisibleTo Include="Morion.Document" />
+    <InternalsVisibleTo Include="Morion.Document.Tests" />
+  </ItemGroup>
+</Project>

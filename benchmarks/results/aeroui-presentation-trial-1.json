@@ -1,0 +1,99 @@
+{
+  "framework": "Morion.AeroUi",
+  "sample": "Presentation",
+  "runtime": "NativeAOT (.NET 10.0.16)",
+  "backend": "Direct3D12.DComp.Hardware",
+  "windowWidth": 1440,
+  "windowHeight": 900,
+  "internalStartupMs": 188.2408,
+  "coldIdle": {
+    "workingSetBytes": 90378240,
+    "privateMemoryBytes": 125034496,
+    "managedHeapBytes": 2515792,
+    "threads": 18,
+    "handles": 465,
+    "loadedModules": 72
+  },
+  "idleCpu": {
+    "durationMs": 1504.7191,
+    "cpuTimeMs": 0,
+    "cpuPctSingleCore": 0,
+    "cpuPctTotal": 0
+  },
+  "workloads": {
+    "uncappedWorkRender": {
+      "ops": 60,
+      "elapsedMs": 23.1917,
+      "opsPerSec": 2587.1324654941204,
+      "cpuTimeMs": 15.625,
+      "allocBytes": 1642320,
+      "gen0": 0,
+      "gen1": 0,
+      "gen2": 0,
+      "latencyAvgMs": 0.17073833333333338,
+      "latencyP50Ms": 0.1535,
+      "latencyP95Ms": 0.2221,
+      "latencyP99Ms": 0.8207,
+      "latencyMaxMs": 0.8207
+    },
+    "livePresentedRender": {
+      "ops": 60,
+      "elapsedMs": 46.0416,
+      "opsPerSec": 1303.1693077564637,
+      "cpuTimeMs": 46.875,
+      "allocBytes": 1917288,
+      "gen0": 0,
+      "gen1": 0,
+      "gen2": 0,
+      "latencyAvgMs": 0.6092433333333334,
+      "latencyP50Ms": 0.5257,
+      "latencyP95Ms": 0.9024,
+      "latencyP99Ms": 2.0084,
+      "latencyMaxMs": 2.0084
+    },
+    "interactiveEdit": {
+      "ops": 30,
+      "elapsedMs": 23.9931,
+      "opsPerSec": 1250.3594783500257,
+      "cpuTimeMs": 31.25,
+      "allocBytes": 1317688,
+      "gen0": 0,
+      "gen1": 0,
+      "gen2": 0,
+      "latencyAvgMs": 0.61512,
+      "latencyP50Ms": 0.4772,
+      "latencyP95Ms": 1.1491,
+      "latencyP99Ms": 1.266,
+      "latencyMaxMs": 1.266
+    },
+    "tabAndThemeSwitch": {
+      "ops": 24,
+      "elapsedMs": 18.172,
+      "opsPerSec": 1320.7131851199647,
+      "cpuTimeMs": 15.625,
+      "allocBytes": 670696,
+      "gen0": 0,
+      "gen1": 0,
+      "gen2": 0,
+      "latencyAvgMs": 0.5995750000000001,
+      "latencyP50Ms": 0.3699,
+      "latencyP95Ms": 1.2414,
+      "latencyP99Ms": 1.2897,
+      "latencyMaxMs": 1.2897
+    }
+  },
+  "verification": {
+    "passed": true,
+    "notes": "Zero-Skia Direct3D12.DComp.Hardware GPU live window verified."
+  },
+  "postStress": {
+    "workingSetBytes": 104116224,
+    "privateMemoryBytes": 136073216,
+    "managedHeapBytes": 9536104,
+    "threads": 18,
+    "handles": 468,
+    "loadedModules": 72,
+    "peakWorkingSetBytes": 104108032,
+    "peakPrivateMemoryBytes": 136007680
+  }
+}

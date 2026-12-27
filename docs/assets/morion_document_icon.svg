@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="mdTileBg" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2C28" />
+      <stop offset="55%" stop-color="#101821" />
+      <stop offset="100%" stop-color="#0B1218" />
+    </linearGradient>
+    <linearGradient id="mdSilverRim" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECFDF5" />
+      <stop offset="38%" stop-color="#6EE7B7" />
+      <stop offset="72%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#D1FAE5" />
+    </linearGradient>
+    <radialGradient id="mdPrismCore" cx="52%" cy="58%" r="50%">
+      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.98" />
+      <stop offset="32%" stop-color="#10B981" stop-opacity="0.88" />
+      <stop offset="66%" stop-color="#059669" stop-opacity="0.64" />
+      <stop offset="100%" stop-color="#0B1218" stop-opacity="0.96" />
+    </radialGradient>
+    <linearGradient id="mdSpectralCaustic" x1="21" y1="36" x2="43" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#0D9488" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#065F46" stop-opacity="0.58" />
+    </linearGradient>
+    <linearGradient id="mdFacetTop" x1="32" y1="12" x2="32" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7" />
+      <stop offset="100%" stop-color="#064E3B" />
+    </linearGradient>
+    <linearGradient id="mdFacetEdge" x1="20" y1="14" x2="44" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECFDF5" />
+      <stop offset="50%" stop-color="#6EE7B7" />
+      <stop offset="100%" stop-color="#D1FAE5" />
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian Squircle Tile with Platinum-Emerald Rim -->
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#mdTileBg)" stroke="url(#mdSilverRim)" stroke-width="1.6" />
+  <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="12.6" stroke="#A7F3D0" stroke-opacity="0.16" stroke-width="0.7" />
+
+  <!-- Morion Hexagonal Emerald Optical Crystal Monolith -->
+  <polygon points="32,11.5 42.5,20.5 42.5,43.5 32,52.5 21.5,43.5 21.5,20.5" fill="url(#mdPrismCore)" />
+  <polygon points="21.5,35 42.5,35 42.5,43.5 32,52.5 21.5,43.5" fill="url(#mdSpectralCaustic)" />
+
+  <!-- Upper Crown Facets -->
+  <polygon points="32,11.5 26.8,20.8 37.2,20.8" fill="url(#mdFacetTop)" fill-opacity="0.88" />
+  <polygon points="32,11.5 21.5,20.5 26.8,20.8" fill="#0B1915" fill-opacity="0.86" />
+  <polygon points="32,11.5 42.5,20.5 37.2,20.8" fill="#132A24" fill-opacity="0.82" />
+
+  <!-- Side Prism Pillars -->
+  <polygon points="21.5,20.5 26.8,20.8 26.8,43.2 21.5,43.5" fill="#0A1714" fill-opacity="0.82" />
+  <polygon points="42.5,20.5 37.2,20.8 37.2,43.2 42.5,43.5" fill="#0F2620" fill-opacity="0.74" />
+
+  <!-- Lower Crown Facets -->
+  <polygon points="32,52.5 26.8,43.2 37.2,43.2" fill="#065F46" fill-opacity="0.75" />
+  <polygon points="32,52.5 21.5,43.5 26.8,43.2" fill="#081412" fill-opacity="0.88" />
+  <polygon points="32,52.5 42.5,43.5 37.2,43.2" fill="#043A2E" fill-opacity="0.80" />
+
+  <!-- Crisp Platinum-Mint Facet Ridges -->
+  <g stroke="url(#mdFacetEdge)" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="32,11.5 42.5,20.5 42.5,43.5 32,52.5 21.5,43.5 21.5,20.5" stroke-width="1.05" />
+    <line x1="32" y1="11.5" x2="26.8" y2="20.8" stroke-width="0.95" />
+    <line x1="32" y1="11.5" x2="37.2" y2="20.8" stroke-width="0.95" />
+    <line x1="21.5" y1="20.5" x2="42.5" y2="20.5" stroke-width="0.95" />
+    <line x1="26.8" y1="20.8" x2="26.8" y2="43.2" stroke-width="0.85" stroke-opacity="0.86" />
+    <line x1="37.2" y1="20.8" x2="37.2" y2="43.2" stroke-width="0.85" stroke-opacity="0.86" />
+    <line x1="21.5" y1="43.5" x2="42.5" y2="43.5" stroke-width="0.95" />
+    <line x1="32" y1="52.5" x2="26.8" y2="43.2" stroke-width="0.9" />
+    <line x1="32" y1="52.5" x2="37.2" y2="43.2" stroke-width="0.9" />
+  </g>
+</svg>
