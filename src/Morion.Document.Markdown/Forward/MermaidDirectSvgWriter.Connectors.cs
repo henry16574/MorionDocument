@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using Morion.Markdown.Core.Mermaid;
-using Morion.Markdown.Core.Mermaid.Layout;
+using Morion.Document.Markdown.Core.Mermaid;
+using Morion.Document.Markdown.Core.Mermaid.Layout;
 
 namespace Morion.Document.Markdown.Forward;
 

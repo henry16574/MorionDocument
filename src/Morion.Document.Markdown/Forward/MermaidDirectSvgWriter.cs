@@ -4,9 +4,9 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using Morion.Markdown.Core.Contracts;
-using Morion.Markdown.Core.Mermaid;
-using Morion.Markdown.Core.Mermaid.Layout;
+using Morion.Document.Markdown.Core.Contracts;
+using Morion.Document.Markdown.Core.Mermaid;
+using Morion.Document.Markdown.Core.Mermaid.Layout;
 
 namespace Morion.Document.Markdown.Forward;
 

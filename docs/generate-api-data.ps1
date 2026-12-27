@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Generates docs\api-data.js from C# source files, XML doc comments, and Release metadata across all 9 Morion.Document NuGet packages.
+    Generates docs\api-data.js from C# source files, XML doc comments, and Release metadata across all 10 Morion.Document NuGet packages.
 .DESCRIPTION
     Pure Windows PowerShell 5.1 script using an in-process C# 14 lexical/declaration parser (via Add-Type, zero `dotnet build` / MSBuild locks)
     combined with compiled Release XML doc fallbacks and Release DLL byte footprints across:
@@ -12,6 +12,7 @@
       - Morion.Document.Pdf
       - Morion.Document
       - Morion.Document.Graphics
+      - Morion.Document.Markdown.Core
       - Morion.Document.Markdown
 #>
 [CmdletBinding()]
@@ -43,6 +44,7 @@ $packages = @(
     "Morion.Document.Pdf",
     "Morion.Document",
     "Morion.Document.Graphics",
+    "Morion.Document.Markdown.Core",
     "Morion.Document.Markdown"
 )
 

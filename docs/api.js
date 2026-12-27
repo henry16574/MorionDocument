@@ -112,6 +112,7 @@
     "Morion.Document.Pdf": "Pdf",
     "Morion.Document": "Umbrella",
     "Morion.Document.Graphics": "Graphics",
+    "Morion.Document.Markdown.Core": "Markdown.Core",
     "Morion.Document.Markdown": "Markdown"
   };
 
@@ -151,6 +152,7 @@
     "Morion.Document.Graphics.PdfGraphics",
     "Morion.Document.Graphics.MorionDocumentGraphicsBootstrap",
     "Morion.Document.Graphics.MorionPdfRasterizer",
+    "Morion.Document.Markdown.Core.MorionMarkdown",
     "Morion.Document.Markdown.MorionMarkdownDocument",
     "Morion.Document.Markdown.Contracts.DocumentToMarkdownResult"
   ];
@@ -168,13 +170,13 @@
       "footer.readmeEn": "README (EN)",
       "footer.readmeZh": "README (繁中)",
       "overview.title": "Morion Document API Reference",
-      "overview.subtitle": "Auto-generated from v1.0.0 source declarations, XML documentation comments, and Release metadata across all 9 modular pure-managed NuGet packages (AllowUnsafeBlocks=false, zero native binaries, zero OOXML in Pdf/Graphics).",
+      "overview.subtitle": "Auto-generated from v1.0.0 source declarations, XML documentation comments, and Release metadata across all 10 modular pure-managed NuGet packages (AllowUnsafeBlocks=false, zero native binaries, 9/10 zero external NuGet deps, zero OOXML in Pdf/Graphics/Markdown.Core).",
       "overview.kpiPkg": "NuGet Packages",
       "overview.kpiNs": "Namespaces",
       "overview.kpiTypes": "Public Types",
       "overview.kpiMembers": "Public Members",
       "overview.kpiDll": "Total Release DLL",
-      "overview.pkgHeading": "9 NuGet Packages & Release DLL Sizes",
+      "overview.pkgHeading": "10 NuGet Packages & Release DLL Sizes",
       "overview.pkgNote": "Pure-managed Release DLL sizes on disk (zero native runtime binaries required). Click any package to filter the sidebar.",
       "overview.coreHeading": "Core & Bridge Entry Points",
       "overview.nsHeading": "Namespaces",
@@ -212,13 +214,13 @@
       "footer.readmeEn": "README（英文）",
       "footer.readmeZh": "README（繁中）",
       "overview.title": "Morion Document API 參考文件",
-      "overview.subtitle": "自 v1.0.0 原始碼宣告、XML 文件註解與 Release 組件自動產生，完整涵蓋全部 9 個模組化純託管 NuGet 套件之公開型別、成員與 DLL 大小（AllowUnsafeBlocks=false、零原生動態庫、Pdf／Graphics 零 OOXML）。",
+      "overview.subtitle": "自 v1.0.0 原始碼宣告、XML 文件註解與 Release 組件自動產生，完整涵蓋全部 10 個模組化純託管 NuGet 套件之公開型別、成員與 DLL 大小（AllowUnsafeBlocks=false、零原生動態庫、9/10 套件零外部 NuGet 相依）。",
       "overview.kpiPkg": "NuGet 套件數",
       "overview.kpiNs": "命名空間數",
       "overview.kpiTypes": "公開型別數",
       "overview.kpiMembers": "公開成員總數",
       "overview.kpiDll": "Release DLL 總大小",
-      "overview.pkgHeading": "9 個 NuGet 套件與 Release DLL 大小",
+      "overview.pkgHeading": "10 個 NuGet 套件與 Release DLL 大小",
       "overview.pkgNote": "純託管 Release DLL 實際檔案大小（無須任何原生執行期動態庫）。點擊套件卡片可篩選左側導覽樹。",
       "overview.coreHeading": "核心與橋接入口型別",
       "overview.nsHeading": "命名空間目錄",

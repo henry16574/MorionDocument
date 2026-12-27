@@ -417,7 +417,7 @@ IterationCount=5  LaunchCount=1  WarmupCount=3
 | `Conformance_Iso32000_PdfAndPadesCrypto` | ISO 32000-1/2 (PDF 1.7/2.0, Annex F, AES-256 R6) & ETSI EN 319 142 (PAdES B-B) | .NET 10 X.509 / RFC 5652 CMS Verifier & PdfReaderDocument | **6/6** | **PASS** | 6/6 PASS \| XRef/ObjStm + Annex F Linearized + AES-256 V5/R6 + RSA-2048 & ECDSA P-256 PAdES B-B + Tamper Detection |
 | `Conformance_Iso19005_PdfA_And_Iso14289_PdfUa` | ISO 19005-1/2/3 (PDF/A-1b, 2b, 2u, 3b) & ISO 14289-1 (PDF/UA-1 Tagged PDF) | PdfConformanceAuditor (XMP, sRGB OutputIntent, Font Subsets, /StructTreeRoot) | **5/5** | **PASS** | 5/5 ISO profiles PASS (0 error findings) \| PDF/A-1b, 2b, 2u, 3b + PDF/UA-1 Tagged Structure Tree |
 | `Conformance_Ecma376_OmmlMathPresets` | ECMA-376 Part 1 §22.1 Office Math Markup Language (OMML `m:oMathPara`) | 12 Built-In Office Equation Presets (Idempotent LaTeX <-> OMML AST) | **12/12** | **PASS** | 12/12 classic Office equations PASS idempotent LaTeX -> `m:oMathPara` -> LaTeX round-trip |
-| `Conformance_CommonMark_Gfm_Mermaid_Security` | CommonMark 0.31 + GitHub Flavored Markdown + Mermaid Vector SVG + XSS Sanitization | Morion.Markdown.Core & OoxmlPackageValidator | **6/6** | **PASS** | 6/6 PASS \| Outline + AST Stats + XSS/javascript: URI Block + Valid PDF/DOCX/XLSX Bridge Outputs |
+| `Conformance_CommonMark_Gfm_Mermaid_Security` | CommonMark 0.31 + GitHub Flavored Markdown + Mermaid Vector SVG + XSS Sanitization | Morion.Document.Markdown.Core & OoxmlPackageValidator | **6/6** | **PASS** | 6/6 PASS \| Outline + AST Stats + XSS/javascript: URI Block + Valid PDF/DOCX/XLSX Bridge Outputs |
 
 ## 8. Comprehensive Trade-off Analysis & Verdict
 

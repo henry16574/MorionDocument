@@ -398,7 +398,7 @@ public static class MarkdownBridgeGoldenSamples
 
         | Component | Runtime | Status |
         | :--- | :---: | ---: |
-        | Morion.Markdown.Core | .NET 10 | Ready |
+        | Morion.Document.Markdown.Core | .NET 10 | Ready |
         | Morion.Document | .NET 10 | Ready |
 
         - [x] Parse CommonMark and GFM AST

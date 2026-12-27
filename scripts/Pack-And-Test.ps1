@@ -33,6 +33,7 @@ $docPackTargets = @(
     @{ Proj = "src\Morion.Document.Pdf\Morion.Document.Pdf.csproj"; Id = "Morion.Document.Pdf"; Ver = "1.0.0" },
     @{ Proj = "src\Morion.Document\Morion.Document.csproj"; Id = "Morion.Document"; Ver = "1.0.0" },
     @{ Proj = "src\Morion.Document.Graphics\Morion.Document.Graphics.csproj"; Id = "Morion.Document.Graphics"; Ver = "1.0.0" },
+    @{ Proj = "src\Morion.Document.Markdown.Core\Morion.Document.Markdown.Core.csproj"; Id = "Morion.Document.Markdown.Core"; Ver = "1.0.0" },
     @{ Proj = "src\Morion.Document.Markdown\Morion.Document.Markdown.csproj"; Id = "Morion.Document.Markdown"; Ver = "1.0.0" }
 )
 
@@ -51,6 +52,7 @@ if (-not $SkipTests) {
         "tests\Morion.Document.Tests\Morion.Document.Tests.csproj",
         "tests\Morion.Document.Graphics.Tests\Morion.Document.Graphics.Tests.csproj",
         "tests\Morion.Document.Markdown.Tests\Morion.Document.Markdown.Tests.csproj",
+        "tests\Morion.Document.Markdown.Core.Tests\Morion.Document.Markdown.Core.Tests.csproj",
         "tests\Morion.Document.Pdf.StandaloneTests\Morion.Document.Pdf.StandaloneTests.csproj",
         "tests\Morion.Document.Spreadsheet.StandaloneTests\Morion.Document.Spreadsheet.StandaloneTests.csproj",
         "tests\Morion.Document.Wordprocessing.StandaloneTests\Morion.Document.Wordprocessing.StandaloneTests.csproj",

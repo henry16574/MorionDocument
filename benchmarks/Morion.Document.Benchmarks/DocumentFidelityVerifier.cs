@@ -209,7 +209,7 @@ internal static class DocumentFidelityVerifier
             DocumentToMarkdownResult revSheet = MorionMarkdownDocument.ConvertToMarkdown(mdXlsx);
             DocumentToMarkdownResult revDeck = MorionMarkdownDocument.ConvertToMarkdown(mdPptx);
             bool revOk = revWord.Markdown.Contains("Architecture Overview", StringComparison.Ordinal) &&
-                         revSheet.Markdown.Contains("Morion.Markdown.Core", StringComparison.Ordinal) &&
+                         revSheet.Markdown.Contains("Morion.Document.Markdown.Core", StringComparison.Ordinal) &&
                          revDeck.Markdown.Contains("Architecture Overview", StringComparison.Ordinal);
             AddGate(
                 fidelityCases, "Markdown_Ooxml_BidirectionalRoundTrip", "markdown", "MD <-> DOCX / XLSX / PPTX",
@@ -664,7 +664,7 @@ internal static class DocumentFidelityVerifier
         return new ConformanceSuiteReport(
             "Conformance_CommonMark_Gfm_Mermaid_Security",
             "CommonMark 0.31 + GitHub Flavored Markdown + Mermaid Vector SVG + XSS Sanitization",
-            "Morion.Markdown.Core & OoxmlPackageValidator",
+            "Morion.Document.Markdown.Core & OoxmlPackageValidator",
             total,
             passed,
             status,

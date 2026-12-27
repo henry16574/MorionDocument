@@ -4,9 +4,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Morion.Document.Markdown.Contracts;
 using Morion.Document.Markdown.Workspace;
-using Morion.Markdown.Core;
-using Morion.Markdown.Core.Contracts;
-using Morion.Markdown.Core.Syntax;
+using Morion.Document.Markdown.Core;
+using Morion.Document.Markdown.Core.Contracts;
+using Morion.Document.Markdown.Core.Syntax;
 
 namespace Morion.Document.Markdown.Forward;
 

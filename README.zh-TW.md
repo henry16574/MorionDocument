@@ -11,8 +11,8 @@
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" />
   <img alt="NativeAOT" src="https://img.shields.io/badge/NativeAOT-相容-059669?style=flat-square" />
   <img alt="零 Unsafe" src="https://img.shields.io/badge/unsafe-0%20區塊-2DD4BF?style=flat-square" />
-  <img alt="核心零外部相依" src="https://img.shields.io/badge/核心相依-0%20外部相依-16A34A?style=flat-square" />
-  <img alt="測試 1,554 通過" src="https://img.shields.io/badge/測試-1%2C554%20通過-34D399?style=flat-square" />
+  <img alt="零外部相依 9/10 套件" src="https://img.shields.io/badge/零外部相依-9%2F10%20套件-16A34A?style=flat-square" />
+  <img alt="測試 1,660 通過" src="https://img.shields.io/badge/測試-1%2C660%20通過-34D399?style=flat-square" />
   <a href="LICENSE"><img alt="MITNC-1.0 授權" src="https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square" /></a>
   <img alt="Gemini Neon" src="https://img.shields.io/badge/Built%20with-Gemini%20Neon-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" />
   <a href="https://ko-fi.com/morionl"><img alt="Support .Morion. ❤️" src="https://img.shields.io/badge/Support%20.Morion.%20%E2%9D%A4%EF%B8%8F-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" /></a>
@@ -20,9 +20,9 @@
 
 # Morion Document
 
-**Morion Document**（`Morion.Document` NuGet 生態系）是一套獨立、零 `unsafe`、純 **.NET 10 NativeAOT** 之 Office Open XML（`.docx`、`.dotx`、`.xml`、`.xlsx`、`.xltx`、`.pptx`、`.potx`、`.ppsx`、`.sldx`、`.thmx`）與 ISO PDF 1.7 / 2.0 統一文件引擎，採用 **九套件模組化架構**（全部 7 個核心／格式／傘狀套件嚴格維持 `0` 外部 NuGet 相依），並提供可抽換零 Skia `Morion.Graphics` 光柵化橋接（`Morion.Document.Graphics`，僅相依 `Morion.Document.Pdf` — 零 OOXML）與雙向 CommonMark / GFM / Mermaid / LaTeX 橋接（`Morion.Document.Markdown`）。
+**Morion Document**（`Morion.Document` NuGet 生態系）是一套獨立、零 `unsafe`、純 **.NET 10 NativeAOT** 之 Office Open XML（`.docx`、`.dotx`、`.xml`、`.xlsx`、`.xltx`、`.pptx`、`.potx`、`.ppsx`、`.sldx`、`.thmx`）、ISO PDF 1.7 / 2.0 與 CommonMark / GFM / Mermaid 統一文件引擎，採用 **十套件模組化架構**（**`9 / 10` 個套件零外部 NuGet 相依**，含 `Morion.Document.Markdown.Core` 與 `Morion.Document.Markdown`），並提供可抽換零 Skia `Morion.Graphics` 光柵化橋接（`Morion.Document.Graphics`，僅相依 `Morion.Document.Pdf` — 零 OOXML）。
 
-全部 9 個正式發行函式庫皆強制啟用 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`、`<IsAotCompatible>true</IsAotCompatible>`、`<EnableTrimAnalyzer>true</EnableTrimAnalyzer>` 與 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>` — 100% 純託管 C#，無需附帶任何原生執行期動態庫。
+全部 10 個正式發行函式庫皆強制啟用 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`、`<IsAotCompatible>true</IsAotCompatible>`、`<EnableTrimAnalyzer>true</EnableTrimAnalyzer>` 與 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>` — 100% 純託管 C#，無需附帶任何原生執行期動態庫。
 
 > [!NOTE]
 > **已於 Windows（`win-x64`、`.NET 10.0.16`）實測驗證；核心函式庫完全建構於跨平台可攜之 `net10.0` BCL，零原生作業系統相依。** 點陣像素解碼／編碼、縮放、藝術影像濾鏡與 PDF 頁面光柵化完全隔離於 `Morion.Document.Graphics`（預設對接 `Morion.Graphics 1.1.0`，於編譯期透過 `Morion.Graphics.SourceGen` + 不覆寫既有實作之 `RegisterIfUnset()` 自動註冊；可設 `<MorionAutoRegister>false</MorionAutoRegister>` 關閉，或隨時以 `MorionDocumentGraphicsBootstrap.Register(...)` 抽換）。若未安裝 `Morion.Document.Graphics`（且未手動註冊 `DocumentGraphicsRegistry`）即呼叫點陣操作，將明確拋出 `NotSupportedException`。
@@ -31,32 +31,33 @@
 
 ## `v1.0.0` 核心亮點與版本摘要
 
-`v1.0.0` 正式釋出 **Morion Document** 全部 **9 個模組化純託管 NuGet 套件**（完整保留既有 `Morion.Document.*` 命名空間；明細請見 **[CHANGELOG.zh-TW.md](CHANGELOG.zh-TW.md)** 與 **[OOXML SDK 3.5.1 覆蓋率稽核報告](docs/ooxml-sdk-coverage-audit.md)**）：
+`v1.0.0` 正式釋出 **Morion Document** 全部 **10 個模組化純託管 NuGet 套件**（完整保留既有 `Morion.Document.*` 命名空間；明細請見 **[CHANGELOG.zh-TW.md](CHANGELOG.zh-TW.md)** 與 **[OOXML SDK 3.5.1 覆蓋率稽核報告](docs/ooxml-sdk-coverage-audit.md)**）：
 
 - **全離線非巨集 OOXML SDK 3.5.1 對齊**：PresentationML PPT 專屬 `OpenXmlPart` 達 **`16 / 16`（`100.0%`）讀寫全齊、`0` 存根**並新增 `PresentationReader`（`MorionDocument.ReadPresentation`）；WordprocessingML 達 `41 / 58` 寫入／`38 / 58` 讀取（**`92.2%` `w:*` 讀寫對等**）；SpreadsheetML 達 `53 / 83` 寫入／`46 / 83` 讀取（**`85.9%` `x:*` 讀寫對等**）並支援 `7+1` 個 `RdRichValue*` Part；SmartArt（`dgm:*`/`dsp:*`）與擴充圖表（`cx:*` 及 3D／曲面／複合圓餅／PivotCharts）全面接通 Word、Excel、PowerPoint，搭配 `OoxmlCustomPropertiesCodec`、`OoxmlProtectionCrypto`、`OoxmlThumbnailCodec`、無損 `TemplatePackage` 與 `Office2021`/`Microsoft365` `OpenXmlValidator` **`0` Schema 錯誤**。
 - **525 函式 Excel 365 AST 引擎與五萬列正向串流**：離線支援 12 大分類（`LAMBDA`、`LET`、`MAP`、`REDUCE`、`SCAN`、`XLOOKUP`、`FILTER`、`SORTBY`、`UNIQUE`、`GROUPBY`、`PIVOTBY`）、`_xlfn.`/`_xlws.`/`_xlpm.` 與 `xl/metadata.xml`（`XLDAPR` + `XLRICHVALUE`）相容輸出、零 ZIP 跨表求值及 `StreamingWorkbookWriter` / `StreamingWorkbookReader`。
 - **可組合 PDF 1.7 / 2.0 引擎與企業合規**：QuestPDF 風格 `Compose` 排版、純託管 HTML5 + CSS3 → PDF、TTF/OTF CFF 字型子集與 `GSUB`/`GPOS`/BiDi 塑形、PDF/A（`1b`–`4e`）、PDF/UA-1/2、Factur-X、Annex F 線性化、純 BCL X.509/CMS PAdES（`B-B`..`B-LTA`）、真內容剝離 `ApplyPdfRedactions`、可插拔 `IPdfOcrEngine`（`3 Tr`）、防 XXE XFA 平面化、雙向 PDF ⇄ OOXML 與 `MorionDocument.ConvertToCSharp`。
-- **九套件模組化拆分與伴隨橋接**：獨立公開門面（`MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf`）讓 **純 PDF**（`Core` + `Pdf`）僅 **`1.86 MB`**（`1,899.5 KB`、零 OOXML），單一 OOXML 格式部署分別僅 **`1.64 MB`**（Word）、**`1.96 MB`**（PPT）與 **`2.63 MB`**（Excel）。`Morion.Document.Graphics`（`63.5 KB`，僅相依 `Pdf` + `Morion.Graphics 1.1.0`，`SourceGen` + `RegisterIfUnset()`）提供 `PdfGraphics` 與紅綠像素差異熱力圖；`Morion.Document.Markdown`（`334.0 KB`）雙向轉換 CommonMark / GFM / LaTeX / 13 家族 Mermaid 向量 SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
+- **十套件模組化拆分與零外部相依 Markdown Core**：獨立公開門面（`MorionWord`、`MorionPresentation`、`MorionSpreadsheet`、`MorionPdf`、`MorionMarkdown`）讓 **純 PDF**（`Core` + `Pdf`）僅 **`1.86 MB`**（`1,899.5 KB`、零 OOXML），單一 OOXML 格式部署分別僅 **`1.64 MB`**（Word）／**`1.96 MB`**（PPT）／**`2.63 MB`**（Excel），獨立 **`Morion.Document.Markdown.Core`** 僅 **`564.5 KB`**（零相依、CommonMark + GFM + 13 家族 Mermaid SVG，NativeAOT 冒煙 `2.49 MB`）。`Morion.Document.Graphics`（`63.5 KB`，僅相依 `Pdf` + `Morion.Graphics 1.1.0`）提供 `PdfGraphics` 與差異熱力圖；`Morion.Document.Markdown`（`334.5 KB`、**零外部相依**）雙向轉換 Markdown/LaTeX/Mermaid ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
 
 ---
 
 ## NuGet 套件列表（`v1.0.0`）
 
-全部 9 個正式發行套件統一採用 **`1.0.0`** 版本與 **MIT + NO CLAUDE 授權條款（`MITNC-1.0`）**，並保留所有既有 `Morion.Document.*` 命名空間。
+全部 10 個正式發行套件統一採用 **`1.0.0`** 版本與 **MIT + NO CLAUDE 授權條款（`MITNC-1.0`）**，並保留所有既有 `Morion.Document.*` 命名空間（**`9 / 10` 個套件零外部 NuGet 相依**）。
 
 | # | 套件名稱 | 直接相依 | `.cs` | DLL 大小 | 核心職責簡述 | 安裝指令 (`v1.0.0`) |
 | :---: | :--- | :--- | ---: | ---: | :--- | :--- |
 | 1 | **`Morion.Document.Core`** | *無*（`0` 外部相依） | `25` | `350.5 KB` | 純 BCL 共用型別、色彩、中繼資料、列舉、影像契約、圖表／主題／數學 AST 模型與 C# 程式碼生成輔助 | `dotnet add package Morion.Document.Core --version 1.0.0` |
-| 2 | **`Morion.Document.OoxmlCommon`** | `Core` | `51` | `462.0 KB` | OPC ZIP／Flat-OPC、XML 安全防線、驗證／檢視器、DrawingML 媒體、共用圖表、SmartArt、OMML 編解碼、主題與套版核心 | `dotnet add package Morion.Document.OoxmlCommon --version 1.0.0` |
-| 3 | **`Morion.Document.Wordprocessing`** | `Core`, `OoxmlCommon` | `59` | `862.0 KB` | 獨立 `MorionWord` 入口：`.docx`/`.dotx`/Flat-OPC 建檔、讀取、套版、合併、追蹤修訂、HTML5 與 C# 轉換器 | `dotnet add package Morion.Document.Wordprocessing --version 1.0.0` |
-| 4 | **`Morion.Document.Presentation`** | `Core`, `OoxmlCommon` | `61` | `1,189.5 KB` | 獨立 `MorionPresentation` 入口：`.pptx`/`.potx`/`.ppsx`/`.sldx`（`16/16` PPT Part）、`PresentationReader`、版面稽核、合併與轉換器 | `dotnet add package Morion.Document.Presentation --version 1.0.0` |
-| 5 | **`Morion.Document.Spreadsheet`** | `Core`, `OoxmlCommon` | `123` | `1,878.5 KB` | 獨立 `MorionSpreadsheet` 入口：`.xlsx`/`.xltx`、525 函式 Excel 365 AST 求值器、正向串流、A1 引擎、合併與轉換器 | `dotnet add package Morion.Document.Spreadsheet --version 1.0.0` |
+| 2 | **`Morion.Document.OoxmlCommon`** | `Core` | `51` | `462.5 KB` | OPC ZIP／Flat-OPC、XML 安全防線、驗證／檢視器、DrawingML 媒體、共用圖表、SmartArt、OMML 編解碼、主題與套版核心 | `dotnet add package Morion.Document.OoxmlCommon --version 1.0.0` |
+| 3 | **`Morion.Document.Wordprocessing`** | `Core`, `OoxmlCommon` | `59` | `862.5 KB` | 獨立 `MorionWord` 入口：`.docx`/`.dotx`/Flat-OPC 建檔、讀取、套版、合併、追蹤修訂、HTML5 與 C# 轉換器 | `dotnet add package Morion.Document.Wordprocessing --version 1.0.0` |
+| 4 | **`Morion.Document.Presentation`** | `Core`, `OoxmlCommon` | `61` | `1,190.5 KB` | 獨立 `MorionPresentation` 入口：`.pptx`/`.potx`/`.ppsx`/`.sldx`（`16/16` PPT Part）、`PresentationReader`、版面稽核、合併與轉換器 | `dotnet add package Morion.Document.Presentation --version 1.0.0` |
+| 5 | **`Morion.Document.Spreadsheet`** | `Core`, `OoxmlCommon` | `123` | `1,879.5 KB` | 獨立 `MorionSpreadsheet` 入口：`.xlsx`/`.xltx`、525 函式 Excel 365 AST 求值器、正向串流、A1 引擎、合併與轉換器 | `dotnet add package Morion.Document.Spreadsheet --version 1.0.0` |
 | 6 | **`Morion.Document.Pdf`** | **僅 `Core`** *（零 OOXML）* | `124` | `1,549.0 KB` | 獨立 `MorionPdf` 入口：PDF 1.7/2.0 `Compose`、HTML5→PDF、CFF/TTF 塑形、PDF/A（`1b`–`4e`）、PDF/UA-1/2、PAdES、真密文、OCR 與 XFA | `dotnet add package Morion.Document.Pdf --version 1.0.0` |
-| 7 | **`Morion.Document`** *（傘狀）* | 上述全部 6 套件 | `39` | `273.0 KB` | 統一 `MorionDocument` 入口、跨格式 OOXML ⇄ PDF、HTML5／C# 匯出與 `PdfWordTableExtensions` 相容橋接 | `dotnet add package Morion.Document --version 1.0.0` |
+| 7 | **`Morion.Document`** *（傘狀）* | 上述全部 6 套件 | `39` | `272.0 KB` | 統一 `MorionDocument` 入口、跨格式 OOXML ⇄ PDF、HTML5／C# 匯出與 `PdfWordTableExtensions` 相容橋接 | `dotnet add package Morion.Document --version 1.0.0` |
 | 8 | **`Morion.Document.Graphics`** | **僅 `Pdf`** + `Morion.Graphics` | `10` | `63.5 KB` | 零 Skia 可抽換影像編解碼／濾鏡、SVG 與 PDF 頁面光柵化（`PdfGraphics`）暨紅綠像素差異熱力圖 | `dotnet add package Morion.Document.Graphics --version 1.0.0` |
-| 9 | **`Morion.Document.Markdown`** | `Morion.Document` + `Morion.Markdown.Core` | `21` | `334.0 KB` | 雙向 NativeAOT 橋接：CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
+| 9 | **`Morion.Document.Markdown.Core`** | *無*（`0` 外部相依） | `31` | `564.5 KB` | 獨立 `MorionMarkdown` 入口：CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮、色碼標籤與防 XSS HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
+| 10 | **`Morion.Document.Markdown`** | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` | 雙向 NativeAOT 橋接（`0` 外部相依）：CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
 
-> **全部 9 個套件 Release DLL 總計大小：** **6.80 MB**（`6,962.0 KB` / `7,129,088 bytes`，`24` 個命名空間、`902` 個公開型別、`8,982` 個公開成員）— 全為純託管 `net10.0` Release DLL，無需附帶任何原生動態庫。
+> **全部 10 個套件 Release DLL 總計大小：** **7.35 MB**（`7,529.0 KB` / `7,709,696 bytes`，`544` 個 `.cs` 檔，`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）— 全為純託管 `net10.0` Release DLL，無需附帶任何原生動態庫。
 
 ### 獨立部署體積與相依圖
 
@@ -64,10 +65,11 @@
 | :--- | :--- | ---: |
 | **純 PDF** *（零 OOXML）* | `Core` + `Pdf` | **`1,899.5 KB`（約 `1.86 MB`）** |
 | **PDF + 零 Skia 光柵化** | `Core` + `Pdf` + `Graphics` | **`1,963.0 KB`（約 `1.92 MB`）** |
-| **僅 Word** | `Core` + `OoxmlCommon` + `Wordprocessing` | **`1,674.5 KB`（約 `1.64 MB`）** |
-| **僅 PowerPoint** | `Core` + `OoxmlCommon` + `Presentation` | **`2,002.0 KB`（約 `1.96 MB`）** |
-| **僅 Excel** | `Core` + `OoxmlCommon` + `Spreadsheet` | **`2,691.0 KB`（約 `2.63 MB`）** |
-| **全部 9 套件整合** | 傘狀套件 + 6 子套件 + Graphics + Markdown | **`6,962.0 KB`（`6.80 MB`）** |
+| **僅 Word** | `Core` + `OoxmlCommon` + `Wordprocessing` | **`1,675.5 KB`（約 `1.64 MB`）** |
+| **僅 PowerPoint** | `Core` + `OoxmlCommon` + `Presentation` | **`2,003.5 KB`（約 `1.96 MB`）** |
+| **僅 Excel** | `Core` + `OoxmlCommon` + `Spreadsheet` | **`2,692.5 KB`（約 `2.63 MB`）** |
+| **僅 Markdown.Core** *（零相依）* | `Markdown.Core` | **`564.5 KB`（約 `0.55 MB`）** |
+| **全部 10 套件整合** | 傘狀套件 + 6 子套件 + Graphics + Markdown.Core + Markdown | **`7,529.0 KB`（`7.35 MB`）** |
 
 ```text
 Morion.Document.Core
@@ -78,8 +80,10 @@ Morion.Document.Core
 └── Morion.Document.Pdf  （零 OOXML）
     └── Morion.Document.Graphics  （+ Morion.Graphics 1.1.0）
 
+Morion.Document.Markdown.Core  （零相依，CommonMark + GFM + 13 家族 Mermaid SVG）
+
 Morion.Document（傘狀 -> Core、OoxmlCommon、Wordprocessing、Presentation、Spreadsheet、Pdf）
-└── Morion.Document.Markdown  （+ Morion.Markdown.Core）
+└── Morion.Document.Markdown  （+ Morion.Document.Markdown.Core，零外部相依）
 ```
 
 **C# 14 `extension(...)` 相容性橋接（零向上耦合，100% 原始碼相容）：**
@@ -102,11 +106,13 @@ Morion Document/
 │   ├── Morion.Document.Pdf/            # 獨立 PDF 1.7/2.0 引擎（僅相依 Core，零 OOXML）
 │   ├── Morion.Document/                # 傘狀入口、OOXML ⇄ PDF 與相容性橋接
 │   ├── Morion.Document.Graphics/       # 零 Skia Morion.Graphics 光柵化橋接（僅相依 Pdf）
-│   └── Morion.Document.Markdown/       # 雙向 CommonMark/GFM/Mermaid/LaTeX 橋接
+│   ├── Morion.Document.Markdown.Core/  # 獨立 CommonMark/GFM/13 家族 Mermaid SVG 引擎（零相依）
+│   └── Morion.Document.Markdown/       # 雙向 Markdown ⇄ OOXML/PDF/HTML5/C# 橋接（零外部相依）
 ├── tests/
 │   ├── Morion.Document.Tests/
 │   ├── Morion.Document.Graphics.Tests/
 │   ├── Morion.Document.Markdown.Tests/
+│   ├── Morion.Document.Markdown.Core.Tests/
 │   ├── Morion.Document.Pdf.StandaloneTests/
 │   ├── Morion.Document.Spreadsheet.StandaloneTests/
 │   ├── Morion.Document.Wordprocessing.StandaloneTests/
@@ -140,13 +146,14 @@ Morion Document/
 | **`Morion.Document.Tests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`1,399` 通過、`0` 失敗、`0` 跳過；`Office2021` / `Microsoft365` `OpenXmlValidator` `0` 錯誤）。 |
 | **`Morion.Document.Graphics.Tests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`61` 通過、`0` 失敗、`0` 跳過；零 Skia 光柵與像素差異測試）。 |
 | **`Morion.Document.Markdown.Tests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`66` 通過、`0` 失敗、`0` 跳過；正反向 Markdown／Mermaid／LaTeX 測試）。 |
+| **`Morion.Document.Markdown.Core.Tests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`106` 通過、`0` 失敗、`0` 跳過；零相依隔離 + 13 家族 Mermaid + `PublishAot=true` 冒煙 `2.49 MB`）。 |
 | **`Morion.Document.Pdf.StandaloneTests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`7` 通過、`0` 失敗、`0` 跳過；零 OOXML／傘狀隔離 + `PublishAot=true` 冒煙通過）。 |
 | **`Morion.Document.Spreadsheet.StandaloneTests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`5` 通過、`0` 失敗、`0` 跳過；零 PDF／Word／PPT／傘狀隔離 + `PublishAot=true` 冒煙通過）。 |
 | **`Morion.Document.Wordprocessing.StandaloneTests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`6` 通過、`0` 失敗、`0` 跳過；零 PDF／PPT／Excel／傘狀隔離 + `PublishAot=true` 冒煙通過）。 |
 | **`Morion.Document.Presentation.StandaloneTests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`5` 通過、`0` 失敗、`0` 跳過；零 PDF／Word／Excel／傘狀隔離 + `PublishAot=true` 冒煙通過）。 |
 | **`Morion.Document.Graphics.StandaloneTests`** | Windows `win-x64` Release 已驗證（建置 `0` 警告；`5` 通過、`0` 失敗、`0` 跳過；僅相依 `Pdf` 之 SourceGen 自動註冊隔離）。 |
-| **全解決方案測試套件合計（`8` 組）** | **`1,554 / 1,554` 全數通過**（`0` 警告、`0` 失敗、`0` 跳過），全程啟用 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`、`<IsAotCompatible>true</IsAotCompatible>` 與 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`。 |
-| **跨平台可攜性** | 全部 9 個發行函式庫皆僅鎖定可攜式 `net10.0` BCL，零原生動態庫與零平台專屬 P/Invoke。 |
+| **全解決方案測試套件合計（`9` 組）** | **`1,660 / 1,660` 全數通過**（`0` 警告、`0` 失敗、`0` 跳過），全程啟用 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`、`<IsAotCompatible>true</IsAotCompatible>` 與 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`。 |
+| **跨平台可攜性** | 全部 10 個發行函式庫皆僅鎖定可攜式 `net10.0` BCL，零原生動態庫與零平台專屬 P/Invoke。 |
 
 ### 支援格式矩陣與巨集／XXE 安全防線
 
@@ -361,7 +368,7 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
 
 ## 使用說明與指令指南（建置、測試、基準與文件生成）
 
-> **上游本地套件來源說明：** 從原始碼建置 Markdown 與 Graphics 橋接專案時，請確保 `Morion.Markdown.Core` 與 `Morion.Graphics 1.1.0` 已輸出至 `..\MorionData\local-nupkgs`（或由 `$env:MORION_LOCAL_NUPKG_FEED` 指定）。
+> **上游本地套件來源說明：** `9 / 10` 個套件維持 **零外部 NuGet 相依**；僅 `Morion.Document.Graphics` 引用 `Morion.Graphics 1.1.0`（缺乏兄弟工作區原始碼時自動切換為 NuGet 來源）。
 
 ### 建置、測試與 NuGet 打包
 
@@ -369,10 +376,10 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
 # 建置全解決方案（Release，警告視為錯誤）
 dotnet build .\MorionDocument.sln -c Release --nologo
 
-# 執行全部 8 組 MSTest 單元測試套件（Release，含全部 5 組獨立隔離測試）
+# 執行全部 9 組 MSTest 單元測試套件（Release，含全部 6 組獨立隔離測試）
 dotnet test .\MorionDocument.sln -c Release --no-build --nologo
 
-# 依拓樸順序打包全部 9 個 NuGet 套件（v1.0.0 .nupkg 與 .snupkg）並執行測試
+# 依拓樸順序打包全部 10 個 NuGet 套件（v1.0.0 .nupkg 與 .snupkg）並執行測試
 powershell -ExecutionPolicy Bypass -File .\scripts\Pack-And-Test.ps1
 ```
 

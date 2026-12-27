@@ -12,7 +12,7 @@ using Morion.Document.Markdown.Workspace;
 namespace Morion.Document.Markdown;
 
 /// <summary>
-/// 結合 <c>Morion.Markdown.Core</c> 與 <c>Morion.Document</c> 的純 .NET 10 NativeAOT 雙向文件橋接入口：
+/// 結合 <c>Morion.Document.Markdown.Core</c> 與 <c>Morion.Document</c> 的純 .NET 10 NativeAOT 雙向文件橋接入口：
 /// 支援 Markdown 正向匯出為向量 PDF、Word、PowerPoint、Excel、HTML5 與可編譯 C# Fluent 程式碼，並支援將 OOXML 與 PDF 反向萃取為乾淨 Markdown。
 /// </summary>
 public static partial class MorionMarkdownDocument

@@ -6,13 +6,13 @@ using System.Text;
 using Morion.Document.Markdown.Contracts;
 using Morion.Document.Markdown.Workspace;
 using Morion.Document.Presentation;
-using Morion.Markdown.Core;
-using Morion.Markdown.Core.Contracts;
-using Morion.Markdown.Core.Mermaid;
-using Morion.Markdown.Core.Mermaid.Layout;
-using Morion.Markdown.Core.Mermaid.Parsing;
-using Morion.Markdown.Core.Rendering;
-using Morion.Markdown.Core.Syntax;
+using Morion.Document.Markdown.Core;
+using Morion.Document.Markdown.Core.Contracts;
+using Morion.Document.Markdown.Core.Mermaid;
+using Morion.Document.Markdown.Core.Mermaid.Layout;
+using Morion.Document.Markdown.Core.Mermaid.Parsing;
+using Morion.Document.Markdown.Core.Rendering;
+using Morion.Document.Markdown.Core.Syntax;
 
 namespace Morion.Document.Markdown.Forward;
 

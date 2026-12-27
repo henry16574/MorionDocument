@@ -64,7 +64,7 @@ public sealed class MorionDocumentMarkdownBridgeTests
         Assert.IsTrue(info.PageCount >= 1);
         string extracted = MorionDocument.ExtractPdfText(pdfBytes);
         StringAssert.Contains(extracted, "Architecture Overview");
-        StringAssert.Contains(extracted, "Morion.Markdown.Core");
+        StringAssert.Contains(extracted, "Morion.Document.Markdown.Core");
         PdfConformanceAuditReport audit = MorionDocument.AuditPdfConformance(pdfBytes, PdfConformanceProfile.PdfA2b);
         Assert.IsTrue(audit.IsCompliant, string.Join(" | ", audit.Findings.Select(f => f.Message)));
     }
@@ -92,7 +92,7 @@ public sealed class MorionDocumentMarkdownBridgeTests
         AssertOpenXmlValid(docxBytes, "word");
         Assert.AreEqual(MarkdownSourceDocumentKind.Word, reversed.SourceKind);
         StringAssert.Contains(reversed.Markdown, "# Architecture Overview");
-        StringAssert.Contains(reversed.Markdown, "| Morion.Markdown.Core |");
+        StringAssert.Contains(reversed.Markdown, "| Morion.Document.Markdown.Core |");
         Assert.IsTrue(reversed.Markdown.Contains("$E = mc^2$", StringComparison.Ordinal) || reversed.Markdown.Contains("$$", StringComparison.Ordinal));
         Assert.AreEqual(2, reversed.Assets.Count);
         Assert.AreEqual("image/svg+xml", reversed.Assets[0].ContentType);

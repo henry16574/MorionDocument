@@ -14,14 +14,15 @@
     for (const p of API_DATA.packages) pkgBytes.set(p.id, p.dllBytes);
   }
   const coreOnlySizeStr = formatBytes(pkgBytes.get("Morion.Document.Core") || 358912);
-  const ooxmlSizeStr = formatBytes(pkgBytes.get("Morion.Document.OoxmlCommon") || 473088);
-  const wordSizeStr = formatBytes(pkgBytes.get("Morion.Document.Wordprocessing") || 882688);
-  const presSizeStr = formatBytes(pkgBytes.get("Morion.Document.Presentation") || 1218048);
-  const sheetSizeStr = formatBytes(pkgBytes.get("Morion.Document.Spreadsheet") || 1923584);
+  const ooxmlSizeStr = formatBytes(pkgBytes.get("Morion.Document.OoxmlCommon") || 473600);
+  const wordSizeStr = formatBytes(pkgBytes.get("Morion.Document.Wordprocessing") || 883200);
+  const presSizeStr = formatBytes(pkgBytes.get("Morion.Document.Presentation") || 1219072);
+  const sheetSizeStr = formatBytes(pkgBytes.get("Morion.Document.Spreadsheet") || 1924608);
   const pdfSizeStr = formatBytes(pkgBytes.get("Morion.Document.Pdf") || 1586176);
-  const umbrellaSizeStr = formatBytes(pkgBytes.get("Morion.Document") || 279552);
+  const umbrellaSizeStr = formatBytes(pkgBytes.get("Morion.Document") || 278528);
   const gfxSizeStr = formatBytes(pkgBytes.get("Morion.Document.Graphics") || 65024);
-  const mdSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown") || 342016);
+  const mdCoreSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown.Core") || 578048);
+  const mdSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown") || 342528);
 
   const I18N = {
     en: {
@@ -33,7 +34,7 @@
       "nav.searchPlaceholder": "Search OpenXml, QuestPDF...",
       "hero.eyebrow": "CODE-FIRST TUTORIALS · OPEN XML SDK & QUESTPDF MIGRATION GUIDE",
       "hero.title": "Tutorials & Open XML / QuestPDF Migration Guide",
-      "hero.subtitle": "Concise, verified C# examples across all 9 modular Morion Document v1.0.0 packages, plus a searchable Open XML SDK / QuestPDF API map and side-by-side migration recipes.",
+      "hero.subtitle": "Concise, verified C# examples across all 10 modular Morion Document v1.0.0 packages, plus a searchable Open XML SDK / QuestPDF API map and side-by-side migration recipes.",
       "jump.quickstart": "Quick-Start Tutorials (5)",
       "jump.mapping": "Open XML / QuestPDF API Map",
       "jump.recipes": "Before / After Recipes (6)",
@@ -78,7 +79,7 @@
       "nav.searchPlaceholder": "搜尋 OpenXml、QuestPDF...",
       "hero.eyebrow": "程式碼優先教學 · OPEN XML SDK 與 QUESTPDF 遷移指南",
       "hero.title": "開發教學與 Open XML / QuestPDF 遷移指南",
-      "hero.subtitle": "涵蓋全部 9 個模組化 Morion Document v1.0.0 套件之精簡實戰範例，以及可即時搜尋的 Open XML SDK／QuestPDF API 對照表與前後對比範例。",
+      "hero.subtitle": "涵蓋全部 10 個模組化 Morion Document v1.0.0 套件之精簡實戰範例，以及可即時搜尋的 Open XML SDK／QuestPDF API 對照表與前後對比範例。",
       "jump.quickstart": "快速入門教學（5 篇）",
       "jump.mapping": "Open XML / QuestPDF 對照表",
       "jump.recipes": "前後遷移範例（6 組）",
@@ -174,10 +175,17 @@
       entry: "Auto (RegisterIfUnset) / PdfGraphics"
     },
     {
+      pkg: "Morion.Document.Markdown.Core",
+      size: mdCoreSizeStr,
+      en: "Pure-BCL zero-dependency CommonMark 0.31, GFM, 13-family Mermaid vector SVG, syntax highlighting & XSS-safe HTML5",
+      zh: "純 BCL 零外部相依 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮與防 XSS HTML5 引擎",
+      entry: "MorionMarkdown.*"
+    },
+    {
       pkg: "Morion.Document.Markdown",
       size: mdSizeStr,
-      en: "Bidirectional CommonMark / GFM / LaTeX / 13-family Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# bridge",
-      zh: "雙向 CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# 橋接",
+      en: "Bidirectional CommonMark / GFM / LaTeX / 13-family Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# bridge (0 external deps)",
+      zh: "雙向 CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# 橋接（零外部相依）",
       entry: "MorionMarkdownDocument.*"
     }
   ];
@@ -683,8 +691,8 @@ DocumentToMarkdownResult extracted = MorionMarkdownDocument.ConvertToMarkdown(do
       num: "01",
       titleEn: "Zero Native Binaries & AllowUnsafeBlocks=false",
       titleZh: "零原生動態庫與 AllowUnsafeBlocks=false",
-      descEn: "Unlike QuestPDF or PDFium wrappers, all 9 <code>Morion.Document.*</code> packages are 100% safe managed C# (<code>AllowUnsafeBlocks=false</code>, <code>IsAotCompatible=true</code>) with zero native <code>.dll</code>/<code>.so</code>/<code>.dylib</code> files.",
-      descZh: "不同於內附原生 C++ Skia/HarfBuzz 的套件，全部 9 個 <code>Morion.Document.*</code> 套件皆為 100% 安全純託管 C#（<code>AllowUnsafeBlocks=false</code>、<code>IsAotCompatible=true</code>）。"
+      descEn: "Unlike QuestPDF or PDFium wrappers, all 10 <code>Morion.Document.*</code> packages are 100% safe managed C# (<code>AllowUnsafeBlocks=false</code>, <code>IsAotCompatible=true</code>) with zero native <code>.dll</code>/<code>.so</code>/<code>.dylib</code> files.",
+      descZh: "不同於內附原生 C++ Skia/HarfBuzz 的套件，全部 10 個 <code>Morion.Document.*</code> 套件皆為 100% 安全純託管 C#（<code>AllowUnsafeBlocks=false</code>、<code>IsAotCompatible=true</code>）。"
     },
     {
       num: "02",

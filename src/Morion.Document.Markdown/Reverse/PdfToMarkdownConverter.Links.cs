@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Morion.Document.Pdf;
 using Morion.Document.Pdf.Rendering;
-using Morion.Markdown.Core.Rendering;
+using Morion.Document.Markdown.Core.Rendering;
 
 namespace Morion.Document.Markdown.Reverse;
 

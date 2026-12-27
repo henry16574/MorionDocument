@@ -11,8 +11,8 @@
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" />
   <img alt="NativeAOT" src="https://img.shields.io/badge/NativeAOT-ready-059669?style=flat-square" />
   <img alt="Zero Unsafe" src="https://img.shields.io/badge/unsafe-0%20blocks-2DD4BF?style=flat-square" />
-  <img alt="Core Zero External Deps" src="https://img.shields.io/badge/core%20deps-0%20external-16A34A?style=flat-square" />
-  <img alt="Tests 1,554 Passed" src="https://img.shields.io/badge/tests-1%2C554%20passed-34D399?style=flat-square" />
+  <img alt="Core Zero External Deps" src="https://img.shields.io/badge/zero%20external%20deps-9%2F10%20pkgs-16A34A?style=flat-square" />
+  <img alt="Tests 1,660 Passed" src="https://img.shields.io/badge/tests-1%2C660%20passed-34D399?style=flat-square" />
   <a href="LICENSE"><img alt="License MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square" /></a>
   <img alt="Built with Gemini Neon" src="https://img.shields.io/badge/Built%20with-Gemini%20Neon-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" />
   <a href="https://ko-fi.com/morionl"><img alt="Support .Morion. ❤️" src="https://img.shields.io/badge/Support%20.Morion.%20%E2%9D%A4%EF%B8%8F-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" /></a>
@@ -20,9 +20,9 @@
 
 # Morion Document
 
-**Morion Document** (`Morion.Document` NuGet ecosystem) is a standalone, zero-unsafe, pure **.NET 10 NativeAOT** Office Open XML (`.docx`, `.dotx`, `.xml`, `.xlsx`, `.xltx`, `.pptx`, `.potx`, `.ppsx`, `.sldx`, `.thmx`) and ISO PDF 1.7 / 2.0 document engine structured as a **9-package modular architecture** (`0` external NuGet dependencies across all 7 core/format/umbrella packages), paired with a swappable zero-Skia `Morion.Graphics` rasterization bridge (`Morion.Document.Graphics`, referencing `Morion.Document.Pdf` only — zero OOXML) and a bidirectional CommonMark / GFM / Mermaid / LaTeX bridge (`Morion.Document.Markdown`).
+**Morion Document** (`Morion.Document` NuGet ecosystem) is a standalone, zero-unsafe, pure **.NET 10 NativeAOT** Office Open XML (`.docx`, `.dotx`, `.xml`, `.xlsx`, `.xltx`, `.pptx`, `.potx`, `.ppsx`, `.sldx`, `.thmx`), ISO PDF 1.7 / 2.0, and CommonMark / GFM / Mermaid document engine structured as a **10-package modular architecture** (**`9 / 10` packages have `0` external NuGet dependencies**, including `Morion.Document.Markdown.Core` and `Morion.Document.Markdown`), paired with a swappable zero-Skia `Morion.Graphics` rasterization bridge (`Morion.Document.Graphics`, referencing `Morion.Document.Pdf` only — zero OOXML).
 
-Built with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<IsAotCompatible>true</IsAotCompatible>`, `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>` across all 9 distributable libraries — 100% pure managed C#, zero native runtime binaries required.
+Built with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<IsAotCompatible>true</IsAotCompatible>`, `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>` across all 10 distributable libraries — 100% pure managed C#, zero native runtime binaries required.
 
 > [!NOTE]
 > **Verified on Windows (`win-x64`, `.NET 10.0.16`); core libraries target portable `net10.0` BCL with zero native OS dependencies.** Raster pixel decoding/encoding, resizing, artistic image effects, and PDF page rasterization are cleanly isolated in `Morion.Document.Graphics` (defaulting to `Morion.Graphics 1.1.0`, auto-registered at compile time via `Morion.Graphics.SourceGen` + non-overwriting `RegisterIfUnset()`; opt out via `<MorionAutoRegister>false</MorionAutoRegister>`, or swap anytime via `MorionDocumentGraphicsBootstrap.Register(...)`). Calling raster operations without `Morion.Document.Graphics` or a custom `DocumentGraphicsRegistry` provider throws `NotSupportedException`.
@@ -31,32 +31,33 @@ Built with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<IsAotCompati
 
 ## Release Highlights (`v1.0.0`)
 
-`v1.0.0` delivers the complete pure-managed **Morion Document** ecosystem across **9 modular NuGet packages** (preserving all `Morion.Document.*` namespaces; full details in **[CHANGELOG.md](CHANGELOG.md)** and **[OOXML SDK 3.5.1 Coverage Audit](docs/ooxml-sdk-coverage-audit.md)**):
+`v1.0.0` delivers the complete pure-managed **Morion Document** ecosystem across **10 modular NuGet packages** (preserving all `Morion.Document.*` namespaces; full details in **[CHANGELOG.md](CHANGELOG.md)** and **[OOXML SDK 3.5.1 Coverage Audit](docs/ooxml-sdk-coverage-audit.md)**):
 
 - **Full Offline Non-Macro OOXML SDK 3.5.1 Parity**: PresentationML hits **`16 / 16` (`100.0%`)** PPT-specific `OpenXmlPart`s Write & Read (`0` stubs) with `PresentationReader` (`MorionDocument.ReadPresentation`); WordprocessingML reaches `41 / 58` W / `38 / 58` R (**`92.2%` `w:*` R/W parity**); SpreadsheetML reaches `53 / 83` W / `46 / 83` R (**`85.9%` `x:*` R/W parity**) with `7+1` `RdRichValue*` parts; SmartArt (`dgm:*`/`dsp:*`) and Extended Charts (`cx:*` + 3D/Surface/OfPie/PivotCharts) are wired across Word, Excel, and PowerPoint alongside `OoxmlCustomPropertiesCodec`, `OoxmlProtectionCrypto`, `OoxmlThumbnailCodec`, lossless `TemplatePackage`, and **`0` `OpenXmlValidator` errors** (`Office2021`/`Microsoft365`).
 - **525-Function Excel 365 AST Engine & Forward-Only Streaming**: Offline evaluation across 12 categories (`LAMBDA`, `LET`, `MAP`, `REDUCE`, `SCAN`, `XLOOKUP`, `FILTER`, `SORTBY`, `UNIQUE`, `GROUPBY`, `PIVOTBY`), `_xlfn.`/`_xlws.`/`_xlpm.` + `xl/metadata.xml` (`XLDAPR` & `XLRICHVALUE`) compatibility, zero-ZIP cross-sheet evaluation, and `50,000+`-row `StreamingWorkbookWriter` / `StreamingWorkbookReader`.
 - **Composable PDF 1.7 / 2.0 Engine & Enterprise Compliance**: QuestPDF-style `Compose` layout, pure-managed HTML5 + CSS3 → PDF, TTF/OTF CFF font subsetting + `GSUB`/`GPOS`/BiDi shaping, PDF/A (`1b`–`4e`), PDF/UA-1/2, Factur-X, Annex F linearization, pure-BCL X.509/CMS PAdES (`B-B`..`B-LTA`), physical content-stripping `ApplyPdfRedactions`, pluggable `IPdfOcrEngine` (`3 Tr`), XXE-safe XFA flatten, bidirectional PDF ⇄ OOXML, and `MorionDocument.ConvertToCSharp`.
-- **Modular 9-Package Split & Companion Bridges**: Dedicated standalone facades (`MorionWord`, `MorionPresentation`, `MorionSpreadsheet`, `MorionPdf`) keep **Pure PDF** (`Core` + `Pdf`) in **`1.86 MB`** (`1,899.5 KB`, zero OOXML) and single-format OOXML deployments in **`1.64 MB`** (Word), **`1.96 MB`** (PPT), or **`2.63 MB`** (Excel). `Morion.Document.Graphics` (`63.5 KB`, refs `Pdf` only + `Morion.Graphics 1.1.0`, `SourceGen` + `RegisterIfUnset()`) adds `PdfGraphics` and pixel-diff heatmaps; `Morion.Document.Markdown` (`334.0 KB`) bridges CommonMark / GFM / LaTeX / 13-family Mermaid vector SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#.
+- **Modular 10-Package Split & Zero-External-Dep Markdown Core**: Dedicated standalone facades (`MorionWord`, `MorionPresentation`, `MorionSpreadsheet`, `MorionPdf`, `MorionMarkdown`) keep **Pure PDF** (`Core` + `Pdf`) in **`1.86 MB`** (`1,899.5 KB`, zero OOXML), single-format OOXML in **`1.64 MB`** (Word) / **`1.96 MB`** (PPT) / **`2.63 MB`** (Excel), and standalone **`Morion.Document.Markdown.Core`** in **`564.5 KB`** (`0` deps, CommonMark + GFM + 13-family Mermaid SVG; NativeAOT smoke `2.49 MB`). `Morion.Document.Graphics` (`63.5 KB`, refs `Pdf` only + `Morion.Graphics 1.1.0`) adds `PdfGraphics` and pixel-diff heatmaps; `Morion.Document.Markdown` (`334.5 KB`, **`0` external deps**) bridges Markdown/LaTeX/Mermaid ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#.
 
 ---
 
 ## NuGet Packages (`v1.0.0`)
 
-All 9 distributable libraries share version **`1.0.0`** under the **MIT + NO CLAUDE License (`MITNC-1.0`)** and preserve all existing `Morion.Document.*` namespaces.
+All 10 distributable libraries share version **`1.0.0`** under the **MIT + NO CLAUDE License (`MITNC-1.0`)** and preserve all existing `Morion.Document.*` namespaces (**`9 / 10` packages have zero external NuGet dependencies**).
 
 | # | Package | Direct Dependencies | `.cs` | DLL Size | Description | Install (`v1.0.0`) |
 | :---: | :--- | :--- | ---: | ---: | :--- | :--- |
 | 1 | **`Morion.Document.Core`** | *None* (`0` external) | `25` | `350.5 KB` | Pure-BCL shared primitives, colors, metadata, enums, image contracts, chart/theme/math AST models & C# codegen helpers | `dotnet add package Morion.Document.Core --version 1.0.0` |
-| 2 | **`Morion.Document.OoxmlCommon`** | `Core` | `51` | `462.0 KB` | OPC ZIP/Flat-OPC, XML security, validator, inspector, DrawingML media, shared charts, SmartArt, OMML codec, themes & template binder | `dotnet add package Morion.Document.OoxmlCommon --version 1.0.0` |
-| 3 | **`Morion.Document.Wordprocessing`** | `Core`, `OoxmlCommon` | `59` | `862.0 KB` | Standalone `MorionWord` facade: `.docx`/`.dotx`/Flat-OPC creation, reading, templates, merger, Track Changes, HTML5 & C# converters | `dotnet add package Morion.Document.Wordprocessing --version 1.0.0` |
-| 4 | **`Morion.Document.Presentation`** | `Core`, `OoxmlCommon` | `61` | `1,189.5 KB` | Standalone `MorionPresentation` facade: `.pptx`/`.potx`/`.ppsx`/`.sldx` (`16/16` PPT parts), `PresentationReader`, layout audit, merger & converters | `dotnet add package Morion.Document.Presentation --version 1.0.0` |
-| 5 | **`Morion.Document.Spreadsheet`** | `Core`, `OoxmlCommon` | `123` | `1,878.5 KB` | Standalone `MorionSpreadsheet` facade: `.xlsx`/`.xltx`, 525-fn Excel 365 AST evaluator, forward-only streaming, A1 engine, merger & converters | `dotnet add package Morion.Document.Spreadsheet --version 1.0.0` |
+| 2 | **`Morion.Document.OoxmlCommon`** | `Core` | `51` | `462.5 KB` | OPC ZIP/Flat-OPC, XML security, validator, inspector, DrawingML media, shared charts, SmartArt, OMML codec, themes & template binder | `dotnet add package Morion.Document.OoxmlCommon --version 1.0.0` |
+| 3 | **`Morion.Document.Wordprocessing`** | `Core`, `OoxmlCommon` | `59` | `862.5 KB` | Standalone `MorionWord` facade: `.docx`/`.dotx`/Flat-OPC creation, reading, templates, merger, Track Changes, HTML5 & C# converters | `dotnet add package Morion.Document.Wordprocessing --version 1.0.0` |
+| 4 | **`Morion.Document.Presentation`** | `Core`, `OoxmlCommon` | `61` | `1,190.5 KB` | Standalone `MorionPresentation` facade: `.pptx`/`.potx`/`.ppsx`/`.sldx` (`16/16` PPT parts), `PresentationReader`, layout audit, merger & converters | `dotnet add package Morion.Document.Presentation --version 1.0.0` |
+| 5 | **`Morion.Document.Spreadsheet`** | `Core`, `OoxmlCommon` | `123` | `1,879.5 KB` | Standalone `MorionSpreadsheet` facade: `.xlsx`/`.xltx`, 525-fn Excel 365 AST evaluator, forward-only streaming, A1 engine, merger & converters | `dotnet add package Morion.Document.Spreadsheet --version 1.0.0` |
 | 6 | **`Morion.Document.Pdf`** | **`Core` only** *(zero OOXML)* | `124` | `1,549.0 KB` | Standalone `MorionPdf` facade: PDF 1.7/2.0 `Compose`, HTML5→PDF, CFF/TTF shaping, PDF/A (`1b`–`4e`), PDF/UA-1/2, PAdES, redaction, OCR & XFA | `dotnet add package Morion.Document.Pdf --version 1.0.0` |
-| 7 | **`Morion.Document`** *(umbrella)* | All 6 packages above | `39` | `273.0 KB` | Unified `MorionDocument` façade, cross-format OOXML ⇄ PDF, HTML5/C# exporters & `PdfWordTableExtensions` bridge | `dotnet add package Morion.Document --version 1.0.0` |
+| 7 | **`Morion.Document`** *(umbrella)* | All 6 packages above | `39` | `272.0 KB` | Unified `MorionDocument` façade, cross-format OOXML ⇄ PDF, HTML5/C# exporters & `PdfWordTableExtensions` bridge | `dotnet add package Morion.Document --version 1.0.0` |
 | 8 | **`Morion.Document.Graphics`** | **`Pdf` only** + `Morion.Graphics` | `10` | `63.5 KB` | Zero-Skia swappable imaging codec/effects, SVG & PDF page rasterizer (`PdfGraphics`) + red/green pixel-diff heatmaps | `dotnet add package Morion.Document.Graphics --version 1.0.0` |
-| 9 | **`Morion.Document.Markdown`** | `Morion.Document` + `Morion.Markdown.Core` | `21` | `334.0 KB` | Bidirectional NativeAOT bridge: CommonMark / GFM / LaTeX / 13-family Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
+| 9 | **`Morion.Document.Markdown.Core`** | *None* (`0` external) | `31` | `564.5 KB` | Standalone `MorionMarkdown` facade: CommonMark 0.31, GFM, 13-family Mermaid vector SVG, syntax highlighting, color pills & XSS-safe HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
+| 10 | **`Morion.Document.Markdown`** | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` | Bidirectional NativeAOT bridge (`0` external deps): CommonMark / GFM / LaTeX / 13-family Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
 
-> **Total Release DLL footprint (all 9 packages):** **6.80 MB** (`6,962.0 KB` / `7,129,088 bytes`, `24` namespaces, `902` public types, `8,982` public members) — pure managed `net10.0` Release DLLs, zero native runtime binaries required.
+> **Total Release DLL footprint (all 10 packages):** **7.35 MB** (`7,529.0 KB` / `7,709,696 bytes`, `544` `.cs` files, `34` namespaces, `988` public types, `9,439` public members) — pure managed `net10.0` Release DLLs, zero native runtime binaries required.
 
 ### Standalone Footprint & Dependency Graph
 
@@ -64,10 +65,11 @@ All 9 distributable libraries share version **`1.0.0`** under the **MIT + NO CLA
 | :--- | :--- | ---: |
 | **Pure PDF only** *(zero OOXML)* | `Core` + `Pdf` | **`1,899.5 KB` (~`1.86 MB`)** |
 | **PDF + Zero-Skia Rasterization** | `Core` + `Pdf` + `Graphics` | **`1,963.0 KB` (~`1.92 MB`)** |
-| **Word only** | `Core` + `OoxmlCommon` + `Wordprocessing` | **`1,674.5 KB` (~`1.64 MB`)** |
-| **PowerPoint only** | `Core` + `OoxmlCommon` + `Presentation` | **`2,002.0 KB` (~`1.96 MB`)** |
-| **Excel only** | `Core` + `OoxmlCommon` + `Spreadsheet` | **`2,691.0 KB` (~`2.63 MB`)** |
-| **All 9 packages combined** | Umbrella + all 6 sub-packages + Graphics + Markdown | **`6,962.0 KB` (`6.80 MB`)** |
+| **Word only** | `Core` + `OoxmlCommon` + `Wordprocessing` | **`1,675.5 KB` (~`1.64 MB`)** |
+| **PowerPoint only** | `Core` + `OoxmlCommon` + `Presentation` | **`2,003.5 KB` (~`1.96 MB`)** |
+| **Excel only** | `Core` + `OoxmlCommon` + `Spreadsheet` | **`2,692.5 KB` (~`2.63 MB`)** |
+| **Markdown.Core only** *(0 deps)* | `Markdown.Core` | **`564.5 KB` (~`0.55 MB`)** |
+| **All 10 packages combined** | Umbrella + 6 sub-pkgs + Graphics + Markdown.Core + Markdown | **`7,529.0 KB` (`7.35 MB`)** |
 
 ```text
 Morion.Document.Core
@@ -78,8 +80,10 @@ Morion.Document.Core
 └── Morion.Document.Pdf  (zero OOXML)
     └── Morion.Document.Graphics  (+ Morion.Graphics 1.1.0)
 
+Morion.Document.Markdown.Core  (0 deps, CommonMark + GFM + 13-family Mermaid SVG)
+
 Morion.Document (umbrella -> Core, OoxmlCommon, Wordprocessing, Presentation, Spreadsheet, Pdf)
-└── Morion.Document.Markdown  (+ Morion.Markdown.Core)
+└── Morion.Document.Markdown  (+ Morion.Document.Markdown.Core, 0 external deps)
 ```
 
 **C# 14 `extension(...)` Compatibility Bridges (preserving 100% source compatibility without upward coupling):**
@@ -102,11 +106,13 @@ Morion Document/
 │   ├── Morion.Document.Pdf/            # Standalone PDF 1.7/2.0 engine (refs Core only, zero OOXML)
 │   ├── Morion.Document/                # Umbrella façade, OOXML ⇄ PDF & compatibility bridges
 │   ├── Morion.Document.Graphics/       # Zero-Skia Morion.Graphics rasterization bridge (refs Pdf only)
-│   └── Morion.Document.Markdown/       # Bidirectional CommonMark/GFM/Mermaid/LaTeX bridge
+│   ├── Morion.Document.Markdown.Core/  # Standalone CommonMark/GFM/13-family Mermaid SVG engine (0 deps)
+│   └── Morion.Document.Markdown/       # Bidirectional Markdown ⇄ OOXML/PDF/HTML5/C# bridge (0 external deps)
 ├── tests/
 │   ├── Morion.Document.Tests/
 │   ├── Morion.Document.Graphics.Tests/
 │   ├── Morion.Document.Markdown.Tests/
+│   ├── Morion.Document.Markdown.Core.Tests/
 │   ├── Morion.Document.Pdf.StandaloneTests/
 │   ├── Morion.Document.Spreadsheet.StandaloneTests/
 │   ├── Morion.Document.Wordprocessing.StandaloneTests/
@@ -140,13 +146,14 @@ Morion Document/
 | **`Morion.Document.Tests`** | Verified on Windows `win-x64` Release (`0` warnings; `1,399` passed, `0` failed, `0` skipped; `0` `OpenXmlValidator` errors across `Office2021` / `Microsoft365`). |
 | **`Morion.Document.Graphics.Tests`** | Verified on Windows `win-x64` Release (`0` warnings; `61` passed, `0` failed, `0` skipped; zero-Skia raster & pixel-diff tests). |
 | **`Morion.Document.Markdown.Tests`** | Verified on Windows `win-x64` Release (`0` warnings; `66` passed, `0` failed, `0` skipped; forward & reverse Markdown/Mermaid/LaTeX tests). |
+| **`Morion.Document.Markdown.Core.Tests`** | Verified on Windows `win-x64` Release (`0` warnings; `106` passed, `0` failed, `0` skipped; standalone 0-dep isolation + 13 Mermaid families + `PublishAot=true` smoke `2.49 MB`). |
 | **`Morion.Document.Pdf.StandaloneTests`** | Verified on Windows `win-x64` Release (`0` warnings; `7` passed, `0` failed, `0` skipped; zero OOXML/umbrella isolation + `PublishAot=true` smoke verified). |
 | **`Morion.Document.Spreadsheet.StandaloneTests`** | Verified on Windows `win-x64` Release (`0` warnings; `5` passed, `0` failed, `0` skipped; zero PDF/Word/PPT/umbrella isolation + `PublishAot=true` smoke verified). |
 | **`Morion.Document.Wordprocessing.StandaloneTests`** | Verified on Windows `win-x64` Release (`0` warnings; `6` passed, `0` failed, `0` skipped; zero PDF/PPT/Excel/umbrella isolation + `PublishAot=true` smoke verified). |
 | **`Morion.Document.Presentation.StandaloneTests`** | Verified on Windows `win-x64` Release (`0` warnings; `5` passed, `0` failed, `0` skipped; zero PDF/Word/Excel/umbrella isolation + `PublishAot=true` smoke verified). |
 | **`Morion.Document.Graphics.StandaloneTests`** | Verified on Windows `win-x64` Release (`0` warnings; `5` passed, `0` failed, `0` skipped; `Pdf`-only SourceGen auto-registration isolation). |
-| **Total Solution Test Suites (`8`)** | **`1,554 / 1,554` passed** (`0` warnings, `0` failed, `0` skipped) with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<IsAotCompatible>true</IsAotCompatible>`, and `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`. |
-| **Cross-Platform Portability** | All 9 distributable libraries target portable `net10.0` BCL with zero native binaries or OS-specific P/Invokes. |
+| **Total Solution Test Suites (`9`)** | **`1,660 / 1,660` passed** (`0` warnings, `0` failed, `0` skipped) with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `<IsAotCompatible>true</IsAotCompatible>`, and `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`. |
+| **Cross-Platform Portability** | All 10 distributable libraries target portable `net10.0` BCL with zero native binaries or OS-specific P/Invokes. |
 
 ### Supported Formats & Macro/XXE Rejection Policy
 
@@ -361,7 +368,7 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
 
 ## Commands & Usage Guide (Build, Test, Benchmarks & Docs)
 
-> **Upstream local feed note:** Ensure `Morion.Markdown.Core` and `Morion.Graphics 1.1.0` are available in `..\MorionData\local-nupkgs` (or `$env:MORION_LOCAL_NUPKG_FEED`) when building the Markdown and Graphics bridge packages from source.
+> **Upstream local feed note:** `9 / 10` packages require **zero external NuGet feeds**; only `Morion.Document.Graphics` consumes `Morion.Graphics 1.1.0` (auto-falling back from the sibling checkout to the NuGet feed when absent).
 
 ### Build, Test & NuGet Packaging
 
@@ -369,10 +376,10 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
 # Build full solution (Release, Warnings as Errors)
 dotnet build .\MorionDocument.sln -c Release --nologo
 
-# Run all 8 MSTest suites (Release, incl. all 5 standalone isolation suites)
+# Run all 9 MSTest suites (Release, incl. all 6 standalone isolation suites)
 dotnet test .\MorionDocument.sln -c Release --no-build --nologo
 
-# Pack all 9 NuGet packages in topological order (v1.0.0 .nupkg + .snupkg) and run tests
+# Pack all 10 NuGet packages in topological order (v1.0.0 .nupkg + .snupkg) and run tests
 powershell -ExecutionPolicy Bypass -File .\scripts\Pack-And-Test.ps1
 ```
 

@@ -4,7 +4,7 @@
 
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square) ![NativeAOT](https://img.shields.io/badge/NativeAOT-Zero--Reflection-107C10?style=flat-square) ![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square)
 
-**純 `.NET 10` NativeAOT 雙向文件橋接函式庫**，串接 `Morion.Markdown.Core` 與 [Morion.Document](https://github.com/henry16574/MorionDocument/blob/main/README.zh-TW.md)，提供零 COM 與零外部第三方依賴的 Markdown 雙向轉換能力。
+**純 `.NET 10` NativeAOT 雙向文件橋接函式庫**（**零外部 NuGet 相依**），串接 [Morion.Document.Markdown.Core](https://github.com/henry16574/MorionDocument/blob/main/src/Morion.Document.Markdown.Core/README.md) 與 [Morion.Document](https://github.com/henry16574/MorionDocument/blob/main/README.zh-TW.md)，提供零 COM 與零外部第三方依賴的 Markdown 雙向轉換能力。
 
 ## 核心功能
 

@@ -4,7 +4,7 @@
 
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square) ![NativeAOT](https://img.shields.io/badge/NativeAOT-Zero--Reflection-107C10?style=flat-square) ![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-047857?style=flat-square)
 
-**Pure `.NET 10` NativeAOT bidirectional bridge library** connecting `Morion.Markdown.Core` and [Morion.Document](https://github.com/henry16574/MorionDocument/blob/main/README.md) with zero COM automation and zero third-party dependencies.
+**Pure `.NET 10` NativeAOT bidirectional bridge library** (**zero external NuGet dependencies**) connecting [Morion.Document.Markdown.Core](https://github.com/henry16574/MorionDocument/blob/main/src/Morion.Document.Markdown.Core/README.md) and [Morion.Document](https://github.com/henry16574/MorionDocument/blob/main/README.md) with zero COM automation and zero third-party dependencies.
 
 ## Capabilities
 

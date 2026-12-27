@@ -7,7 +7,7 @@ using System.Text;
 using System.Xml.Linq;
 using Morion.Document.Markdown.Contracts;
 using Morion.Document.Spreadsheet;
-using Morion.Markdown.Core.Rendering;
+using Morion.Document.Markdown.Core.Rendering;
 
 namespace Morion.Document.Markdown.Reverse;
 
