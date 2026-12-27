@@ -1,6 +1,6 @@
 # Morion.Document.Markdown.Core
 
-Pure **.NET 10 NativeAOT** CommonMark 0.31, GitHub Flavored Markdown (GFM), 13-family Mermaid vector SVG, syntax highlighting, color-code pill rendering, and XSS-safe HTML5 engine with **zero external NuGet dependencies**.
+Pure **.NET 10 NativeAOT** CommonMark 0.31, GitHub Flavored Markdown (GFM), 13-family Mermaid vector SVG, inline color-code pill rendering, and XSS-safe HTML5 engine with **zero external NuGet dependencies**.
 
 ## Install
 
@@ -16,7 +16,7 @@ dotnet add package Morion.Document.Markdown.Core --version 1.0.0
 
 - **CommonMark + GFM Parser & AST**: Clean zero-reflection parser (`MorionMarkdown.Parse`) supporting headings, tables, task lists, blockquotes, fenced code blocks, emphasis, links, and images.
 - **13-Family Mermaid Vector SVG**: Pure-managed offline parsing & vector SVG rendering across `flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`, `pie`, `gantt`, `mindmap`, `timeline`, `gitGraph`, `journey`, `quadrantChart`, and `xychart-beta`.
-- **Syntax Highlighting & Color Pills**: Built-in tokenizer and inline color-code badge rendering (`ColorCodeFormat`).
+- **Inline Color-Code Pills**: Built-in color literal parsing and inline swatch badge rendering (`MarkdownColorCodeEngine`, `MarkdownColorPillHtmlRenderer`, `ColorCodeFormat`).
 - **XSS-Safe HTML5 Rendering**: Sanitizes dangerous URL schemes (`javascript:`, unsafe `data:`) and escapes untrusted HTML by default (`MorionMarkdown.ToHtml`).
 
 ## Quick Start

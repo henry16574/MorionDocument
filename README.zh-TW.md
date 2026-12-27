@@ -54,7 +54,7 @@
 | 6 | **`Morion.Document.Pdf`** | **僅 `Core`** *（零 OOXML）* | `124` | `1,549.0 KB` | 獨立 `MorionPdf` 入口：PDF 1.7/2.0 `Compose`、HTML5→PDF、CFF/TTF 塑形、PDF/A（`1b`–`4e`）、PDF/UA-1/2、PAdES、真密文、OCR 與 XFA | `dotnet add package Morion.Document.Pdf --version 1.0.0` |
 | 7 | **`Morion.Document`** *（傘狀）* | 上述全部 6 套件 | `39` | `272.0 KB` | 統一 `MorionDocument` 入口、跨格式 OOXML ⇄ PDF、HTML5／C# 匯出與 `PdfWordTableExtensions` 相容橋接 | `dotnet add package Morion.Document --version 1.0.0` |
 | 8 | **`Morion.Document.Graphics`** | **僅 `Pdf`** + `Morion.Graphics` | `10` | `63.5 KB` | 零 Skia 可抽換影像編解碼／濾鏡、SVG 與 PDF 頁面光柵化（`PdfGraphics`）暨紅綠像素差異熱力圖 | `dotnet add package Morion.Document.Graphics --version 1.0.0` |
-| 9 | **`Morion.Document.Markdown.Core`** | *無*（`0` 外部相依） | `31` | `564.5 KB` | 獨立 `MorionMarkdown` 入口：CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮、色碼標籤與防 XSS HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
+| 9 | **`Morion.Document.Markdown.Core`** | *無*（`0` 外部相依） | `31` | `564.5 KB` | 獨立 `MorionMarkdown` 入口：CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 | `dotnet add package Morion.Document.Markdown.Core --version 1.0.0` |
 | 10 | **`Morion.Document.Markdown`** | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` | 雙向 NativeAOT 橋接（`0` 外部相依）：CommonMark / GFM / LaTeX / 13 家族 Mermaid SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C# | `dotnet add package Morion.Document.Markdown --version 1.0.0` |
 
 > **全部 10 個套件 Release DLL 總計大小：** **7.35 MB**（`7,529.0 KB` / `7,709,696 bytes`，`544` 個 `.cs` 檔，`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）— 全為純託管 `net10.0` Release DLL，無需附帶任何原生動態庫。

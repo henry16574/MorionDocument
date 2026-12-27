@@ -31,7 +31,7 @@
 
 ### 4. 模組化伴隨橋接套件（`Morion.Document.Graphics` 與 `Morion.Document.Markdown`）
 - **`Morion.Document.Graphics`（`63.5 KB`、`unsafe = false`）**：由 `Morion.Graphics 1.1.0` 驅動之零 Skia 可抽換影像編解碼／濾鏡、SVG 與 PDF 頁面光柵化橋接（**僅相依 `Morion.Document.Pdf`** — 零 OOXML），透過編譯期 `Morion.Graphics.SourceGen` + 不覆寫自訂實作之 `RegisterIfUnset()` 自動註冊，並提供 `PdfGraphics`（`ToPngAsync`、`ToJpegAsync`、`RasterizePagesAsync`、`ComparePagesAsync`）與紅綠像素差異熱力圖。
-- **`Morion.Document.Markdown.Core`（`564.5 KB`、`0` 相依、`unsafe = false`）**：純 BCL 獨立 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮、色碼標籤與防 XSS HTML5 引擎（`MorionMarkdown` 入口）。
+- **`Morion.Document.Markdown.Core`（`564.5 KB`、`0` 相依、`unsafe = false`）**：純 BCL 獨立 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 引擎（`MorionMarkdown` 入口）。
 - **`Morion.Document.Markdown`（`334.5 KB`、`0` 外部相依、`unsafe = false`）**：雙向 NativeAOT 橋接（`Morion.Document.Markdown.Core` ⇄ `Morion.Document`），支援 CommonMark / GFM / LaTeX 數學 / 13 家族 Mermaid 向量 SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#。
 
 ### 5. 安全政策、獨立工作區拆分與驗收閘門

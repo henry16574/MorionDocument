@@ -31,7 +31,7 @@ All notable package additions, architectural upgrades, and release changes acros
 
 ### 4. Modular Companion Bridges (`Morion.Document.Graphics` & `Morion.Document.Markdown`)
 - **`Morion.Document.Graphics` (`63.5 KB`, `unsafe = false`)**: Zero-Skia swappable imaging codec/effects, SVG rasterizer, and PDF page rasterizer bridge (referencing **`Morion.Document.Pdf` only** — zero OOXML) powered by `Morion.Graphics 1.1.0` with compile-time `Morion.Graphics.SourceGen` + non-overwriting `RegisterIfUnset()`, `PdfGraphics` (`ToPngAsync`, `ToJpegAsync`, `RasterizePagesAsync`, `ComparePagesAsync`), and red/green pixel-diff heatmaps.
-- **`Morion.Document.Markdown.Core` (`564.5 KB`, `0` deps, `unsafe = false`)**: Pure-BCL standalone CommonMark 0.31, GFM, 13-family Mermaid vector SVG, syntax highlighting, color-code pills, and XSS-safe HTML5 engine (`MorionMarkdown` facade).
+- **`Morion.Document.Markdown.Core` (`564.5 KB`, `0` deps, `unsafe = false`)**: Pure-BCL standalone CommonMark 0.31, GFM, 13-family Mermaid vector SVG, fenced code blocks, inline color-code pills, and XSS-safe HTML5 engine (`MorionMarkdown` facade).
 - **`Morion.Document.Markdown` (`334.5 KB`, `0` external deps, `unsafe = false`)**: Bidirectional NativeAOT bridge (`Morion.Document.Markdown.Core` ⇄ `Morion.Document`) converting CommonMark / GFM / LaTeX Math / 13-family Mermaid vector SVG ⇄ PDF / DOCX / PPTX / XLSX / HTML5 / C#.
 
 ### 5. Security Policy, Standalone Workspace Split & Verification Gate

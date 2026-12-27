@@ -177,8 +177,8 @@
     {
       pkg: "Morion.Document.Markdown.Core",
       size: mdCoreSizeStr,
-      en: "Pure-BCL zero-dependency CommonMark 0.31, GFM, 13-family Mermaid vector SVG, syntax highlighting & XSS-safe HTML5",
-      zh: "純 BCL 零外部相依 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮與防 XSS HTML5 引擎",
+      en: "Pure-BCL zero-dependency CommonMark 0.31, GFM, 13-family Mermaid vector SVG, inline color-code pills & XSS-safe HTML5",
+      zh: "純 BCL 零外部相依 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、行內色碼膠囊與防 XSS HTML5 引擎",
       entry: "MorionMarkdown.*"
     },
     {

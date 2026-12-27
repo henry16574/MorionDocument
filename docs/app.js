@@ -314,8 +314,8 @@
       dllBytes: mdCoreBytes,
       typeCount: apiPkgMap.get("Morion.Document.Markdown.Core")?.typeCount || 86,
       badge: "0 Deps · Mermaid",
-      descEn: "Pure-BCL zero-dependency CommonMark 0.31, GFM, 13-family Mermaid vector SVG, syntax highlighting, color-code pills & XSS-safe HTML5 engine (MorionMarkdown facade).",
-      descZh: "純 BCL 零外部相依 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、語法高亮、色碼標籤與防 XSS HTML5 引擎（MorionMarkdown 入口）。",
+      descEn: "Pure-BCL zero-dependency CommonMark 0.31, GFM, 13-family Mermaid vector SVG, fenced code blocks, inline color-code pills & XSS-safe HTML5 engine (MorionMarkdown facade).",
+      descZh: "純 BCL 零外部相依 CommonMark 0.31、GFM、13 家族 Mermaid 向量 SVG、程式碼區塊、行內色碼膠囊與防 XSS HTML5 引擎（MorionMarkdown 入口）。",
       tagsEn: ["0 External Deps", `DLL ${formatBytes(mdCoreBytes)}`, "unsafe=false"],
       tagsZh: ["0 外部相依", `DLL ${formatBytes(mdCoreBytes)}`, "unsafe=false"]
     },
