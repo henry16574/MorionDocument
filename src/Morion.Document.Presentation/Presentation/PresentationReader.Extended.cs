@@ -96,14 +96,16 @@ public static partial class PresentationReader
 
         if (!string.IsNullOrEmpty(chartPart) && xmlDocs.TryGetValue(chartPart, out XDocument? chDoc) && chDoc.Root is not null)
         {
-            XElement? titleEl = chDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "title");
+            XElement? chartRootEl = chDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "chart");
+            XElement? titleEl = chartRootEl?.Elements().FirstOrDefault(e => e.Name.LocalName == "title");
             if (titleEl is not null)
             {
                 string joined = string.Concat(titleEl.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value)).Trim();
                 if (joined.Length > 0) chartTitle = joined;
             }
 
-            XElement? plotArea = chDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "plotArea");
+            XElement? plotArea = chartRootEl?.Elements().FirstOrDefault(e => e.Name.LocalName == "plotArea")
+                ?? chDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "plotArea");
             chartType = plotArea?.Elements()
                 .Select(e => e.Name.LocalName)
                 .FirstOrDefault(n => n.EndsWith("Chart", StringComparison.Ordinal));
@@ -179,7 +181,37 @@ public static partial class PresentationReader
         string? dataPart = !string.IsNullOrEmpty(dmRid) && slideRels.TryGetValue(dmRid, out var dmRel) && !dmRel.IsExternal ? dmRel.Target : null;
         string? layoutPart = !string.IsNullOrEmpty(loRid) && slideRels.TryGetValue(loRid, out var loRel) && !loRel.IsExternal ? loRel.Target : null;
         string? colorsPart = !string.IsNullOrEmpty(csRid) && slideRels.TryGetValue(csRid, out var csRel) && !csRel.IsExternal ? csRel.Target : null;
-        string? drawingPart = slideRels.Values
+        string? drawingPart = null;
+        if (!string.IsNullOrEmpty(dataPart) && xmlDocs.TryGetValue(dataPart, out XDocument? preDataDoc))
+        {
+            string? dspRelId = preDataDoc.Descendants()
+                .Where(e => e.Name.LocalName == "dataModelExt")
+                .Select(e => (string?)e.Attribute("relId"))
+                .FirstOrDefault(static id => !string.IsNullOrEmpty(id));
+            if (!string.IsNullOrEmpty(dspRelId) &&
+                slideRels.TryGetValue(dspRelId, out var dspRel) &&
+                !dspRel.IsExternal)
+            {
+                drawingPart = dspRel.Target;
+            }
+
+            if (string.IsNullOrEmpty(drawingPart))
+            {
+                string dataFile = Path.GetFileName(dataPart);
+                if (dataFile.StartsWith("data", StringComparison.OrdinalIgnoreCase))
+                {
+                    string dir = Path.GetDirectoryName(dataPart)?.Replace('\\', '/') ?? string.Empty;
+                    string siblingName = "drawing" + dataFile[4..];
+                    string siblingPath = string.IsNullOrEmpty(dir) ? siblingName : $"{dir}/{siblingName}";
+                    if (xmlDocs.ContainsKey(siblingPath))
+                    {
+                        drawingPart = siblingPath;
+                    }
+                }
+            }
+        }
+
+        drawingPart ??= slideRels.Values
             .FirstOrDefault(r => !r.IsExternal && string.Equals(r.Type, SmartArtXmlCodec.DrawingRelType, StringComparison.Ordinal))
             .Target;
 

@@ -523,7 +523,10 @@ internal static class PdfXfaProcessor
                 return cur;
         }
 
-        string leafName = parts[^1];
+        if (parts.Length > 1)
+            return null;
+
+        string leafName = parts[0];
         return dataRoot.Descendants().FirstOrDefault(e =>
             !e.HasElements && string.Equals(e.Name.LocalName, leafName, StringComparison.OrdinalIgnoreCase));
     }
@@ -555,9 +558,14 @@ internal static class PdfXfaProcessor
         else if (s.EndsWith("cm", StringComparison.OrdinalIgnoreCase)) { mult = 72.0 / 2.54; s = s[..^2]; }
         else if (s.EndsWith("pt", StringComparison.OrdinalIgnoreCase)) { mult = 1.0; s = s[..^2]; }
 
-        return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
-            ? v * mult
-            : null;
+        if (!double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ||
+            !double.IsFinite(v))
+        {
+            return null;
+        }
+
+        double scaled = v * mult;
+        return double.IsFinite(scaled) ? scaled : null;
     }
 
     private static List<int> ExtractTemplateFieldPageIndices(byte[] pdfBytes, int expectedCount)
@@ -637,17 +645,28 @@ internal static class PdfXfaProcessor
                 prevTemplatePage = templatePage;
             }
 
-            double x = field.XPt ?? margins.LeftPt;
-            double y = field.YPt ?? fallbackY;
-            double w = field.WidthPt is > 4.0 ? field.WidthPt.Value : Math.Min(220.0, contentW * 0.6);
-            double h = field.HeightPt is > 4.0 ? field.HeightPt.Value : Math.Max(18.0, opts.FontSizePt * 1.9);
+            double x = field.XPt is double fx && double.IsFinite(fx) ? Math.Max(0.0, fx) : margins.LeftPt;
+            double y = field.YPt is double fy && double.IsFinite(fy) ? Math.Max(0.0, fy) : fallbackY;
+            double w = field.WidthPt is double fw && double.IsFinite(fw) && fw > 4.0 ? fw : Math.Min(220.0, contentW * 0.6);
+            double h = field.HeightPt is double fh && double.IsFinite(fh) && fh > 4.0 ? fh : Math.Max(18.0, opts.FontSizePt * 1.9);
 
-            int targetPage = templatePage;
+            const int maxOverflowPages = 100;
+            const int maxTotalPages = 500;
+            int targetPage = Math.Min(templatePage, maxTotalPages - 1);
             if (y + h > maxUsableBottom && pageSize.HeightPt > 1.0)
             {
-                int overflowPages = (int)Math.Floor(y / maxUsableBottom);
-                targetPage += Math.Max(1, overflowPages);
-                y = margins.TopPt + (y % maxUsableBottom);
+                if (y < maxUsableBottom)
+                {
+                    targetPage = Math.Min(targetPage + 1, maxTotalPages - 1);
+                    y = margins.TopPt;
+                }
+                else
+                {
+                    int overflowPages = (int)Math.Min(maxOverflowPages, Math.Floor(y / maxUsableBottom));
+                    targetPage = Math.Min(targetPage + Math.Max(1, overflowPages), maxTotalPages - 1);
+                    double usableSpan = Math.Max(20.0, maxUsableBottom - margins.TopPt);
+                    y = margins.TopPt + (y % usableSpan);
+                }
             }
 
             while (pages.Count <= targetPage)
@@ -742,10 +761,18 @@ internal static class PdfXfaProcessor
             PdfReaderPage page = baseDoc.GetPage(pageNum);
             double pageW = Math.Max(1.0, page.WidthPt);
             double pageH = Math.Max(1.0, page.HeightPt);
-            double x = Math.Clamp(field.XPt ?? 36.0, 0.0, pageW - 2.0);
-            double y = Math.Clamp(field.YPt ?? 36.0, 0.0, pageH - 2.0);
-            double w = Math.Clamp(field.WidthPt ?? 160.0, 4.0, pageW - x);
-            double h = Math.Clamp(field.HeightPt ?? Math.Max(16.0, opts.FontSizePt * 1.6), 4.0, pageH - y);
+            double maxX = Math.Max(0.0, pageW - 4.0);
+            double maxY = Math.Max(0.0, pageH - 4.0);
+            double rawX = field.XPt is double fx && double.IsFinite(fx) ? fx : 36.0;
+            double rawY = field.YPt is double fy && double.IsFinite(fy) ? fy : 36.0;
+            double x = Math.Clamp(rawX, 0.0, maxX);
+            double y = Math.Clamp(rawY, 0.0, maxY);
+            double maxW = Math.Max(1.0, pageW - x);
+            double maxH = Math.Max(1.0, pageH - y);
+            double rawW = field.WidthPt is double fw && double.IsFinite(fw) ? fw : 160.0;
+            double rawH = field.HeightPt is double fh && double.IsFinite(fh) ? fh : Math.Max(16.0, opts.FontSizePt * 1.6);
+            double w = Math.Clamp(rawW, Math.Min(4.0, maxW), maxW);
+            double h = Math.Clamp(rawH, Math.Min(4.0, maxH), maxH);
             patches.Add(new PdfTextPatch(
                 pageNum,
                 x / pageW,

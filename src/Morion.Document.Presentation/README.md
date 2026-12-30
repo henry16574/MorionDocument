@@ -5,7 +5,7 @@ Standalone pure **.NET 10 NativeAOT** PresentationML (`.pptx`, `.potx`, `.ppsx`,
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Presentation --version 1.0.0
+dotnet add package Morion.Document.Presentation --version 1.1.0
 ```
 
 - **Dependencies**: `Morion.Document.Core`, `Morion.Document.OoxmlCommon` (`0` external NuGet packages; standalone DLL total **`~1.96 MB`** / `2,003.5 KB`)
@@ -34,7 +34,7 @@ using Morion.Document.Presentation;
 
 byte[] pptx = MorionPresentation.Create()
     .WithTheme("FluentDark")
-    .AddTitleSlide(s => s.Title("Morion Presentation").Subtitle("v1.0.0 · 16/16 PPT Parts"))
+    .AddTitleSlide(s => s.Title("Morion Presentation").Subtitle("v1.1.0 · 16/16 PPT Parts"))
     .ToBytes();
 
 PresentationLayoutAuditReport audit = MorionPresentation.AuditLayout(pptx);

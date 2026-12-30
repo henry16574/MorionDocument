@@ -420,7 +420,8 @@ internal static class TrueTypeFontParser
         if (bestFormat == 12)
         {
             if (sub.Length < 16) throw new InvalidDataException("Truncated cmap Format 12 subtable.");
-            int maxGroups = Math.Min((int)BinaryPrimitives.ReadUInt32BigEndian(sub.Slice(12, 4)), (sub.Length - 16) / 12);
+            uint rawGroups = BinaryPrimitives.ReadUInt32BigEndian(sub.Slice(12, 4));
+            int maxGroups = (int)Math.Min(rawGroups, (uint)((sub.Length - 16) / 12));
             var groups = new CmapFormat12Group[maxGroups];
             for (int i = 0; i < maxGroups; i++)
             {

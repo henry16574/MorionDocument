@@ -72,10 +72,22 @@ public sealed partial class PdfLayoutContainer
         WrapChainNode(new PdfRtlScopeNode(isRightToLeft: false));
 
     /// <summary>Aligns the child container toward the leading start edge (left in LTR, right in RTL).</summary>
-    public PdfLayoutContainer AlignStart() => WrapDecoration(d => { d.AlignStartFlag = true; d.AlignEndFlag = false; });
+    public PdfLayoutContainer AlignStart()
+    {
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.AlignStartFlag = true;
+        d.AlignEndFlag = false;
+        return this;
+    }
 
     /// <summary>Aligns the child container toward the trailing end edge (right in LTR, left in RTL).</summary>
-    public PdfLayoutContainer AlignEnd() => WrapDecoration(d => { d.AlignEndFlag = true; d.AlignStartFlag = false; });
+    public PdfLayoutContainer AlignEnd()
+    {
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.AlignEndFlag = true;
+        d.AlignStartFlag = false;
+        return this;
+    }
 
     /// <summary>Applies a pure-vector PDF Type 3 radial gradient background fill centered inside this container.</summary>
     public PdfLayoutContainer BackgroundRadialGradient(string centerHex, string edgeHex) =>
@@ -88,17 +100,16 @@ public sealed partial class PdfLayoutContainer
     {
         string cHex = DocumentColor.NormalizeHex(centerHex);
         string eHex = DocumentColor.NormalizeHex(edgeHex);
-        return WrapDecoration(d =>
-        {
-            d.BackgroundGradient = new PdfGradientSpec(cHex, eHex, 0.0, stops);
-            d.BackgroundGradientIsRadial = true;
-        });
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.BackgroundGradient = new PdfGradientSpec(cHex, eHex, 0.0, stops);
+        d.BackgroundGradientIsRadial = true;
+        return this;
     }
 
     /// <summary>Sets this container leaf to a horizontal gradient rule spanning the available width.</summary>
     public void LineHorizontalGradient(double thicknessPt, string startHex, string endHex)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(thicknessPt);
         SetLeafOrContainer(new PdfGradientLineNode(
             isVertical: false,
             thicknessPt: thicknessPt,
@@ -109,7 +120,7 @@ public sealed partial class PdfLayoutContainer
     /// <summary>Sets this container leaf to a vertical gradient bar spanning the available container height.</summary>
     public void LineVerticalGradient(double thicknessPt, string startHex, string endHex)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(thicknessPt);
         SetLeafOrContainer(new PdfGradientLineNode(
             isVertical: true,
             thicknessPt: thicknessPt,
@@ -122,11 +133,10 @@ public sealed partial class PdfLayoutContainer
     {
         string cleanLabel = string.IsNullOrWhiteSpace(label) ? "PTR" : label.Trim();
         string normHex = DocumentColor.NormalizeHex(colorHex);
-        return WrapDecoration(d =>
-        {
-            d.DebugPointerLabel = cleanLabel;
-            d.DebugPointerColorHex = normHex;
-        });
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.DebugPointerLabel = cleanLabel;
+        d.DebugPointerColorHex = normHex;
+        return this;
     }
 
     /// <summary>Defers building a heavyweight subtree until layout measurement or rendering visits this node.</summary>
@@ -146,8 +156,8 @@ public sealed partial class PdfLayoutContainer
     /// <summary>Draws custom low-level vector paths, curves, shapes, and text using a top-down <see cref="PdfVectorCanvas"/>.</summary>
     public void Canvas(double widthPt, double heightPt, Action<PdfVectorCanvas> draw)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(heightPt);
         ArgumentNullException.ThrowIfNull(draw);
         SetLeafOrContainer(new PdfVectorCanvasNode(widthPt, heightPt, draw));
     }

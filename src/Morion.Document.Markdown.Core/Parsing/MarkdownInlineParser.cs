@@ -11,6 +11,7 @@ namespace Morion.Document.Markdown.Core.Parsing;
 public static partial class MarkdownInlineParser
 {
     private const string AsciiPunctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+    private static readonly bool s_isUtf8StringRuntime = "中".Length == 3;
 
     internal sealed class InlineParseContext(
         MarkdownParseOptions options,
@@ -36,30 +37,6 @@ public static partial class MarkdownInlineParser
         }
     }
 
-    private sealed class DelimiterRun(
-        char marker,
-        int length,
-        int nodeIndex,
-        bool canOpen,
-        bool canClose,
-        bool isSinglePairOnly)
-    {
-        public char Marker { get; } = marker;
-        public int Length { get; set; } = length;
-        public int OriginalLength { get; } = length;
-        public int NodeIndex { get; set; } = nodeIndex;
-        public bool CanOpen { get; } = canOpen;
-        public bool CanClose { get; } = canClose;
-        public bool IsSinglePairOnly { get; } = isSinglePairOnly;
-    }
-
-    private sealed class InlineNodeSlot(MarkdownInline? inline, string? delimiterText = null)
-    {
-        public MarkdownInline? Inline { get; set; } = inline;
-        public string? DelimiterText { get; set; } = delimiterText;
-        public bool Removed { get; set; }
-    }
-
     /// <summary>
     /// 將單段行內文字解析為強型別 <see cref="MarkdownInline"/> 節點集合。
     /// </summary>
@@ -83,10 +60,14 @@ public static partial class MarkdownInlineParser
         var emptyFootnotes = new Dictionary<string, MarkdownFootnoteDefinition>(StringComparer.OrdinalIgnoreCase);
         var footnoteOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var context = new InlineParseContext(options, emptyLinks, emptyFootnotes, footnoteOrder);
-        return ParseInlines(text, context, depth: 0);
+        return ParseInlines(text, context, depth: 0, insideLink: false);
     }
 
-    internal static IReadOnlyList<MarkdownInline> ParseInlines(string? text, InlineParseContext context, int depth = 0)
+    internal static IReadOnlyList<MarkdownInline> ParseInlines(
+        string? text,
+        InlineParseContext context,
+        int depth = 0,
+        bool insideLink = false)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -101,6 +82,8 @@ public static partial class MarkdownInlineParser
         var slots = new List<InlineNodeSlot>();
         var delimiters = new List<DelimiterRun>();
         var textBuffer = new StringBuilder();
+        Dictionary<int, int>? lastBacktickRunPos = null;
+        Dictionary<int, int>? bracketCloseCache = null;
         int i = 0;
 
         while (i < text.Length)
@@ -142,7 +125,7 @@ public static partial class MarkdownInlineParser
 
             if (c == '`')
             {
-                if (TryParseCodeSpan(text, ref i, out MarkdownCodeInline? codeInline))
+                if (TryParseCodeSpan(text, ref i, ref lastBacktickRunPos, out MarkdownCodeInline? codeInline))
                 {
                     FlushTextBuffer(slots, textBuffer);
                     slots.Add(new InlineNodeSlot(codeInline));
@@ -176,7 +159,7 @@ public static partial class MarkdownInlineParser
 
             if (c == '<')
             {
-                if (TryParseAngleAutolinkOrHtml(text, ref i, out MarkdownInline? angleInline))
+                if (TryParseAngleAutolinkOrHtml(text, ref i, insideLink, out MarkdownInline? angleInline))
                 {
                     FlushTextBuffer(slots, textBuffer);
                     slots.Add(new InlineNodeSlot(angleInline));
@@ -190,7 +173,7 @@ public static partial class MarkdownInlineParser
 
             if (c == '!' && i + 1 < text.Length && text[i + 1] == '[')
             {
-                if (TryParseImage(text, ref i, context, depth, out MarkdownImageInline? imageInline))
+                if (TryParseImage(text, ref i, context, depth, insideLink, ref bracketCloseCache, out MarkdownImageInline? imageInline))
                 {
                     FlushTextBuffer(slots, textBuffer);
                     slots.Add(new InlineNodeSlot(imageInline));
@@ -212,7 +195,8 @@ public static partial class MarkdownInlineParser
                     continue;
                 }
 
-                if (TryParseLink(text, ref i, context, depth, out MarkdownLinkInline? linkInline))
+                if (!insideLink
+                    && TryParseLink(text, ref i, context, depth, ref bracketCloseCache, out MarkdownLinkInline? linkInline))
                 {
                     FlushTextBuffer(slots, textBuffer);
                     slots.Add(new InlineNodeSlot(linkInline));
@@ -226,6 +210,17 @@ public static partial class MarkdownInlineParser
 
             if (c == '$' && context.Options.EnableMath)
             {
+                if (i + 1 < text.Length && text[i + 1] == '$')
+                {
+                    while (i < text.Length && text[i] == '$')
+                    {
+                        textBuffer.Append('$');
+                        i++;
+                    }
+
+                    continue;
+                }
+
                 if (TryParseInlineMath(text, ref i, out MarkdownMathInline? mathInline))
                 {
                     FlushTextBuffer(slots, textBuffer);
@@ -242,7 +237,8 @@ public static partial class MarkdownInlineParser
                 }
             }
 
-            if (context.Options.EnableAutolinks && (c == 'h' || c == 'H' || c == 'w' || c == 'W' || char.IsAsciiLetterOrDigit(c)))
+            if (!insideLink && context.Options.EnableAutolinks
+                && (c == 'h' || c == 'H' || c == 'w' || c == 'W' || char.IsAsciiLetterOrDigit(c)))
             {
                 if (TryParseGfmBareAutolink(text, ref i, textBuffer, out MarkdownLinkInline? bareLink))
                 {
@@ -295,10 +291,10 @@ public static partial class MarkdownInlineParser
 
             if (cur == '$')
             {
+                // 行內單錢字號公式內部不得含未跳脫雙錢字號，立即中止以維持線性複雜度並避免吞噬跨區段文字。
                 if (cursor + 1 < text.Length && text[cursor + 1] == '$')
                 {
-                    cursor += 2;
-                    continue;
+                    return false;
                 }
 
                 char prevInside = text[cursor - 1];
@@ -358,13 +354,23 @@ public static partial class MarkdownInlineParser
         return trailingSpaces >= 2;
     }
 
-    private static bool TryParseCodeSpan(string text, ref int index, [NotNullWhen(true)] out MarkdownCodeInline? codeInline)
+    private static bool TryParseCodeSpan(
+        string text,
+        ref int index,
+        ref Dictionary<int, int>? lastBacktickRunPos,
+        [NotNullWhen(true)] out MarkdownCodeInline? codeInline)
     {
         codeInline = null;
         int openLen = 0;
         while (index + openLen < text.Length && text[index + openLen] == '`')
         {
             openLen++;
+        }
+
+        if (lastBacktickRunPos is not null
+            && (!lastBacktickRunPos.TryGetValue(openLen, out int latestCloseStart) || latestCloseStart <= index))
+        {
+            return false;
         }
 
         int cursor = index + openLen;
@@ -394,7 +400,37 @@ public static partial class MarkdownInlineParser
             }
         }
 
+        // 首次遇未閉合反引號時建立長度→最後位置表，使後續不同長度反引號皆為 O(1) 判定。
+        if (lastBacktickRunPos is null && text.Length - index > 128)
+        {
+            lastBacktickRunPos = BuildLastBacktickRunPositions(text, index + openLen);
+        }
+
         return false;
+    }
+
+    private static Dictionary<int, int> BuildLastBacktickRunPositions(string text, int start)
+    {
+        var map = new Dictionary<int, int>();
+        int pos = start;
+        while (pos < text.Length)
+        {
+            if (text[pos] != '`')
+            {
+                pos++;
+                continue;
+            }
+
+            int runStart = pos;
+            while (pos < text.Length && text[pos] == '`')
+            {
+                pos++;
+            }
+
+            map[pos - runStart] = runStart;
+        }
+
+        return map;
     }
 
     private static string NormalizeCodeSpanContent(string raw)
@@ -419,334 +455,6 @@ public static partial class MarkdownInlineParser
         }
 
         return replaced;
-    }
-
-    private static bool IsDelimiterMarker(char c, MarkdownParseOptions options) =>
-        c is '*' or '_'
-        || (c == '~' && (options.EnableStrikethrough || options.EnableSubSuperscript))
-        || (c == '=' && options.EnableHighlightMark)
-        || (c == '^' && options.EnableSubSuperscript);
-
-    private static bool TryConsumeDelimiterRun(
-        string text,
-        ref int index,
-        MarkdownParseOptions options,
-        List<InlineNodeSlot> slots,
-        List<DelimiterRun> delimiters,
-        StringBuilder textBuffer)
-    {
-        char marker = text[index];
-        int runStart = index;
-        int runEnd = index;
-        while (runEnd < text.Length && text[runEnd] == marker)
-        {
-            runEnd++;
-        }
-
-        int runLength = runEnd - runStart;
-
-        if (marker == '=' && (!options.EnableHighlightMark || runLength != 2))
-        {
-            return false;
-        }
-
-        if (marker == '^' && (!options.EnableSubSuperscript || runLength != 1))
-        {
-            return false;
-        }
-
-        if (marker == '~')
-        {
-            if (runLength == 2 && !options.EnableStrikethrough)
-            {
-                return false;
-            }
-
-            if (runLength == 1 && !options.EnableSubSuperscript)
-            {
-                return false;
-            }
-
-            if (runLength > 2)
-            {
-                return false;
-            }
-        }
-
-        ComputeFlankingFlags(text, runStart, runEnd, marker, out bool canOpen, out bool canClose);
-        if (!canOpen && !canClose)
-        {
-            return false;
-        }
-
-        FlushTextBuffer(slots, textBuffer);
-        int slotIndex = slots.Count;
-        string rawRun = text[runStart..runEnd];
-        slots.Add(new InlineNodeSlot(null, rawRun));
-        bool isSinglePairOnly = marker is '~' or '=' or '^';
-        delimiters.Add(new DelimiterRun(marker, runLength, slotIndex, canOpen, canClose, isSinglePairOnly));
-        index = runEnd;
-        return true;
-    }
-
-    private static void ComputeFlankingFlags(
-        string text,
-        int runStart,
-        int runEnd,
-        char marker,
-        out bool canOpen,
-        out bool canClose)
-    {
-        char before = runStart > 0 ? text[runStart - 1] : '\n';
-        char after = runEnd < text.Length ? text[runEnd] : '\n';
-
-        bool beforeWs = char.IsWhiteSpace(before);
-        bool afterWs = char.IsWhiteSpace(after);
-        bool beforePunct = !beforeWs && IsUnicodeOrAsciiPunctuation(before);
-        bool afterPunct = !afterWs && IsUnicodeOrAsciiPunctuation(after);
-
-        bool leftFlanking = !afterWs && (!afterPunct || beforeWs || beforePunct);
-        bool rightFlanking = !beforeWs && (!beforePunct || afterWs || afterPunct);
-
-        if (marker == '_')
-        {
-            canOpen = leftFlanking && (!rightFlanking || beforePunct);
-            canClose = rightFlanking && (!leftFlanking || afterPunct);
-        }
-        else if (marker is '~' or '^')
-        {
-            canOpen = !afterWs;
-            canClose = !beforeWs;
-        }
-        else
-        {
-            canOpen = leftFlanking;
-            canClose = rightFlanking;
-        }
-    }
-
-    private static bool IsUnicodeOrAsciiPunctuation(char c) =>
-        AsciiPunctuation.Contains(c) || char.IsPunctuation(c) || char.IsSymbol(c);
-
-    private static void ProcessEmphasisDelimiters(
-        List<InlineNodeSlot> slots,
-        List<DelimiterRun> delimiters,
-        MarkdownParseOptions options)
-    {
-        var openersBottom = new Dictionary<(char Marker, int Mod3, bool CanOpen), int>();
-
-        for (int closerIdx = 0; closerIdx < delimiters.Count; closerIdx++)
-        {
-            DelimiterRun closer = delimiters[closerIdx];
-            if (!closer.CanClose || closer.Length == 0)
-            {
-                continue;
-            }
-
-            while (closer.Length > 0)
-            {
-                int openerIdx = FindMatchingOpener(delimiters, closerIdx, closer, openersBottom);
-                if (openerIdx < 0)
-                {
-                    break;
-                }
-
-                DelimiterRun opener = delimiters[openerIdx];
-                int useCount = DetermineUseCount(opener, closer, options);
-                if (useCount == 0)
-                {
-                    break;
-                }
-
-                MarkdownEmphasisKind? kind = ResolveEmphasisKind(closer.Marker, useCount, options);
-                if (kind is null)
-                {
-                    break;
-                }
-
-                int openSlotIdx = opener.NodeIndex;
-                int closeSlotIdx = closer.NodeIndex;
-
-                var children = new List<MarkdownInline>();
-                for (int s = openSlotIdx + 1; s < closeSlotIdx; s++)
-                {
-                    InlineNodeSlot innerSlot = slots[s];
-                    if (innerSlot.Removed)
-                    {
-                        continue;
-                    }
-
-                    if (innerSlot.Inline is not null)
-                    {
-                        children.Add(innerSlot.Inline);
-                    }
-                    else if (!string.IsNullOrEmpty(innerSlot.DelimiterText))
-                    {
-                        children.Add(new MarkdownTextInline(innerSlot.DelimiterText));
-                    }
-
-                    innerSlot.Removed = true;
-                }
-
-                for (int d = openerIdx + 1; d < closerIdx; d++)
-                {
-                    delimiters[d].Length = 0;
-                }
-
-                opener.Length -= useCount;
-                closer.Length -= useCount;
-
-                slots[openSlotIdx].DelimiterText = opener.Length > 0
-                    ? new string(opener.Marker, opener.Length)
-                    : null;
-                slots[closeSlotIdx].DelimiterText = closer.Length > 0
-                    ? new string(closer.Marker, closer.Length)
-                    : null;
-
-                var emphasisInline = new MarkdownEmphasisInline(kind.Value, CoalesceInlines(children));
-                var emphasisSlot = new InlineNodeSlot(emphasisInline);
-                slots.Insert(openSlotIdx + 1, emphasisSlot);
-
-                for (int d = 0; d < delimiters.Count; d++)
-                {
-                    if (delimiters[d].NodeIndex > openSlotIdx)
-                    {
-                        delimiters[d].NodeIndex++;
-                    }
-                }
-
-                if (opener.Length == 0)
-                {
-                    slots[openSlotIdx].Removed = true;
-                }
-
-                if (closer.Length == 0)
-                {
-                    slots[closer.NodeIndex].Removed = true;
-                }
-            }
-
-            if (closer.Length > 0)
-            {
-                openersBottom[(closer.Marker, closer.OriginalLength % 3, closer.CanOpen)] = closerIdx - 1;
-            }
-        }
-
-        for (int s = 0; s < slots.Count; s++)
-        {
-            InlineNodeSlot slot = slots[s];
-            if (!slot.Removed && slot.Inline is null && !string.IsNullOrEmpty(slot.DelimiterText))
-            {
-                slot.Inline = new MarkdownTextInline(slot.DelimiterText);
-            }
-        }
-    }
-
-    private static int FindMatchingOpener(
-        List<DelimiterRun> delimiters,
-        int closerIdx,
-        DelimiterRun closer,
-        Dictionary<(char Marker, int Mod3, bool CanOpen), int> openersBottom)
-    {
-        int bottom = openersBottom.TryGetValue((closer.Marker, closer.OriginalLength % 3, closer.CanOpen), out int b) ? b : -1;
-
-        for (int i = closerIdx - 1; i > bottom; i--)
-        {
-            DelimiterRun opener = delimiters[i];
-            if (!opener.CanOpen || opener.Length == 0 || opener.Marker != closer.Marker)
-            {
-                continue;
-            }
-
-            if (closer.IsSinglePairOnly && opener.OriginalLength != closer.OriginalLength)
-            {
-                continue;
-            }
-
-            if ((opener.CanClose || closer.CanOpen)
-                && (opener.OriginalLength + closer.OriginalLength) % 3 == 0
-                && (opener.OriginalLength % 3 != 0 || closer.OriginalLength % 3 != 0))
-            {
-                continue;
-            }
-
-            return i;
-        }
-
-        return -1;
-    }
-
-    private static int DetermineUseCount(DelimiterRun opener, DelimiterRun closer, MarkdownParseOptions options)
-    {
-        if (closer.Marker == '=')
-        {
-            return opener.Length == 2 && closer.Length == 2 && options.EnableHighlightMark ? 2 : 0;
-        }
-
-        if (closer.Marker == '^')
-        {
-            return opener.Length == 1 && closer.Length == 1 && options.EnableSubSuperscript ? 1 : 0;
-        }
-
-        if (closer.Marker == '~')
-        {
-            if (opener.Length == 2 && closer.Length == 2 && options.EnableStrikethrough) return 2;
-            if (opener.Length == 1 && closer.Length == 1 && options.EnableSubSuperscript) return 1;
-            return 0;
-        }
-
-        return opener.Length >= 2 && closer.Length >= 2 ? 2 : 1;
-    }
-
-    private static MarkdownEmphasisKind? ResolveEmphasisKind(char marker, int useCount, MarkdownParseOptions options) =>
-        (marker, useCount) switch
-        {
-            ('*', 1) or ('_', 1) => MarkdownEmphasisKind.Emphasis,
-            ('*', 2) or ('_', 2) => MarkdownEmphasisKind.Strong,
-            ('~', 2) when options.EnableStrikethrough => MarkdownEmphasisKind.Strikethrough,
-            ('~', 1) when options.EnableSubSuperscript => MarkdownEmphasisKind.Subscript,
-            ('^', 1) when options.EnableSubSuperscript => MarkdownEmphasisKind.Superscript,
-            ('=', 2) when options.EnableHighlightMark => MarkdownEmphasisKind.Highlight,
-            _ => null
-        };
-
-    private static List<MarkdownInline> CoalesceSlots(List<InlineNodeSlot> slots)
-    {
-        var list = new List<MarkdownInline>(slots.Count);
-        for (int i = 0; i < slots.Count; i++)
-        {
-            InlineNodeSlot slot = slots[i];
-            if (!slot.Removed && slot.Inline is not null)
-            {
-                list.Add(slot.Inline);
-            }
-        }
-
-        return CoalesceInlines(list);
-    }
-
-    private static List<MarkdownInline> CoalesceInlines(List<MarkdownInline> items)
-    {
-        if (items.Count <= 1)
-        {
-            return items;
-        }
-
-        var merged = new List<MarkdownInline>(items.Count);
-        for (int i = 0; i < items.Count; i++)
-        {
-            MarkdownInline current = items[i];
-            if (current is MarkdownTextInline textNode && merged.Count > 0 && merged[^1] is MarkdownTextInline prevText)
-            {
-                merged[^1] = new MarkdownTextInline(prevText.Text + textNode.Text);
-            }
-            else
-            {
-                merged.Add(current);
-            }
-        }
-
-        return merged;
     }
 
     internal static List<MarkdownBlock> ResolveBlockInlines(

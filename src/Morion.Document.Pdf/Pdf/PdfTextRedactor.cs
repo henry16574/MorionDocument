@@ -297,6 +297,12 @@ internal static partial class PdfTextRedactor
             stripTextOnly: false, out _);
 
         var pageEntries = new Dictionary<string, PdfObject>(page.PageDict.Entries, StringComparer.Ordinal);
+        if (pageEntries.TryGetValue("Thumb", out PdfObject? rawThumb))
+        {
+            if (rawThumb is not null)
+                CollectIndirectObjectIds(doc, rawThumb, replacedObjectCandidates, depth: 0);
+            pageEntries.Remove("Thumb");
+        }
         SanitizePageAnnotationsAndFields(doc, page, displayRects, pageEntries, objects, clearedFieldObjIds, replacedObjectCandidates);
 
         var resEntries = new Dictionary<string, PdfObject>(page.EffectiveResources.Entries, StringComparer.Ordinal);
@@ -416,6 +422,9 @@ internal static partial class PdfTextRedactor
             if (op is null) continue;
             switch (op)
             {
+                case "BMC":
+                    bdcStack.Push(new BdcScope());
+                    break;
                 case "BDC":
                 {
                     PdfDict? propsDict = null;
@@ -446,7 +455,10 @@ internal static partial class PdfTextRedactor
                         DictEnd = dEnd,
                         PropsDict = propsDict,
                         PropName = propName,
-                        HasActualText = propsDict?.ContainsKey("ActualText") == true,
+                        HasActualText = propsDict is not null &&
+                                        (propsDict.ContainsKey("ActualText") ||
+                                         propsDict.ContainsKey("Alt") ||
+                                         propsDict.ContainsKey("E")),
                         Mcid = mcid
                     });
                     break;

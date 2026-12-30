@@ -85,7 +85,7 @@ internal static partial class PdfToMarkdownConverter
             double maxTableY = yEdges[^1] + 2.0;
 
             var gridRuns = new List<PdfRenderTextRun>?[rowCount * colCount];
-            int matchedRuns = 0;
+            var matchedRunIndices = new List<int>(16);
             for (int ri = 0; ri < activeRuns.Count; ri++)
             {
                 if (consumedRuns[ri]) continue;
@@ -102,11 +102,10 @@ internal static partial class PdfToMarkdownConverter
 
                 int slot = rIdx * colCount + cIdx;
                 (gridRuns[slot] ??= new List<PdfRenderTextRun>(2)).Add(run);
-                consumedRuns[ri] = true;
-                matchedRuns++;
+                matchedRunIndices.Add(ri);
             }
 
-            if (matchedRuns < 2) continue;
+            if (matchedRunIndices.Count < 2) continue;
 
             bool hasPageLinks = pageLinks is { Count: > 0 };
             var mdRows = new List<List<string>>(rowCount);
@@ -145,7 +144,12 @@ internal static partial class PdfToMarkdownConverter
 
             if (mdRows.Count >= 2)
             {
-                tables.Add(new DetectedTable(yEdges[0], yEdges[^1], mdRows));
+                for (int k = 0; k < matchedRunIndices.Count; k++)
+                {
+                    consumedRuns[matchedRunIndices[k]] = true;
+                }
+
+                tables.Add(new DetectedTable(xEdges[0], xEdges[^1], yEdges[0], yEdges[^1], mdRows));
             }
         }
 
@@ -249,8 +253,13 @@ internal static partial class PdfToMarkdownConverter
         return -1;
     }
 
-    private static List<VisualLine> AssembleVisualLines(List<PdfRenderTextRun> runs, double pageWidthPt, List<PdfPageLinkBox>? pageLinks)
+    private static List<VisualLine> AssembleVisualLines(
+        List<PdfRenderTextRun> runs,
+        double pageWidthPt,
+        List<PdfPageLinkBox>? pageLinks,
+        out bool isTwoColumn)
     {
+        isTwoColumn = false;
         if (runs.Count == 0) return [];
 
         double midX = pageWidthPt * 0.5;
@@ -278,17 +287,21 @@ internal static partial class PdfToMarkdownConverter
 
             if (leftRuns.Count >= 3 && rightRuns.Count >= 3)
             {
-                List<VisualLine> leftLines = AssembleSingleColumnLines(leftRuns, pageLinks);
-                List<VisualLine> rightLines = AssembleSingleColumnLines(rightRuns, pageLinks);
+                isTwoColumn = true;
+                List<VisualLine> leftLines = AssembleSingleColumnLines(leftRuns, pageLinks, columnIndex: 0);
+                List<VisualLine> rightLines = AssembleSingleColumnLines(rightRuns, pageLinks, columnIndex: 1);
                 leftLines.AddRange(rightLines);
                 return leftLines;
             }
         }
 
-        return AssembleSingleColumnLines(runs, pageLinks);
+        return AssembleSingleColumnLines(runs, pageLinks, columnIndex: 0);
     }
 
-    private static List<VisualLine> AssembleSingleColumnLines(List<PdfRenderTextRun> runs, List<PdfPageLinkBox>? pageLinks)
+    private static List<VisualLine> AssembleSingleColumnLines(
+        List<PdfRenderTextRun> runs,
+        List<PdfPageLinkBox>? pageLinks,
+        int columnIndex)
     {
         runs.Sort(static (a, b) =>
         {
@@ -351,20 +364,58 @@ internal static partial class PdfToMarkdownConverter
                 fsSum += r.FontSizePt;
             }
             double invCount = 1.0 / grp.Count;
-            result.Add(new VisualLine(grp, plain, formatted, left, top, right, bottom, baselineSum * invCount, fsSum * invCount));
+            result.Add(new VisualLine(grp, plain, formatted, left, top, right, bottom, baselineSum * invCount, fsSum * invCount, columnIndex));
         }
 
         result.Sort(static (a, b) => a.BaselinePt.CompareTo(b.BaselinePt));
         return result;
     }
 
-    private static void SortRunsReadingOrder(List<PdfRenderTextRun> runs)
+    private sealed class LeftOrderComparer : IComparer<PdfRenderTextRun>
     {
+        public static LeftOrderComparer Instance { get; } = new();
+
+        public int Compare(PdfRenderTextRun? x, PdfRenderTextRun? y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x is null) return -1;
+            if (y is null) return 1;
+            int cmp = x.LeftPt.CompareTo(y.LeftPt);
+            return cmp != 0 ? cmp : x.BaselineTopDownPt.CompareTo(y.BaselineTopDownPt);
+        }
+    }
+
+    internal static void SortRunsReadingOrder(List<PdfRenderTextRun> runs)
+    {
+        if (runs.Count <= 1)
+        {
+            return;
+        }
+
+        // 先依基線嚴格遞移排序，再將 3pt 容差內同列片段依 LeftPt 局部排序，徹底避免非遞移比較子擲出 ArgumentException。
         runs.Sort(static (a, b) =>
         {
-            int cmp = Math.Abs(a.BaselineTopDownPt - b.BaselineTopDownPt) <= 3.0 ? 0 : a.BaselineTopDownPt.CompareTo(b.BaselineTopDownPt);
+            int cmp = a.BaselineTopDownPt.CompareTo(b.BaselineTopDownPt);
             return cmp != 0 ? cmp : a.LeftPt.CompareTo(b.LeftPt);
         });
+
+        int lineStart = 0;
+        while (lineStart < runs.Count)
+        {
+            double anchorBaseline = runs[lineStart].BaselineTopDownPt;
+            int lineEnd = lineStart + 1;
+            while (lineEnd < runs.Count && runs[lineEnd].BaselineTopDownPt - anchorBaseline <= 3.0)
+            {
+                lineEnd++;
+            }
+
+            if (lineEnd - lineStart > 1)
+            {
+                runs.Sort(lineStart, lineEnd - lineStart, LeftOrderComparer.Instance);
+            }
+
+            lineStart = lineEnd;
+        }
     }
 
     private static string JoinRunsPlain(List<PdfRenderTextRun> runs)
@@ -499,9 +550,9 @@ internal static partial class PdfToMarkdownConverter
         {
             sb.Append(trimmed);
         }
-        else if (r.IsMonospace && !trimmed.Contains('`', StringComparison.Ordinal))
+        else if (r.IsMonospace)
         {
-            sb.Append('`').Append(trimmed).Append('`');
+            sb.Append(WordToMarkdownConverter.FormatInlineCodeSpan(trimmed));
         }
         else if (r.IsBold && r.IsItalic)
         {

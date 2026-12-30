@@ -398,10 +398,10 @@ internal static class MarkdownToPdfConverter
                 MermaidLayoutDiagram layout = MermaidLayoutEngine.ComputeLayout(parsed, MermaidLayoutOptions.Default);
                 string svg = MermaidDirectSvgWriter.RenderStaticSvgString(layout);
                 PdfPageSize pageSize = PdfPageSize.FromPreset(options.PagePreset);
-                double maxRenderWidth = Math.Max(180.0, pageSize.WidthPt - (options.MarginPt * 2.0) - 16.0);
+                double maxRenderWidth = Math.Max(40.0, pageSize.WidthPt - (options.MarginPt * 2.0) - 16.0);
                 double scale = layout.Width > maxRenderWidth ? maxRenderWidth / layout.Width : 1.0;
-                double drawW = Math.Max(120.0, layout.Width * scale);
-                double drawH = Math.Max(60.0, layout.Height * scale);
+                double drawW = Math.Min(maxRenderWidth, Math.Max(40.0, layout.Width * scale));
+                double drawH = Math.Max(24.0, layout.Height * scale);
                 col.Item().KeepTogether(card => card
                     .Border(0.75, "E2E8F0")
                     .Background("FFFFFF")

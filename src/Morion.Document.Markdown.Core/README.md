@@ -5,7 +5,7 @@ Pure **.NET 10 NativeAOT** CommonMark 0.31, GitHub Flavored Markdown (GFM), 13-f
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Markdown.Core --version 1.0.0
+dotnet add package Morion.Document.Markdown.Core --version 1.1.0
 ```
 
 - **Dependencies**: None (`0` external NuGet packages, `0` project references; DLL `565.0 KB`, standalone NativeAOT smoke ~`2.49 MB`)

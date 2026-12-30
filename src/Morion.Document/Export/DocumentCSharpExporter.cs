@@ -159,6 +159,37 @@ public static class DocumentCSharpExporter
 
     private static bool LooksLikePdf(ReadOnlySpan<byte> bytes)
     {
+        if (bytes.Length >= 4 &&
+            bytes[0] == (byte)'P' && bytes[1] == (byte)'K' &&
+            ((bytes[2] == 0x03 && bytes[3] == 0x04) || (bytes[2] == 0x05 && bytes[3] == 0x06)))
+        {
+            return false;
+        }
+
+        if (bytes.Length >= 4 &&
+            ((bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == (byte)'<' && bytes[3] == 0x00) ||
+             (bytes[0] == 0xFE && bytes[1] == 0xFF && bytes[2] == 0x00 && bytes[3] == (byte)'<')))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> trimmed = bytes;
+        if (trimmed.Length >= 3 && trimmed[0] == 0xEF && trimmed[1] == 0xBB && trimmed[2] == 0xBF)
+        {
+            trimmed = trimmed[3..];
+        }
+
+        int i = 0;
+        while (i < trimmed.Length && trimmed[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            i++;
+        }
+
+        if (i < trimmed.Length && trimmed[i] == (byte)'<')
+        {
+            return false;
+        }
+
         int scanLen = Math.Min(bytes.Length, 1024);
         return bytes[..scanLen].IndexOf(PdfMagicPrefix) >= 0;
     }

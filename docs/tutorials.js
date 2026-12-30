@@ -13,20 +13,20 @@
   if (API_DATA && Array.isArray(API_DATA.packages)) {
     for (const p of API_DATA.packages) pkgBytes.set(p.id, p.dllBytes);
   }
-  const coreOnlySizeStr = formatBytes(pkgBytes.get("Morion.Document.Core") || 358912);
-  const ooxmlSizeStr = formatBytes(pkgBytes.get("Morion.Document.OoxmlCommon") || 473600);
-  const wordSizeStr = formatBytes(pkgBytes.get("Morion.Document.Wordprocessing") || 883200);
-  const presSizeStr = formatBytes(pkgBytes.get("Morion.Document.Presentation") || 1219072);
-  const sheetSizeStr = formatBytes(pkgBytes.get("Morion.Document.Spreadsheet") || 1924608);
-  const pdfSizeStr = formatBytes(pkgBytes.get("Morion.Document.Pdf") || 1586176);
-  const umbrellaSizeStr = formatBytes(pkgBytes.get("Morion.Document") || 278528);
-  const gfxSizeStr = formatBytes(pkgBytes.get("Morion.Document.Graphics") || 65024);
-  const mdCoreSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown.Core") || 578560);
-  const mdSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown") || 342528);
+  const coreOnlySizeStr = formatBytes(pkgBytes.get("Morion.Document.Core") || 360448);
+  const ooxmlSizeStr = formatBytes(pkgBytes.get("Morion.Document.OoxmlCommon") || 483840);
+  const wordSizeStr = formatBytes(pkgBytes.get("Morion.Document.Wordprocessing") || 920064);
+  const presSizeStr = formatBytes(pkgBytes.get("Morion.Document.Presentation") || 1247744);
+  const sheetSizeStr = formatBytes(pkgBytes.get("Morion.Document.Spreadsheet") || 2011648);
+  const pdfSizeStr = formatBytes(pkgBytes.get("Morion.Document.Pdf") || 1633792);
+  const umbrellaSizeStr = formatBytes(pkgBytes.get("Morion.Document") || 283648);
+  const gfxSizeStr = formatBytes(pkgBytes.get("Morion.Document.Graphics") || 76800);
+  const mdCoreSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown.Core") || 587776);
+  const mdSizeStr = formatBytes(pkgBytes.get("Morion.Document.Markdown") || 347648);
 
   const I18N = {
     en: {
-      pageTitle: "Tutorials & Open XML / QuestPDF Migration — Morion Document v1.0.0",
+      pageTitle: "Tutorials & Open XML / QuestPDF Migration — Morion Document v1.1.0",
       "nav.overview": "Overview",
       "nav.tutorials": "Tutorials",
       "nav.benchmarks": "Benchmarks",
@@ -34,13 +34,13 @@
       "nav.searchPlaceholder": "Search OpenXml, QuestPDF...",
       "hero.eyebrow": "CODE-FIRST TUTORIALS · OPEN XML SDK & QUESTPDF MIGRATION GUIDE",
       "hero.title": "Tutorials & Open XML / QuestPDF Migration Guide",
-      "hero.subtitle": "Concise, verified C# examples across all 10 modular Morion Document v1.0.0 packages, plus a searchable Open XML SDK / QuestPDF API map and side-by-side migration recipes.",
+      "hero.subtitle": "Concise, verified C# examples across all 10 modular Morion Document v1.1.0 packages, plus a searchable Open XML SDK / QuestPDF API map and side-by-side migration recipes.",
       "jump.quickstart": "Quick-Start Tutorials (6)",
       "jump.mapping": "Open XML / QuestPDF API Map",
       "jump.recipes": "Before / After Recipes (7)",
       "jump.checklist": "Checklist & Key Differences",
       "qs.title": "A. Quick-Start Tutorials",
-      "qs.subtitle": "Six concise, code-first lessons verified directly against Morion Document v1.0.0 public APIs.",
+      "qs.subtitle": "Six concise, code-first lessons verified directly against Morion Document v1.1.0 public APIs.",
       "map.title": "B1. Open XML SDK & QuestPDF → Morion Document API Mapping",
       "map.subtitle": "Search any Open XML SDK or QuestPDF type or filter by domain to find the exact Morion Document equivalent.",
       "map.searchPlaceholder": "Filter WordprocessingDocument, OpenXmlWriter, QuestPDF...",
@@ -71,7 +71,7 @@
       "footer.readmeZh": "README (繁體中文)"
     },
     "zh-TW": {
-      pageTitle: "教學與 Open XML / QuestPDF 遷移指南 — Morion Document v1.0.0",
+      pageTitle: "教學與 Open XML / QuestPDF 遷移指南 — Morion Document v1.1.0",
       "nav.overview": "總覽首頁",
       "nav.tutorials": "教學與遷移",
       "nav.benchmarks": "效能基準",
@@ -79,13 +79,13 @@
       "nav.searchPlaceholder": "搜尋 OpenXml、QuestPDF...",
       "hero.eyebrow": "程式碼優先教學 · OPEN XML SDK 與 QUESTPDF 遷移指南",
       "hero.title": "開發教學與 Open XML / QuestPDF 遷移指南",
-      "hero.subtitle": "涵蓋全部 10 個模組化 Morion Document v1.0.0 套件之精簡實戰範例，以及可即時搜尋的 Open XML SDK／QuestPDF API 對照表與前後對比範例。",
+      "hero.subtitle": "涵蓋全部 10 個模組化 Morion Document v1.1.0 套件之精簡實戰範例，以及可即時搜尋的 Open XML SDK／QuestPDF API 對照表與前後對比範例。",
       "jump.quickstart": "快速入門教學（6 篇）",
       "jump.mapping": "Open XML / QuestPDF 對照表",
       "jump.recipes": "前後遷移範例（7 組）",
       "jump.checklist": "遷移檢查表與核心差異",
       "qs.title": "A. 快速入門教學",
-      "qs.subtitle": "六個精簡、程式碼優先的實作單元，皆完全對應 Morion Document v1.0.0 真實公開 API。",
+      "qs.subtitle": "六個精簡、程式碼優先的實作單元，皆完全對應 Morion Document v1.1.0 真實公開 API。",
       "map.title": "B1. Open XML SDK & QuestPDF → Morion Document API 對照表",
       "map.subtitle": "依領域篩選或搜尋既有 Open XML SDK／QuestPDF 型別，立即查得 Morion Document 對應入口。",
       "map.searchPlaceholder": "篩選 WordprocessingDocument、OpenXmlWriter、QuestPDF...",
@@ -170,8 +170,8 @@
     {
       pkg: "Morion.Document.Graphics",
       size: gfxSizeStr,
-      en: "Zero-Skia swappable imaging codec/effects & PDF page rasterizer bridge (refs Pdf only + Morion.Graphics 1.1.0)",
-      zh: "零 Skia 可抽換影像編解碼／特效與 PDF 光柵化橋接（僅相依 Pdf + Morion.Graphics 1.1.0）",
+      en: "Zero-Skia swappable imaging codec/effects & PDF page rasterizer bridge (refs Pdf only + Morion.Graphics 1.1.1)",
+      zh: "零 Skia 可抽換影像編解碼／特效與 PDF 光柵化橋接（僅相依 Pdf + Morion.Graphics 1.1.1）",
       entry: "Auto (RegisterIfUnset) / PdfGraphics"
     },
     {
@@ -207,7 +207,7 @@ using Morion.Document.Graphics;
 using Morion.Document.Media;
 
 // 1. Zero boilerplate:
-//    Referencing Morion.Document.Graphics auto-registers Morion.Graphics 1.1.0 providers
+//    Referencing Morion.Document.Graphics auto-registers Morion.Graphics 1.1.1 providers
 //    at compile time via Morion.Graphics.SourceGen + MorionDocumentGraphicsBootstrap.RegisterIfUnset().
 //    Custom providers registered manually in DocumentGraphicsRegistry are NEVER overwritten.
 

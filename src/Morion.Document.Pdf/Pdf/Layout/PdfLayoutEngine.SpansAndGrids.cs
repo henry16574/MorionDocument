@@ -197,14 +197,11 @@ internal static partial class PdfLayoutEngine
                 spacingBefore = 0.0;
             }
             ctx.CursorY += spacingBefore;
-            if (!ctx.IsDryRun)
+            foreach (var (col, span, child) in band.Cells)
             {
-                foreach (var (col, span, child) in band.Cells)
-                {
-                    double cellX = xPt + col * (colUnitW + hGap);
-                    double cellW = colUnitW * span + hGap * (span - 1);
-                    RenderAtomic(child, cellX, ctx.CursorY, cellW, band.HeightPt, ctx, ctx.CurrentPageIndex);
-                }
+                double cellX = xPt + col * (colUnitW + hGap);
+                double cellW = colUnitW * span + hGap * (span - 1);
+                RenderAtomic(child, cellX, ctx.CursorY, cellW, band.HeightPt, ctx, ctx.CurrentPageIndex);
             }
             ctx.CursorY += band.HeightPt;
             ctx.TrackCursorY(ctx.CursorY);
@@ -213,7 +210,6 @@ internal static partial class PdfLayoutEngine
 
     private static void RenderGridWithSpansAtomic(PdfGridNode grid, double xPt, double yTopPt, double availWidthPt, LayoutContext ctx, int pageIndex)
     {
-        if (ctx.IsDryRun) return;
         List<GridRowBand> bands = LayoutGridBands(grid, availWidthPt, ctx, pageIndex, out double hGap, out double vGap, out double colUnitW);
         double curY = yTopPt;
         for (int r = 0; r < bands.Count; r++)
@@ -230,27 +226,77 @@ internal static partial class PdfLayoutEngine
         }
     }
 
-    internal static double MeasureNaturalChildWidth(PdfLayoutNode child, double maxW, LayoutContext ctx) => child switch
+    internal static double MeasureNaturalChildWidth(PdfLayoutNode child, double maxW, LayoutContext ctx)
     {
-        PdfSvgNode svg => Math.Min(maxW, svg.WidthPt),
-        PdfChartNode ch => Math.Min(maxW, ch.WidthPt),
-        PdfQrCodeNode qr => Math.Min(maxW, qr.SizePt),
-        PdfBarcodeNode bc => Math.Min(maxW, bc.WidthPt),
-        PdfImageNode img => ComputeImageDrawSize(img, maxW, ctx.FullPageBodyHeight).Width,
-        PdfDecorationNode d when d.FixedWidthPt.HasValue => Math.Min(maxW, d.FixedWidthPt.Value),
-        PdfDecorationNode d when d.MaxWidthPt.HasValue => Math.Min(maxW, d.MaxWidthPt.Value),
-        PdfDecorationNode d => MeasureNaturalChildWidth(d.Child, Math.Max(8.0, maxW - d.PadLeftPt - d.PadRightPt), ctx) is double cw && cw > 0
-            ? Math.Min(maxW, cw + d.PadLeftPt + d.PadRightPt) : 0.0,
-        PdfSectionNode sec => MeasureNaturalChildWidth(sec.Child, maxW, ctx),
-        PdfSectionLinkNode lnk => MeasureNaturalChildWidth(lnk.Child, maxW, ctx),
-        PdfRichTextNode rt => MeasureRichTextSingleLineWidth(rt, maxW, ctx),
-        _ => 0.0
-    };
+        switch (child)
+        {
+            case PdfSvgNode svg:
+                return Math.Min(maxW, svg.WidthPt);
+            case PdfChartNode ch:
+                return Math.Min(maxW, ch.WidthPt);
+            case PdfQrCodeNode qr:
+                return Math.Min(maxW, qr.SizePt);
+            case PdfBarcodeNode bc:
+                return Math.Min(maxW, bc.WidthPt);
+            case PdfVectorCanvasNode vc:
+                return Math.Min(maxW, vc.WidthPt);
+            case PdfImageNode img:
+                return ComputeImageDrawSize(img, maxW, ctx.FullPageBodyHeight).Width;
+            case PdfDecorationNode d when d.ConditionalVisible == false:
+                return 0.0;
+            case PdfDecorationNode d when d.FixedWidthPt.HasValue:
+                return Math.Min(maxW, d.FixedWidthPt.Value);
+            case PdfDecorationNode d when d.MaxWidthPt.HasValue:
+                return Math.Min(maxW, d.MaxWidthPt.Value);
+            case PdfDecorationNode d:
+                return MeasureNaturalChildWidth(d.Child, Math.Max(8.0, maxW - d.PadLeftPt - d.PadRightPt), ctx) is double cw && cw > 0
+                    ? Math.Min(maxW, cw + d.PadLeftPt + d.PadRightPt)
+                    : 0.0;
+            case PdfSectionNode sec:
+                return MeasureNaturalChildWidth(sec.Child, maxW, ctx);
+            case PdfSectionLinkNode lnk:
+                return MeasureNaturalChildWidth(lnk.Child, maxW, ctx);
+            case PdfKeepTogetherNode kt:
+                return MeasureNaturalChildWidth(kt.Child, maxW, ctx);
+            case PdfEnsureSpaceNode es:
+                return MeasureNaturalChildWidth(es.Child, maxW, ctx);
+            case PdfShowOnceNode so:
+                return MeasureNaturalChildWidth(so.Child, maxW, ctx);
+            case PdfSkipOnceNode sk:
+                return MeasureNaturalChildWidth(sk.Child, maxW, ctx);
+            case PdfStopPagingNode sp:
+                return MeasureNaturalChildWidth(sp.Child, maxW, ctx);
+            case PdfLazyNode lazy:
+                return MeasureNaturalChildWidth(MaterializeLazyNode(lazy), maxW, ctx);
+            case PdfDefaultTextStyleNode dts:
+                ctx.PushDefaultTextStyle(dts.Configure);
+                try { return MeasureNaturalChildWidth(dts.Child, maxW, ctx); }
+                finally { ctx.PopDefaultTextStyle(); }
+            case PdfRtlScopeNode rtl:
+            {
+                bool prev = ctx.IsRightToLeft;
+                ctx.IsRightToLeft = rtl.IsRightToLeft;
+                try { return MeasureNaturalChildWidth(rtl.Child, maxW, ctx); }
+                finally { ctx.IsRightToLeft = prev; }
+            }
+            case PdfWrapperLayoutNode wrapper:
+                return MeasureNaturalChildWidth(wrapper.Child, maxW, ctx);
+            case PdfRichTextNode rt:
+                return MeasureRichTextSingleLineWidth(rt, maxW, ctx);
+            default:
+                return 0.0;
+        }
+    }
 
     private static double MeasureRichTextSingleLineWidth(PdfRichTextNode rt, double maxW, LayoutContext ctx)
     {
-        List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
-            PdfLayoutRichTextRenderer.WrapRichText(rt.Builder, maxW, ctx.FontRegistry, ctx.TokenReplacer);
+        List<PdfLayoutRichTextRenderer.WrappedRichLine> lines = rt.HasInlineElements
+            ? GetWrappedLinesWithInlineSlow(rt, maxW, ctx, ctx.CurrentPageIndex, ctx.GetCascadedDefaultSpan())
+            : PdfLayoutRichTextRenderer.WrapRichText(
+                rt.Builder, maxW, ctx.FontRegistry, ctx.TokenReplacer,
+                ctx.IsRightToLeft, ctx.DefaultTextStyleStack,
+                inlineElementMeasurer: null,
+                cascadedDefaultSpan: ctx.GetCascadedDefaultSpan());
         double widest = 0.0;
         foreach (PdfLayoutRichTextRenderer.WrappedRichLine line in lines)
             if (line.TotalWidthPt > widest) widest = line.TotalWidthPt;
@@ -259,7 +305,9 @@ internal static partial class PdfLayoutEngine
 
     private static double MeasureExtendedHeight(PdfLayoutNode node, double availWidthPt, LayoutContext ctx, int pageIndex) => node switch
     {
-        PdfSkipOnceNode sk => ctx.IsRepeatingRegion ? (pageIndex == 0 ? 0.0 : MeasureHeight(sk.Child, availWidthPt, ctx, pageIndex)) : MeasureHeight(sk.Child, availWidthPt, ctx, pageIndex),
+        PdfSkipOnceNode sk => ctx.IsRepeatingRegion
+            ? (pageIndex == 0 ? 0.0 : MeasureHeight(sk.Child, availWidthPt, ctx, pageIndex))
+            : (ctx.SeenSkipOnce.Contains(sk) ? MeasureHeight(sk.Child, availWidthPt, ctx, pageIndex) : 0.0),
         PdfStopPagingNode sp => MeasureHeight(sp.Child, availWidthPt, ctx, pageIndex),
         PdfVerticalLineNode => 18.0,
         PdfSectionNode sec => MeasureHeight(sec.Child, availWidthPt, ctx, pageIndex),
@@ -329,37 +377,50 @@ internal static partial class PdfLayoutEngine
             {
                 double beforeH = bd.Before is not null ? MeasureHeight(bd.Before, availWidthPt, ctx, ctx.CurrentPageIndex) : 0.0;
                 double afterH = bd.After is not null ? MeasureHeight(bd.After, availWidthPt, ctx, ctx.CurrentPageIndex) : 0.0;
-                if (beforeH + afterH + 16.0 > ctx.RemainingHeight && !ctx.IsAtPageTop) ctx.AdvancePage();
+                if (beforeH + afterH + 16.0 > ctx.RemainingHeight && !ctx.IsAtPageTop)
+                {
+                    ctx.AdvancePage();
+                    beforeH = bd.Before is not null ? MeasureHeight(bd.Before, availWidthPt, ctx, ctx.CurrentPageIndex) : 0.0;
+                    afterH = bd.After is not null ? MeasureHeight(bd.After, availWidthPt, ctx, ctx.CurrentPageIndex) : 0.0;
+                }
+
+                int startPageIdx = ctx.CurrentPageIndex;
+                var frame = new LayoutContext.ActiveBlockDecorationFrame(bd.Before, bd.After, xPt, availWidthPt, afterH);
+                if (bd.After is not null)
+                    frame.PageAfterHeights[startPageIdx] = afterH;
 
                 if (bd.Before is not null)
                 {
-                    if (!ctx.IsDryRun)
-                        RenderAtomic(bd.Before, xPt, ctx.CursorY, availWidthPt, beforeH, ctx, ctx.CurrentPageIndex);
+                    frame.PageBeforeHeights[startPageIdx] = beforeH;
+                    RenderAtomic(bd.Before, xPt, ctx.CursorY, availWidthPt, beforeH, ctx, startPageIdx);
                     ctx.CursorY += beforeH;
                     ctx.TrackCursorY(ctx.CursorY);
                 }
 
-                var frame = new LayoutContext.ActiveBlockDecorationFrame(bd.Before, bd.After, xPt, availWidthPt, beforeH, afterH);
                 ctx.ActiveBlockDecorations.Add(frame);
-                ctx.ActiveBlockFooterReservePt += afterH;
                 try
                 {
                     RenderFlow(bd.Content, xPt, availWidthPt, ctx);
                 }
                 finally
                 {
-                    ctx.ActiveBlockFooterReservePt = Math.Max(0.0, ctx.ActiveBlockFooterReservePt - afterH);
                     if (ctx.ActiveBlockDecorations.Count > 0)
                         ctx.ActiveBlockDecorations.RemoveAt(ctx.ActiveBlockDecorations.Count - 1);
                 }
 
                 if (bd.After is not null)
                 {
-                    double targetY = Math.Min(ctx.CursorY, Math.Max(ctx.BodyTopY, ctx.BodyBottomY - ctx.ActiveBlockFooterReservePt - afterH));
-                    if (!ctx.IsDryRun)
-                        RenderAtomic(bd.After, xPt, targetY, availWidthPt, afterH, ctx, ctx.CurrentPageIndex);
-                    ctx.CursorY = Math.Max(ctx.CursorY, targetY + afterH);
-                    ctx.TrackCursorY(ctx.CursorY);
+                    int endPageIdx = ctx.CurrentPageIndex;
+                    if (frame.EmittedAfterPages.Add(endPageIdx))
+                    {
+                        double endAfterH = frame.PageAfterHeights.TryGetValue(endPageIdx, out double cachedAfterH)
+                            ? cachedAfterH
+                            : MeasureHeight(bd.After, availWidthPt, ctx, endPageIdx);
+                        double targetY = Math.Min(ctx.CursorY, Math.Max(ctx.BodyTopY, ctx.BodyBottomY - ctx.ActiveBlockFooterReservePt - endAfterH));
+                        RenderAtomic(bd.After, xPt, targetY, availWidthPt, endAfterH, ctx, endPageIdx);
+                        ctx.CursorY = Math.Max(ctx.CursorY, targetY + endAfterH);
+                        ctx.TrackCursorY(ctx.CursorY);
+                    }
                 }
                 return;
             }
@@ -410,6 +471,7 @@ internal static partial class PdfLayoutEngine
         {
             case PdfSkipOnceNode sk:
                 if (ctx.IsRepeatingRegion && pageIndex == 0) return;
+                if (!ctx.IsRepeatingRegion && ctx.SeenSkipOnce.Add(sk)) return;
                 RenderAtomic(sk.Child, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex);
                 return;
             case PdfStopPagingNode sp:
@@ -464,13 +526,13 @@ internal static partial class PdfLayoutEngine
                 return;
             }
             case PdfComposableTableNode tbl:
-                if (!ctx.IsDryRun) PdfComposableTableRenderer.RenderAtomicTable(tbl, xPt, yTopPt, availWidthPt, ctx, pageIndex);
+                PdfComposableTableRenderer.RenderAtomicTable(tbl, xPt, yTopPt, availWidthPt, ctx, pageIndex);
                 return;
             case PdfInlinedNode inl:
                 PdfFlowContainersRenderer.RenderAtomicInlined(inl, xPt, yTopPt, availWidthPt, ctx, pageIndex);
                 return;
             case PdfMultiColumnNode mc:
-                RenderAtomic(mc.Content, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex);
+                PdfFlowContainersRenderer.RenderAtomicMultiColumn(mc, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex);
                 return;
             case PdfQrCodeNode qr:
                 if (!ctx.IsDryRun)

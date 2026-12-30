@@ -199,7 +199,7 @@
 
   const I18N = {
     en: {
-      pageTitle: "API Reference — Morion Document v1.0.0",
+      pageTitle: "API Reference — Morion Document v1.1.0",
       "nav.overview": "Overview",
       "nav.tutorials": "Tutorials",
       "nav.benchmarks": "Benchmarks",
@@ -210,7 +210,7 @@
       "footer.readmeEn": "README (EN)",
       "footer.readmeZh": "README (繁中)",
       "overview.title": "Morion Document API Reference",
-      "overview.subtitle": "Auto-generated from v1.0.0 source declarations, XML documentation comments, and Release metadata across all 10 modular pure-managed NuGet packages (AllowUnsafeBlocks=false, zero native binaries, 9/10 zero external NuGet deps, zero OOXML in Pdf/Graphics/Markdown.Core).",
+      "overview.subtitle": "Auto-generated from v1.1.0 source declarations, XML documentation comments, and Release metadata across all 10 modular pure-managed NuGet packages (AllowUnsafeBlocks=false, zero native binaries, 9/10 zero external NuGet deps, zero OOXML in Pdf/Graphics/Markdown.Core).",
       "overview.kpiPkg": "NuGet Packages",
       "overview.kpiNs": "Namespaces",
       "overview.kpiTypes": "Public Types",
@@ -243,7 +243,7 @@
       "pkg.all": "All"
     },
     "zh-TW": {
-      pageTitle: "API 文件 — Morion Document v1.0.0",
+      pageTitle: "API 文件 — Morion Document v1.1.0",
       "nav.overview": "總覽首頁",
       "nav.tutorials": "教學與遷移",
       "nav.benchmarks": "效能基準",
@@ -254,7 +254,7 @@
       "footer.readmeEn": "README（英文）",
       "footer.readmeZh": "README（繁中）",
       "overview.title": "Morion Document API 參考文件",
-      "overview.subtitle": "自 v1.0.0 原始碼宣告、XML 文件註解與 Release 組件自動產生，完整涵蓋全部 10 個模組化純託管 NuGet 套件之公開型別、成員與 DLL 大小（AllowUnsafeBlocks=false、零原生動態庫、9/10 套件零外部 NuGet 相依）。",
+      "overview.subtitle": "自 v1.1.0 原始碼宣告、XML 文件註解與 Release 組件自動產生，完整涵蓋全部 10 個模組化純託管 NuGet 套件之公開型別、成員與 DLL 大小（AllowUnsafeBlocks=false、零原生動態庫、9/10 套件零外部 NuGet 相依）。",
       "overview.kpiPkg": "NuGet 套件數",
       "overview.kpiNs": "命名空間數",
       "overview.kpiTypes": "公開型別數",
@@ -685,7 +685,7 @@
         <div class="api-title-row">
           <div class="api-title-left">
             <h1 class="api-h1">${escapeHtml(t("overview.title"))}</h1>
-            <span class="api-pill">v${escapeHtml(DATA.version || "1.0.0")} · Pure .NET 10 NativeAOT</span>
+            <span class="api-pill">v${escapeHtml(DATA.version || "1.1.0")} · Pure .NET 10 NativeAOT</span>
           </div>
         </div>
         <p class="api-summary">${escapeHtml(t("overview.subtitle"))}</p>

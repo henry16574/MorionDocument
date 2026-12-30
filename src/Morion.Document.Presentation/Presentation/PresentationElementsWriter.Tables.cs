@@ -22,11 +22,15 @@ internal static partial class PresentationElementsWriter
             if (r.Length > colCount) colCount = r.Length;
         }
 
+        int rowCount = tbl.Rows.Count;
         if (tbl.MergeRanges is not null)
         {
             foreach (SlideTableMergeRange m in tbl.MergeRanges)
             {
-                if (m.StartCol + m.ColSpan > colCount) colCount = m.StartCol + m.ColSpan;
+                if (m.StartRow < rowCount && m.StartCol + m.ColSpan > colCount)
+                {
+                    colCount = m.StartCol + m.ColSpan;
+                }
             }
         }
 
@@ -54,7 +58,11 @@ internal static partial class PresentationElementsWriter
         if (tbl.BandColFlag) tblPr.Add(new XAttribute("bandCol", "1"));
         if (!string.IsNullOrEmpty(tbl.TableStyleGuid))
         {
-            tblPr.Add(new XElement(A + "tableStyleId", tbl.TableStyleGuid));
+            string safeStyleGuid = OoxmlXmlSecurity.StripInvalidXmlChars(tbl.TableStyleGuid);
+            if (!string.IsNullOrEmpty(safeStyleGuid))
+            {
+                tblPr.Add(new XElement(A + "tableStyleId", safeStyleGuid));
+            }
         }
 
         var aTbl = new XElement(A + "tbl", tblPr, tblGrid);
@@ -70,7 +78,7 @@ internal static partial class PresentationElementsWriter
             var tr = new XElement(A + "tr", new XAttribute("h", rowH.ToString(CultureInfo.InvariantCulture)));
             for (int cIdx = 0; cIdx < colCount; cIdx++)
             {
-                (int gridSpan, int rowSpan, bool hMerge, bool vMerge) = ResolveCellMergeState(tbl.MergeRanges, rIdx, cIdx);
+                (int gridSpan, int rowSpan, bool hMerge, bool vMerge) = ResolveCellMergeState(tbl.MergeRanges, rIdx, cIdx, rowCount, colCount);
                 SlideTableCellBuilder? cellOverride = null;
                 tbl.CellOverrides?.TryGetValue((rIdx, cIdx), out cellOverride);
 
@@ -201,18 +209,32 @@ internal static partial class PresentationElementsWriter
     private static (int GridSpan, int RowSpan, bool HMerge, bool VMerge) ResolveCellMergeState(
         List<SlideTableMergeRange>? merges,
         int row,
-        int col)
+        int col,
+        int rowCount,
+        int colCount)
     {
         if (merges is null) return (1, 1, false, false);
         foreach (SlideTableMergeRange m in merges)
         {
-            if (row >= m.StartRow && row < m.StartRow + m.RowSpan &&
-                col >= m.StartCol && col < m.StartCol + m.ColSpan)
+            if (m.StartRow >= rowCount || m.StartCol >= colCount)
+            {
+                continue;
+            }
+
+            int effectiveRowSpan = Math.Min(m.RowSpan, rowCount - m.StartRow);
+            int effectiveColSpan = Math.Min(m.ColSpan, colCount - m.StartCol);
+            if (effectiveRowSpan < 1 || effectiveColSpan < 1)
+            {
+                continue;
+            }
+
+            if (row >= m.StartRow && row < m.StartRow + effectiveRowSpan &&
+                col >= m.StartCol && col < m.StartCol + effectiveColSpan)
             {
                 bool isFirstRow = row == m.StartRow;
                 bool isFirstCol = col == m.StartCol;
-                int gridSpan = isFirstCol ? m.ColSpan : 1;
-                int rowSpan = isFirstRow ? m.RowSpan : 1;
+                int gridSpan = isFirstCol ? effectiveColSpan : 1;
+                int rowSpan = isFirstRow ? effectiveRowSpan : 1;
                 return (gridSpan, rowSpan, !isFirstCol, !isFirstRow);
             }
         }

@@ -13,6 +13,7 @@ internal sealed class PdfStructureTreeBuilder
 {
     private readonly Dictionary<int, int> _nextMcidByPage = [];
     private readonly Dictionary<int, List<(int Mcid, PdfStructureNode Node)>> _mcidNodesByPage = [];
+    private readonly Dictionary<PdfStructureNode, string> _languageOverrides = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<PdfStructureNode> _stack = new();
     private bool _closed;
 
@@ -62,9 +63,15 @@ internal sealed class PdfStructureTreeBuilder
         {
             targetNode = parent;
             parent.Mcid = mcid;
-            parent.PageIndex ??= pageIndex;
+            parent.PageIndex = pageIndex;
             if (string.IsNullOrEmpty(parent.AltText) && !string.IsNullOrEmpty(altText)) parent.AltText = altText;
             if (string.IsNullOrEmpty(parent.ActualText) && !string.IsNullOrEmpty(actualText)) parent.ActualText = actualText;
+            if (string.IsNullOrEmpty(parent.Language) &&
+                !_languageOverrides.ContainsKey(parent) &&
+                !string.IsNullOrEmpty(language))
+            {
+                _languageOverrides[parent] = language;
+            }
         }
         else
         {
@@ -148,7 +155,7 @@ internal sealed class PdfStructureTreeBuilder
         objects[parentTreeId] = PdfWriterEngine.AsciiBytes(
             string.Create(CultureInfo.InvariantCulture, $"<< /Nums [ {parentTreeNums}] >>"));
 
-        EmitNodeRecursive(RootDocumentNode, structTreeRootId, namespaceObjId, nodeObjectIds, pageObjectIds, objects);
+        EmitNodeRecursive(RootDocumentNode, structTreeRootId, namespaceObjId, nodeObjectIds, pageObjectIds, _languageOverrides, objects);
 
         int docObjId = nodeObjectIds[RootDocumentNode];
         string nsEntry = namespaceObjId.HasValue
@@ -174,6 +181,7 @@ internal sealed class PdfStructureTreeBuilder
         int? namespaceObjId,
         Dictionary<PdfStructureNode, int> ids,
         IReadOnlyList<int> pageObjectIds,
+        Dictionary<PdfStructureNode, string> languageOverrides,
         SortedDictionary<int, byte[]> objects)
     {
         int selfId = ids[node];
@@ -193,8 +201,11 @@ internal sealed class PdfStructureTreeBuilder
             sb.Append(" /Alt ").Append(PdfWriterEngine.FormatPdfLiteralString(node.AltText));
         if (!string.IsNullOrEmpty(node.ActualText))
             sb.Append(" /ActualText ").Append(PdfWriterEngine.FormatPdfLiteralString(node.ActualText));
-        if (!string.IsNullOrEmpty(node.Language))
-            sb.Append(" /Lang ").Append(PdfWriterEngine.FormatPdfLiteralString(node.Language));
+        string? effectiveLang = !string.IsNullOrEmpty(node.Language)
+            ? node.Language
+            : (languageOverrides.TryGetValue(node, out string? langOverride) ? langOverride : null);
+        if (!string.IsNullOrEmpty(effectiveLang))
+            sb.Append(" /Lang ").Append(PdfWriterEngine.FormatPdfLiteralString(effectiveLang));
 
         if (node.Children.Count > 0)
         {
@@ -214,7 +225,7 @@ internal sealed class PdfStructureTreeBuilder
         objects[selfId] = PdfWriterEngine.AsciiBytes(sb.ToString());
 
         for (int i = 0; i < node.Children.Count; i++)
-            EmitNodeRecursive(node.Children[i], structTreeRootId, namespaceObjId, ids, pageObjectIds, objects);
+            EmitNodeRecursive(node.Children[i], structTreeRootId, namespaceObjId, ids, pageObjectIds, languageOverrides, objects);
     }
 
     private static int? FindFirstPageIndex(PdfStructureNode node)

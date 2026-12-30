@@ -49,7 +49,7 @@ $packages = @(
 )
 
 # Read package version from root Directory.Build.props
-$version = "1.0.0"
+$version = "1.1.0"
 $propsPath = Join-Path $repoRoot "Directory.Build.props"
 if (Test-Path $propsPath) {
     [xml]$propsXml = Get-Content -Path $propsPath -Encoding UTF8

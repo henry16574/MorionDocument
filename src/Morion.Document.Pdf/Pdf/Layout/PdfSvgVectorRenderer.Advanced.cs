@@ -34,6 +34,7 @@ internal static partial class PdfSvgVectorRenderer
         public Dictionary<string, XElement> ClipPaths { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, SvgDropShadowDef> Filters { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, string>> CssRules { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> ActivePatternIds { get; } = new(StringComparer.Ordinal);
 
         public string? ActiveFillGradientId { get; set; }
         public string? ActiveFillPatternId { get; set; }
@@ -163,8 +164,12 @@ internal static partial class PdfSvgVectorRenderer
         if (string.IsNullOrWhiteSpace(raw)) return fallback;
         string t = raw.Trim();
         if (t.EndsWith('%'))
-            return double.TryParse(t[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) ? pct / 100.0 : fallback;
-        return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
+            return double.TryParse(t[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) && double.IsFinite(pct)
+                ? pct / 100.0
+                : fallback;
+        return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)
+            ? v
+            : fallback;
     }
 
     private static string? GetStyleOrAttrAdvanced(XElement el, string name)
@@ -422,47 +427,86 @@ internal static partial class PdfSvgVectorRenderer
         if (t_svgCtx?.FontRegistry is null || paint.FillHex is null) return;
         double baseX = AttrNum(el, "x", 0.0), baseY = AttrNum(el, "y", 0.0);
         double fs = ParseDimension(GetStyleOrAttrAdvanced(el, "font-size"), 12.0);
+        if (!double.IsFinite(fs) || fs <= 0.1) fs = 12.0;
         bool bold = string.Equals(GetStyleOrAttrAdvanced(el, "font-weight"), "bold", StringComparison.OrdinalIgnoreCase);
         bool italic = string.Equals(GetStyleOrAttrAdvanced(el, "font-style"), "italic", StringComparison.OrdinalIgnoreCase);
         string? anchor = GetStyleOrAttrAdvanced(el, "text-anchor");
 
-        var runs = new List<(string Text, double X, double Y)>();
+        var lines = new List<List<(string Text, double X, double Y, double Width)>>();
+        List<(string Text, double X, double Y, double Width)>? currentLine = null;
         double penX = baseX;
+        double currentY = baseY;
+
         foreach (XNode n in el.Nodes())
         {
             if (n is XText xt && !string.IsNullOrWhiteSpace(xt.Value))
             {
                 string txt = xt.Value.Trim();
                 double w = t_svgCtx.FontRegistry.MeasureStyledTextWidthPt(txt, fs, null, bold, italic, false);
-                runs.Add((txt, penX, baseY));
-                penX += w + fs * 0.25;
+                if (currentLine is null)
+                {
+                    currentLine = [];
+                    lines.Add(currentLine);
+                    penX = baseX;
+                    currentY = baseY;
+                }
+                else
+                {
+                    penX += fs * 0.25;
+                }
+                currentLine.Add((txt, penX, currentY, w));
+                penX += w;
             }
             else if (n is XElement ts && ts.Name.LocalName == "tspan" && !string.IsNullOrWhiteSpace(ts.Value))
             {
-                double tx = AttrNum(ts, "x", penX);
-                double ty = AttrNum(ts, "y", baseY);
+                bool hasExplicitX = ts.Attribute("x") is not null;
+                bool hasExplicitY = ts.Attribute("y") is not null;
+                double ty = hasExplicitY
+                    ? AttrNum(ts, "y", currentY)
+                    : (ts.Attribute("dy") is not null ? currentY + AttrNum(ts, "dy", 0.0) : currentY);
+                bool startsNewLine = currentLine is null || hasExplicitX || Math.Abs(ty - currentY) > 0.01;
+                double tx;
+                if (startsNewLine)
+                {
+                    currentLine = [];
+                    lines.Add(currentLine);
+                    tx = hasExplicitX ? AttrNum(ts, "x", baseX) : (hasExplicitY ? baseX : penX);
+                    currentY = ty;
+                }
+                else
+                {
+                    tx = penX + fs * 0.25;
+                }
+
                 string txt = ts.Value.Trim();
                 double w = t_svgCtx.FontRegistry.MeasureStyledTextWidthPt(txt, fs, null, bold, italic, false);
-                runs.Add((txt, tx, ty));
-                penX = tx + w + fs * 0.25;
+                currentLine!.Add((txt, tx, ty, w));
+                penX = tx + w;
             }
         }
 
-        double totalW = Math.Max(0.0, penX - baseX);
-        double anchorOffset = anchor?.Trim().ToLowerInvariant() switch
+        string? normalizedAnchor = anchor?.Trim().ToLowerInvariant();
+        foreach (List<(string Text, double X, double Y, double Width)> line in lines)
         {
-            "middle" => -totalW * 0.5,
-            "end" => -totalW,
-            _ => 0.0
-        };
+            if (line.Count == 0) continue;
+            double lineStartX = line[0].X;
+            double lineEndX = line[^1].X + line[^1].Width;
+            double lineW = Math.Max(0.0, lineEndX - lineStartX);
+            double anchorOffset = normalizedAnchor switch
+            {
+                "middle" => -lineW * 0.5,
+                "end" => -lineW,
+                _ => 0.0
+            };
 
-        foreach (var (txt, rx, ry) in runs)
-        {
-            // Flip Y matrix back to upright text inside inverted SVG coordinate frame
-            sb.Append(CultureInfo.InvariantCulture,
-                $"q {PdfWriterEngine.FormatColorOp(paint.FillHex, false)}\nBT 1 0 0 -1 {Fmt(rx + anchorOffset)} {Fmt(ry)} Tm\n");
-            t_svgCtx.FontRegistry.AppendStyledTextOperators(sb, txt, fs, null, bold, italic, false);
-            sb.Append("ET Q\n");
+            foreach (var (txt, rx, ry, _) in line)
+            {
+                // Flip Y matrix back to upright text inside inverted SVG coordinate frame
+                sb.Append(CultureInfo.InvariantCulture,
+                    $"q {PdfWriterEngine.FormatColorOp(paint.FillHex, false)}\nBT 1 0 0 -1 {Fmt(rx + anchorOffset)} {Fmt(ry)} Tm\n");
+                t_svgCtx.FontRegistry.AppendStyledTextOperators(sb, txt, fs, null, bold, italic, false);
+                sb.Append("ET Q\n");
+            }
         }
     }
 
@@ -472,13 +516,12 @@ internal static partial class PdfSvgVectorRenderer
         bool largeArcFlag, bool sweepFlag, double x, double y)
     {
         if (Math.Abs(x0 - x) < 1e-6 && Math.Abs(y0 - y) < 1e-6) return;
-        if (rxIn <= 1e-6 || ryIn <= 1e-6)
+        double rx = Math.Abs(rxIn), ry = Math.Abs(ryIn);
+        if (!double.IsFinite(rx) || !double.IsFinite(ry) || rx <= 1e-6 || ry <= 1e-6)
         {
             sb.Append(CultureInfo.InvariantCulture, $"{Fmt(x)} {Fmt(y)} l ");
             return;
         }
-
-        double rx = Math.Abs(rxIn), ry = Math.Abs(ryIn);
         double phi = angleDeg * Math.PI / 180.0;
         double cosPhi = Math.Cos(phi), sinPhi = Math.Sin(phi);
         double dx2 = (x0 - x) * 0.5, dy2 = (y0 - y) * 0.5;

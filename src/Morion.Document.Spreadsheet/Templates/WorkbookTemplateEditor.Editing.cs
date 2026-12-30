@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using Morion.Document.Charts;
 using Morion.Document.Media;
 using Morion.Document.Spreadsheet;
 using Morion.Document.Styling;
@@ -46,6 +47,7 @@ public sealed partial class WorkbookTemplateEditor
         string safeName = SpreadsheetReferenceHelper.SanitizeSheetName(name, usedNames, usedNames.Count + 1);
 
         var tempWb = new WorkbookBuilder();
+        if (IsDate1904Workbook()) tempWb.UseDate1904(true);
         tempWb.AddSheet(safeName, ws => configure?.Invoke(ws));
         TemplatePackage tempPkg = TemplatePackage.Open(tempWb.ToBytes(), MainPartPath);
 
@@ -55,29 +57,81 @@ public sealed partial class WorkbookTemplateEditor
         XDocument newSheetDoc = new(tempPkg.GetRequiredXml("xl/worksheets/sheet1.xml"));
         newSheetDoc.Root?.Element(S + "sheetViews")?.Element(S + "sheetView")?.Attribute("tabSelected")?.Remove();
 
+        XElement wbRoot = _package.GetRequiredXml(MainPartPath).Root
+            ?? throw new InvalidDataException("xl/workbook.xml is missing root element.");
+        XElement sheetsEl = wbRoot.Element(S + "sheets")
+            ?? throw new InvalidDataException("xl/workbook.xml is missing <sheets>.");
+        int newSheetIndex0Based = sheetsEl.Elements(S + "sheet").Count();
+        int maxSheetId = 0;
+        foreach (XElement sh in sheetsEl.Elements(S + "sheet"))
+            if (int.TryParse((string?)sh.Attribute("sheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > maxSheetId) maxSheetId = id;
+        int newSheetId = maxSheetId + 1;
+
         (Dictionary<int, int> xfMap, Dictionary<int, int> dxfMap) = MergeStylesFrom(tempPkg);
         RemapSharedStringsAndStyles(newSheetDoc, tempPkg, xfMap, dxfMap);
-        CopySheetDependencies(tempPkg, newSheetDoc, newSheetPart);
+        Dictionary<string, string> tableRenameMap = CopySheetDependencies(tempPkg, newSheetDoc, newSheetPart, newSheetId);
+
+        if (tempPkg.XmlParts.ContainsKey(ExcelFormulaXmlCompatibility.MetadataPartPath))
+        {
+            int cm = ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            if (cm != 1 && newSheetDoc.Root is not null)
+            {
+                string cmStr = cm.ToString(CultureInfo.InvariantCulture);
+                foreach (XElement c in newSheetDoc.Root.Descendants(S + "c"))
+                {
+                    if (string.Equals((string?)c.Attribute("cm"), "1", StringComparison.Ordinal))
+                    {
+                        c.SetAttributeValue("cm", cmStr);
+                    }
+                }
+            }
+        }
 
         _package.XmlParts[newSheetPart] = newSheetDoc;
         _package.SetOverrideContentType(newSheetPart, WorksheetContentType);
 
+        XElement? tempWbRoot = tempPkg.GetRequiredXml(MainPartPath).Root;
+        string? sheetState = (string?)tempWbRoot?.Element(S + "sheets")?.Element(S + "sheet")?.Attribute("state");
+
         string sheetRelId = _package.AddRelationship(MainPartPath, RelWorksheet, $"worksheets/sheet{nextSheetStr}.xml");
-        XElement sheetsEl = _package.GetRequiredXml(MainPartPath).Root?.Element(S + "sheets")
-            ?? throw new InvalidDataException("xl/workbook.xml is missing <sheets>.");
-
-        int maxSheetId = 0;
-        foreach (XElement sh in sheetsEl.Elements(S + "sheet"))
-            if (int.TryParse((string?)sh.Attribute("sheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > maxSheetId) maxSheetId = id;
-
-        sheetsEl.Add(new XElement(S + "sheet",
+        var newSheetEl = new XElement(S + "sheet",
             new XAttribute("name", safeName),
-            new XAttribute("sheetId", (maxSheetId + 1).ToString(CultureInfo.InvariantCulture)),
-            new XAttribute(R + "id", sheetRelId)));
-        if (tempPkg.XmlParts.ContainsKey(ExcelFormulaXmlCompatibility.MetadataPartPath))
+            new XAttribute("sheetId", newSheetId.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute(R + "id", sheetRelId));
+        if (!string.IsNullOrEmpty(sheetState))
         {
-            ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            newSheetEl.SetAttributeValue("state", sheetState);
         }
+        sheetsEl.Add(newSheetEl);
+
+        if (tempWbRoot?.Element(S + "definedNames") is { HasElements: true } tempDefinedNames)
+        {
+            XElement? dstDefinedNames = wbRoot.Element(S + "definedNames");
+            foreach (XElement srcDn in tempDefinedNames.Elements(S + "definedName"))
+            {
+                if (!int.TryParse((string?)srcDn.Attribute("localSheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int srcLocalIdx) ||
+                    srcLocalIdx != 0)
+                {
+                    continue;
+                }
+
+                var clonedDn = new XElement(srcDn);
+                clonedDn.SetAttributeValue("localSheetId", newSheetIndex0Based.ToString(CultureInfo.InvariantCulture));
+                if (tableRenameMap.Count > 0 && !string.IsNullOrWhiteSpace(clonedDn.Value))
+                {
+                    clonedDn.Value = A1FormulaReferenceRewriter.RenameTables(clonedDn.Value, tableRenameMap);
+                }
+
+                if (dstDefinedNames is null)
+                {
+                    dstDefinedNames = new XElement(S + "definedNames");
+                    TemplateXmlHelpers.InsertElementInSchemaOrder(wbRoot, dstDefinedNames, WorkbookChildOrder);
+                }
+
+                dstDefinedNames.Add(clonedDn);
+            }
+        }
+
         InvalidateCalcChain();
         return this;
     }
@@ -107,6 +161,9 @@ public sealed partial class WorkbookTemplateEditor
         if (!string.Equals(actualOldName, sanitizedNewName, StringComparison.OrdinalIgnoreCase))
         {
             bool anyUpdated = false;
+            XNamespace xm = SpreadsheetX14XmlWriter.Xm;
+            XNamespace cx = ExtendedChartXmlWriter.ChartExNamespace;
+
             foreach (XDocument wsDoc in GetWorksheetDocuments())
             {
                 foreach (XElement fEl in wsDoc.Descendants(S + "f"))
@@ -135,6 +192,18 @@ public sealed partial class WorkbookTemplateEditor
                 foreach (XElement dv in wsDoc.Descendants(S + "dataValidation"))
                 {
                     anyUpdated |= RewriteDataValidationSheetRefs(dv, actualOldName, sanitizedNewName);
+                }
+
+                // Rewrite x14:dataValidation, x14:sparklineGroups, and x14:conditionalFormatting (<xm:f>).
+                foreach (XElement xmFormula in wsDoc.Descendants(xm + "f"))
+                {
+                    if (string.IsNullOrWhiteSpace(xmFormula.Value)) continue;
+                    string updated = A1FormulaReferenceRewriter.RenameSheet(xmFormula.Value, actualOldName, sanitizedNewName);
+                    if (!string.Equals(updated, xmFormula.Value, StringComparison.Ordinal))
+                    {
+                        xmFormula.Value = updated;
+                        anyUpdated = true;
+                    }
                 }
 
                 foreach (XElement hl in wsDoc.Descendants(S + "hyperlink"))
@@ -166,7 +235,7 @@ public sealed partial class WorkbookTemplateEditor
             {
                 if (kvp.Key.StartsWith("xl/charts/", StringComparison.OrdinalIgnoreCase))
                 {
-                    foreach (XElement cf in kvp.Value.Descendants(C + "f"))
+                    foreach (XElement cf in kvp.Value.Descendants().Where(e => e.Name == C + "f" || e.Name == cx + "f"))
                     {
                         if (string.IsNullOrWhiteSpace(cf.Value)) continue;
                         string updated = A1FormulaReferenceRewriter.RenameSheet(cf.Value, actualOldName, sanitizedNewName);
@@ -582,368 +651,11 @@ public sealed partial class WorkbookTemplateEditor
     private int FindNextUnusedPartNumber(string prefix, string suffix)
     {
         int num = 1;
-        while (_package.XmlParts.ContainsKey($"{prefix}{num.ToString(CultureInfo.InvariantCulture)}{suffix}")) num++;
+        while (_package.XmlParts.ContainsKey($"{prefix}{num.ToString(CultureInfo.InvariantCulture)}{suffix}") ||
+               _package.BinaryParts.ContainsKey($"{prefix}{num.ToString(CultureInfo.InvariantCulture)}{suffix}"))
+        {
+            num++;
+        }
         return num;
-    }
-
-    private (Dictionary<int, int> XfMap, Dictionary<int, int> DxfMap) MergeStylesFrom(TemplatePackage tempPkg)
-    {
-        var xfMap = new Dictionary<int, int>();
-        var dxfMap = new Dictionary<int, int>();
-        if (!tempPkg.XmlParts.TryGetValue("xl/styles.xml", out XDocument? srcStyles) || srcStyles.Root is null) return (xfMap, dxfMap);
-
-        if (!_package.XmlParts.TryGetValue("xl/styles.xml", out XDocument? dstStyles) || dstStyles.Root is null)
-        {
-            _package.XmlParts["xl/styles.xml"] = new XDocument(srcStyles);
-            _package.SetOverrideContentType("xl/styles.xml", StylesContentType);
-            if (!_package.GetOrCreateRels(MainPartPath).Descendants().Any(e => e.Name.LocalName == "Relationship" &&
-                string.Equals((string?)e.Attribute("Type"), RelStyles, StringComparison.Ordinal)))
-                _package.AddRelationship(MainPartPath, RelStyles, "styles.xml");
-
-            for (int i = 0; i < (srcStyles.Root.Element(S + "cellXfs")?.Elements(S + "xf").Count() ?? 0); i++) xfMap[i] = i;
-            for (int i = 0; i < (srcStyles.Root.Element(S + "dxfs")?.Elements(S + "dxf").Count() ?? 0); i++) dxfMap[i] = i;
-            return (xfMap, dxfMap);
-        }
-
-        XElement dstRoot = dstStyles.Root, srcRoot = srcStyles.Root;
-        var numFmtMap = new Dictionary<int, int>();
-        if (srcRoot.Element(S + "numFmts") is { HasElements: true } srcNumFmts)
-        {
-            XElement dstNumFmts = EnsureStylesContainer(dstRoot, "numFmts");
-            int nextNfId = dstNumFmts.Elements(S + "numFmt").Select(e => ParseIntAttr(e, "numFmtId", 163)).DefaultIfEmpty(163).Max() + 1;
-            nextNfId = Math.Max(164, nextNfId);
-            foreach (XElement nf in srcNumFmts.Elements(S + "numFmt"))
-            {
-                int oldId = ParseIntAttr(nf, "numFmtId", 164);
-                int newId = nextNfId++;
-                numFmtMap[oldId] = newId;
-                var clone = new XElement(nf);
-                clone.SetAttributeValue("numFmtId", newId.ToString(CultureInfo.InvariantCulture));
-                dstNumFmts.Add(clone);
-            }
-            dstNumFmts.SetAttributeValue("count", dstNumFmts.Elements(S + "numFmt").Count().ToString(CultureInfo.InvariantCulture));
-        }
-
-        int fontOffset = AppendStyleItems(dstRoot, srcRoot, "fonts", "font");
-        int fillOffset = AppendStyleItems(dstRoot, srcRoot, "fills", "fill");
-        int borderOffset = AppendStyleItems(dstRoot, srcRoot, "borders", "border");
-
-        XElement dstXfs = EnsureStylesContainer(dstRoot, "cellXfs");
-        int xfOffset = dstXfs.Elements(S + "xf").Count(), srcXfIdx = 0;
-        foreach (XElement xf in srcRoot.Element(S + "cellXfs")?.Elements(S + "xf") ?? Enumerable.Empty<XElement>())
-        {
-            var clone = new XElement(xf);
-            int nfId = ParseIntAttr(clone, "numFmtId", 0);
-            if (numFmtMap.TryGetValue(nfId, out int mappedNf)) clone.SetAttributeValue("numFmtId", mappedNf.ToString(CultureInfo.InvariantCulture));
-            clone.SetAttributeValue("fontId", (ParseIntAttr(clone, "fontId", 0) + fontOffset).ToString(CultureInfo.InvariantCulture));
-            clone.SetAttributeValue("fillId", (ParseIntAttr(clone, "fillId", 0) + fillOffset).ToString(CultureInfo.InvariantCulture));
-            clone.SetAttributeValue("borderId", (ParseIntAttr(clone, "borderId", 0) + borderOffset).ToString(CultureInfo.InvariantCulture));
-            dstXfs.Add(clone);
-            xfMap[srcXfIdx++] = xfOffset++;
-        }
-        dstXfs.SetAttributeValue("count", dstXfs.Elements(S + "xf").Count().ToString(CultureInfo.InvariantCulture));
-
-        if (srcRoot.Element(S + "dxfs") is { HasElements: true } srcDxfs)
-        {
-            XElement dstDxfs = EnsureStylesContainer(dstRoot, "dxfs");
-            int dxfOffset = dstDxfs.Elements(S + "dxf").Count(), srcDxfIdx = 0;
-            foreach (XElement dxf in srcDxfs.Elements(S + "dxf")) { dstDxfs.Add(new XElement(dxf)); dxfMap[srcDxfIdx++] = dxfOffset++; }
-            dstDxfs.SetAttributeValue("count", dstDxfs.Elements(S + "dxf").Count().ToString(CultureInfo.InvariantCulture));
-        }
-        return (xfMap, dxfMap);
-    }
-
-    private static int AppendStyleItems(XElement dstRoot, XElement srcRoot, string containerName, string itemName)
-    {
-        XElement dstContainer = EnsureStylesContainer(dstRoot, containerName);
-        int offset = dstContainer.Elements(S + itemName).Count();
-        foreach (XElement item in srcRoot.Element(S + containerName)?.Elements(S + itemName) ?? Enumerable.Empty<XElement>()) dstContainer.Add(new XElement(item));
-        dstContainer.SetAttributeValue("count", dstContainer.Elements(S + itemName).Count().ToString(CultureInfo.InvariantCulture));
-        return offset;
-    }
-
-    private static XElement EnsureStylesContainer(XElement dstRoot, string localName)
-    {
-        if (dstRoot.Element(S + localName) is { } el) return el;
-        el = new XElement(S + localName, new XAttribute("count", "0"));
-        TemplateXmlHelpers.InsertElementInSchemaOrder(dstRoot, el, StylesChildOrder);
-        return el;
-    }
-
-    private static int ParseIntAttr(XElement el, string attrName, int fallback) =>
-        int.TryParse((string?)el.Attribute(attrName), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
-
-    private void RemapSharedStringsAndStyles(XDocument newSheetDoc, TemplatePackage tempPkg, Dictionary<int, int> xfMap, Dictionary<int, int> dxfMap)
-    {
-        var tempItems = new List<XElement>();
-        if (tempPkg.XmlParts.TryGetValue(SharedStringsPartPath, out XDocument? tempSst) && tempSst.Root is not null)
-            tempItems.AddRange(tempSst.Root.Elements(S + "si"));
-
-        foreach (XElement c in newSheetDoc.Descendants(S + "c"))
-        {
-            if (int.TryParse((string?)c.Attribute("s"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldS) && xfMap.TryGetValue(oldS, out int newS))
-                c.SetAttributeValue("s", newS.ToString(CultureInfo.InvariantCulture));
-
-            if (string.Equals((string?)c.Attribute("t"), "s", StringComparison.Ordinal) &&
-                int.TryParse(c.Element(S + "v")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sstIdx) &&
-                sstIdx >= 0 && sstIdx < tempItems.Count)
-            {
-                c.Element(S + "v")!.Value = AddSharedStringElement(tempItems[sstIdx]).ToString(CultureInfo.InvariantCulture);
-            }
-        }
-
-        foreach (XElement rule in newSheetDoc.Descendants(S + "cfRule"))
-        {
-            if (int.TryParse((string?)rule.Attribute("dxfId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldDxf) &&
-                dxfMap.TryGetValue(oldDxf, out int newDxf))
-                rule.SetAttributeValue("dxfId", newDxf.ToString(CultureInfo.InvariantCulture));
-        }
-    }
-
-    private void CopySheetDependencies(TemplatePackage tempPkg, XDocument newSheetDoc, string newSheetPart)
-    {
-        if (!tempPkg.XmlParts.TryGetValue("xl/worksheets/_rels/sheet1.xml.rels", out XDocument? tempRels) || tempRels.Root is null) return;
-        var ridMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        int maxTableId = FindMaxExistingTableIdAndNames(out HashSet<string> usedTableNames);
-
-        foreach (XElement rel in tempRels.Root.Elements().Where(e => e.Name.LocalName == "Relationship"))
-        {
-            string type = (string?)rel.Attribute("Type") ?? string.Empty;
-            string target = (string?)rel.Attribute("Target") ?? string.Empty;
-            string oldRid = (string?)rel.Attribute("Id") ?? string.Empty;
-            bool isExternal = string.Equals((string?)rel.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase);
-
-            string newRid;
-            if (isExternal)
-                newRid = _package.AddRelationship(newSheetPart, type, target, isExternal: true);
-            else if (string.Equals(type, RelImage, StringComparison.Ordinal))
-                newRid = _package.AddRelationship(newSheetPart, RelImage, TemplatePackage.BuildRelativeTarget("xl/worksheets", CopyMediaPart(tempPkg, OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target))));
-            else if (string.Equals(type, RelDrawing, StringComparison.Ordinal))
-            {
-                string srcDrawing = OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target);
-                int drwNum = FindNextUnusedPartNumber("xl/drawings/drawing", ".xml");
-                string drwStr = drwNum.ToString(CultureInfo.InvariantCulture);
-                string dstDrawing = $"xl/drawings/drawing{drwStr}.xml";
-                XDocument drwDoc = new(tempPkg.GetRequiredXml(srcDrawing));
-                CopyDrawingDependencies(tempPkg, srcDrawing, drwDoc, dstDrawing);
-                _package.XmlParts[dstDrawing] = drwDoc;
-                _package.SetOverrideContentType(dstDrawing, DrawingContentType);
-                newRid = _package.AddRelationship(newSheetPart, RelDrawing, $"../drawings/drawing{drwStr}.xml");
-            }
-            else if (string.Equals(type, RelTable, StringComparison.Ordinal))
-            {
-                string srcTbl = OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target);
-                int tblNum = FindNextUnusedPartNumber("xl/tables/table", ".xml");
-                string tblStr = tblNum.ToString(CultureInfo.InvariantCulture);
-                string dstTbl = $"xl/tables/table{tblStr}.xml";
-                XDocument tblDoc = new(tempPkg.GetRequiredXml(srcTbl));
-                int newTableId = ++maxTableId;
-                if (tblDoc.Root is not null)
-                {
-                    string rawName = (string?)tblDoc.Root.Attribute("name") ?? $"Table{newTableId}";
-                    string uniqueName = AllocateUniqueTableName(rawName, usedTableNames);
-                    tblDoc.Root.SetAttributeValue("id", newTableId.ToString(CultureInfo.InvariantCulture));
-                    tblDoc.Root.SetAttributeValue("name", uniqueName);
-                    tblDoc.Root.SetAttributeValue("displayName", uniqueName);
-                }
-
-                _package.XmlParts[dstTbl] = tblDoc;
-                _package.SetOverrideContentType(dstTbl, TableContentType);
-                newRid = _package.AddRelationship(newSheetPart, RelTable, $"../tables/table{tblStr}.xml");
-            }
-            else if (string.Equals(type, RelPivotTable, StringComparison.OrdinalIgnoreCase))
-                newRid = CopyPivotTableDependency(tempPkg, OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target), newSheetPart);
-            else if (string.Equals(type, SpreadsheetCommentsXmlWriter.RelComments, StringComparison.OrdinalIgnoreCase))
-                newRid = CopyCommentsDependency(tempPkg, OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target), newSheetPart);
-            else if (string.Equals(type, SpreadsheetCommentsXmlWriter.RelVmlDrawing, StringComparison.OrdinalIgnoreCase))
-                newRid = CopyVmlDependency(tempPkg, OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target), newSheetPart);
-            else if (string.Equals(type, SpreadsheetCommentsXmlWriter.RelThreadedComments, StringComparison.OrdinalIgnoreCase))
-                newRid = CopyThreadedCommentsDependency(tempPkg, OoxmlPackageValidator.ResolveTargetPath("xl/worksheets", target), newSheetPart);
-            else continue;
-
-            if (!string.IsNullOrEmpty(oldRid)) ridMap[oldRid] = newRid;
-        }
-
-        if (ridMap.Count > 0 && newSheetDoc.Root is not null)
-        {
-            RemapRidAttrsSinglePass(newSheetDoc.Root, ridMap);
-        }
-    }
-
-    private void CopyDrawingDependencies(TemplatePackage tempPkg, string srcDrawing, XDocument drwDoc, string dstDrawing)
-    {
-        if (!tempPkg.XmlParts.TryGetValue(TemplatePackage.BuildRelsPath(srcDrawing), out XDocument? srcRels) || srcRels.Root is null) return;
-        var ridMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (XElement rel in srcRels.Root.Elements().Where(e => e.Name.LocalName == "Relationship"))
-        {
-            string type = (string?)rel.Attribute("Type") ?? string.Empty;
-            string target = (string?)rel.Attribute("Target") ?? string.Empty;
-            string oldRid = (string?)rel.Attribute("Id") ?? string.Empty;
-            string resolved = OoxmlPackageValidator.ResolveTargetPath("xl/drawings", target);
-
-            string newRid;
-            if (string.Equals(type, RelImage, StringComparison.Ordinal))
-                newRid = _package.AddRelationship(dstDrawing, RelImage, TemplatePackage.BuildRelativeTarget("xl/drawings", CopyMediaPart(tempPkg, resolved)));
-            else if (string.Equals(type, RelChart, StringComparison.Ordinal))
-            {
-                int chNum = FindNextUnusedPartNumber("xl/charts/chart", ".xml");
-                string chStr = chNum.ToString(CultureInfo.InvariantCulture);
-                string dstChart = $"xl/charts/chart{chStr}.xml";
-                _package.XmlParts[dstChart] = new XDocument(tempPkg.GetRequiredXml(resolved));
-                _package.SetOverrideContentType(dstChart, ChartContentType);
-                newRid = _package.AddRelationship(dstDrawing, RelChart, $"../charts/chart{chStr}.xml");
-            }
-            else continue;
-
-            if (!string.IsNullOrEmpty(oldRid)) ridMap[oldRid] = newRid;
-        }
-
-        if (ridMap.Count > 0 && drwDoc.Root is not null)
-        {
-            RemapRidAttrsSinglePass(drwDoc.Root, ridMap);
-        }
-    }
-
-    private int FindMaxExistingTableIdAndNames(out HashSet<string> usedTableNames)
-    {
-        usedTableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int maxId = 0;
-        foreach (KeyValuePair<string, XDocument> kvp in _package.XmlParts)
-        {
-            if (!kvp.Key.StartsWith("xl/tables/table", StringComparison.OrdinalIgnoreCase) ||
-                !kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
-                kvp.Value.Root is null)
-            {
-                continue;
-            }
-
-            if (int.TryParse((string?)kvp.Value.Root.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > maxId)
-                maxId = id;
-            if ((string?)kvp.Value.Root.Attribute("name") is { Length: > 0 } name) usedTableNames.Add(name);
-            if ((string?)kvp.Value.Root.Attribute("displayName") is { Length: > 0 } disp) usedTableNames.Add(disp);
-        }
-
-        return maxId;
-    }
-
-    private static string AllocateUniqueTableName(string baseName, HashSet<string> usedTableNames)
-    {
-        string candidate = string.IsNullOrWhiteSpace(baseName) ? "Table" : baseName.Trim();
-        string unique = candidate;
-        int suffix = 2;
-        while (!usedTableNames.Add(unique)) unique = $"{candidate}_{suffix++}";
-        return unique;
-    }
-
-    private string CopyMediaPart(TemplatePackage tempPkg, string srcMedia)
-    {
-        byte[] bytes = tempPkg.BinaryParts[srcMedia];
-        OoxmlImageInfo info = OoxmlImageHelper.Inspect(bytes);
-        int mediaNum = TemplateEditingHelpers.FindNextUnusedMediaNumber(_package, "xl/media/");
-        string dstMedia = $"xl/media/image{mediaNum.ToString(CultureInfo.InvariantCulture)}.{info.Extension}";
-        _package.BinaryParts[dstMedia] = bytes;
-        _package.EnsureDefaultContentType(info.Extension, info.ContentType);
-        return dstMedia;
-    }
-
-    private static void RemapRidAttrsSinglePass(XElement root, Dictionary<string, string> ridMap)
-    {
-        foreach (XElement el in root.DescendantsAndSelf())
-        {
-            foreach (XAttribute attr in el.Attributes())
-            {
-                if (attr.Name.Namespace == R && ridMap.TryGetValue(attr.Value, out string? mapped))
-                {
-                    attr.Value = mapped;
-                }
-            }
-        }
-    }
-
-    private static void ShiftMergeCellsOnRowDelete(XElement wsRoot, int deletedRow)
-    {
-        XElement? mergeCells = wsRoot.Element(S + "mergeCells");
-        if (mergeCells is null) return;
-        foreach (XElement mc in mergeCells.Elements(S + "mergeCell").ToList())
-        {
-            if ((string?)mc.Attribute("ref") is not { Length: > 0 } mRef) continue;
-            (int r1, int c1, int r2, int c2) = SpreadsheetAnalyticsHelper.ParseRangeRef(mRef);
-            if (r2 < deletedRow) continue;
-            if (r1 == deletedRow && r2 == deletedRow) { mc.Remove(); continue; }
-            if (r1 > deletedRow) r1--;
-            if (r2 >= deletedRow) r2--;
-            if (r1 == r2 && c1 == c2) { mc.Remove(); continue; }
-            mc.SetAttributeValue("ref", $"{SpreadsheetReferenceHelper.ToCellRef(r1, c1)}:{SpreadsheetReferenceHelper.ToCellRef(r2, c2)}");
-        }
-        int count = mergeCells.Elements(S + "mergeCell").Count();
-        if (count == 0) mergeCells.Remove();
-        else mergeCells.SetAttributeValue("count", count.ToString(CultureInfo.InvariantCulture));
-    }
-
-    private static void ShiftHyperlinksOnRowDelete(XElement wsRoot, int deletedRow)
-    {
-        XElement? hyperlinks = wsRoot.Element(S + "hyperlinks");
-        if (hyperlinks is null) return;
-        foreach (XElement hl in hyperlinks.Elements(S + "hyperlink").ToList())
-        {
-            if ((string?)hl.Attribute("ref") is not { Length: > 0 } cRef) continue;
-            (int r, int c) = SpreadsheetReferenceHelper.ParseCellRef(cRef);
-            if (r == deletedRow) hl.Remove();
-            else if (r > deletedRow) hl.SetAttributeValue("ref", SpreadsheetReferenceHelper.ToCellRef(r - 1, c));
-        }
-        if (!hyperlinks.HasElements) hyperlinks.Remove();
-    }
-
-    private static void RecomputeWorksheetDimension(XElement wsRoot)
-    {
-        int minR = int.MaxValue, minC = int.MaxValue, maxR = 0, maxC = 0;
-        foreach (XElement c in wsRoot.Element(S + "sheetData")?.Descendants(S + "c") ?? Enumerable.Empty<XElement>())
-        {
-            if ((string?)c.Attribute("r") is not { Length: > 0 } rRef) continue;
-            (int r, int col) = SpreadsheetReferenceHelper.ParseCellRef(rRef);
-            if (r < minR) minR = r; if (col < minC) minC = col;
-            if (r > maxR) maxR = r; if (col > maxC) maxC = col;
-        }
-        string newRef = maxR == 0 ? "A1" : (minR == maxR && minC == maxC
-            ? SpreadsheetReferenceHelper.ToCellRef(minR, minC)
-            : $"{SpreadsheetReferenceHelper.ToCellRef(minR, minC)}:{SpreadsheetReferenceHelper.ToCellRef(maxR, maxC)}");
-        wsRoot.Element(S + "dimension")?.SetAttributeValue("ref", newRef);
-    }
-
-    private static void UpdateWorksheetDimension(XElement wsRoot, int touchedRow, int touchedCol)
-    {
-        int minR = touchedRow, minC = touchedCol, maxR = touchedRow, maxC = touchedCol;
-        XElement? dim = wsRoot.Element(S + "dimension");
-        string? existingRef = (string?)dim?.Attribute("ref");
-        if (!string.IsNullOrWhiteSpace(existingRef))
-        {
-            string[] parts = existingRef.Split(':', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length >= 1)
-            {
-                (int r1, int c1) = SpreadsheetReferenceHelper.ParseCellRef(parts[0]);
-                minR = Math.Min(minR, r1); minC = Math.Min(minC, c1);
-                maxR = Math.Max(maxR, r1); maxC = Math.Max(maxC, c1);
-                if (parts.Length == 2)
-                {
-                    (int r2, int c2) = SpreadsheetReferenceHelper.ParseCellRef(parts[1]);
-                    minR = Math.Min(minR, r2); minC = Math.Min(minC, c2);
-                    maxR = Math.Max(maxR, r2); maxC = Math.Max(maxC, c2);
-                }
-            }
-        }
-
-        string tl = SpreadsheetReferenceHelper.ToCellRef(minR, minC);
-        string br = SpreadsheetReferenceHelper.ToCellRef(maxR, maxC);
-        string newRef = string.Equals(tl, br, StringComparison.Ordinal) ? tl : $"{tl}:{br}";
-
-        if (dim is null)
-        {
-            dim = new XElement(S + "dimension", new XAttribute("ref", newRef));
-            TemplateXmlHelpers.InsertElementInSchemaOrder(wsRoot, dim, WorksheetChildOrder);
-        }
-        else
-        {
-            dim.SetAttributeValue("ref", newRef);
-        }
     }
 }

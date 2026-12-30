@@ -44,7 +44,7 @@ public enum PdfInlinedBaseline
     Bottom = 2
 }
 
-internal enum PdfVerticalAlign
+internal enum PdfVerticalAlign : byte
 {
     Top = 0,
     Middle = 1,

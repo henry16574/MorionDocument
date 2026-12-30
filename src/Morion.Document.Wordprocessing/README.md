@@ -5,7 +5,7 @@ Standalone pure **.NET 10 NativeAOT** WordprocessingML (`.docx`, `.dotx`, Flat O
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Wordprocessing --version 1.0.0
+dotnet add package Morion.Document.Wordprocessing --version 1.1.0
 ```
 
 - **Dependencies**: `Morion.Document.Core`, `Morion.Document.OoxmlCommon` (`0` external NuGet packages; standalone DLL total **`~1.64 MB`** / `1,675.5 KB`)

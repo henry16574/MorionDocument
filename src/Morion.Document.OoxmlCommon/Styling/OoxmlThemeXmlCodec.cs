@@ -273,9 +273,8 @@ public static class OoxmlThemeXmlCodec
     public static OoxmlTheme ExtractThemeFromPackage(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ExtractThemeFromBytes(ms.ToArray(), null);
+        byte[] bytes = FlatOpcXmlConverter.ReadStreamBytes(stream);
+        return ExtractThemeFromBytes(bytes, null);
     }
 
     private static OoxmlTheme ExtractThemeFromBytes(byte[] bytes, string? fallbackName)
@@ -396,12 +395,14 @@ public static class OoxmlThemeXmlCodec
             XElement? gradFill = Child(bgPr, "gradFill");
             if (gradFill is not null)
             {
-                List<string> stops = gradFill.Descendants()
-                    .Where(e => e.Name.LocalName == "srgbClr")
-                    .Select(e => (string?)e.Attribute("val"))
-                    .Where(v => !string.IsNullOrWhiteSpace(v))
-                    .Cast<string>()
-                    .ToList();
+                var stops = new List<string>();
+                foreach (XElement srgb in gradFill.Descendants().Where(e => e.Name.LocalName == "srgbClr"))
+                {
+                    if (TryNormalizeOoxmlColor((string?)srgb.Attribute("val"), out string normStop))
+                    {
+                        stops.Add(normStop);
+                    }
+                }
                 if (stops.Count >= 2)
                 {
                     double angle = long.TryParse((string?)Child(gradFill, "lin")?.Attribute("ang"),
@@ -468,11 +469,15 @@ public static class OoxmlThemeXmlCodec
             }
 
             XElement? pgMar = docXml.Descendants().FirstOrDefault(e => e.Name.LocalName == "pgMar");
-            if (double.TryParse(AttrVal(pgMar, "top"), NumberStyles.Float, CultureInfo.InvariantCulture, out double topTwips) && topTwips > 0)
+            if (double.TryParse(AttrVal(pgMar, "top"), NumberStyles.Float, CultureInfo.InvariantCulture, out double topTwips) && double.IsFinite(topTwips) && topTwips > 0)
             {
-                OoxmlTheme cur = builder.Build();
-                builder.WordStyle(cur.Styles.WordTablePreset, cur.Styles.WordHeaderText,
-                    cur.Styles.WordFooterText, cur.Styles.WordIncludePageNumbers, Math.Round(topTwips / 1440.0, 2));
+                double marginInches = Math.Round(topTwips / 1440.0, 2);
+                if (marginInches > 0)
+                {
+                    OoxmlTheme cur = builder.Build();
+                    builder.WordStyle(cur.Styles.WordTablePreset, cur.Styles.WordHeaderText,
+                        cur.Styles.WordFooterText, cur.Styles.WordIncludePageNumbers, marginInches);
+                }
             }
         }
 
@@ -554,7 +559,7 @@ public static class OoxmlThemeXmlCodec
             {
                 string? fontName = (string?)Child(firstFont, "name")?.Attribute("val");
                 string? szVal = (string?)Child(firstFont, "sz")?.Attribute("val");
-                double excelPt = double.TryParse(szVal, NumberStyles.Float, CultureInfo.InvariantCulture, out double pt) && pt > 0
+                double excelPt = double.TryParse(szVal, NumberStyles.Float, CultureInfo.InvariantCulture, out double pt) && double.IsFinite(pt) && pt > 0
                     ? pt : baseTheme.Typography.ExcelFontSizePt;
 
                 string hFont = !string.IsNullOrWhiteSpace(fontName) && !hasThemeXml ? fontName : baseTheme.Typography.HeadingFont;
@@ -585,10 +590,11 @@ public static class OoxmlThemeXmlCodec
     }
 
     private static XDocument? FindThemeXml(Dictionary<string, XDocument> xmlDocs, string preferredPath, string folderPrefix) =>
-        xmlDocs.TryGetValue(preferredPath, out XDocument? exact)
+        xmlDocs.TryGetValue(preferredPath, out XDocument? exact) && exact.Root?.Name.LocalName == "theme"
             ? exact
             : xmlDocs.Where(kvp => kvp.Key.StartsWith(folderPrefix, StringComparison.OrdinalIgnoreCase) &&
-                                   kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                                   kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) &&
+                                   kvp.Value.Root?.Name.LocalName == "theme")
                      .OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
                      .Select(kvp => kvp.Value)
                      .FirstOrDefault();
@@ -675,13 +681,13 @@ public static class OoxmlThemeXmlCodec
         ReadOnlySpan<char> s = raw.AsSpan().Trim();
         if (s.EndsWith("%", StringComparison.Ordinal))
         {
-            if (!double.TryParse(s[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct)) return false;
-            channel = (byte)Math.Clamp((int)Math.Round(pct * 2.55), 0, 255);
+            if (!double.TryParse(s[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) || !double.IsFinite(pct)) return false;
+            channel = (byte)Math.Round(Math.Clamp(pct, 0.0, 100.0) * 2.55);
             return true;
         }
 
-        if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double thousandths)) return false;
-        channel = (byte)Math.Clamp((int)Math.Round(thousandths / 100000.0 * 255.0), 0, 255);
+        if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double thousandths) || !double.IsFinite(thousandths)) return false;
+        channel = (byte)Math.Round(Math.Clamp(thousandths / 100000.0, 0.0, 1.0) * 255.0);
         return true;
     }
 
@@ -698,7 +704,7 @@ public static class OoxmlThemeXmlCodec
 
     private static bool TryReadHalfPoints(XElement rPr, out double pt)
     {
-        if (double.TryParse(AttrVal(Child(rPr, "sz"), "val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double halfPt) && halfPt > 0)
+        if (double.TryParse(AttrVal(Child(rPr, "sz"), "val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double halfPt) && double.IsFinite(halfPt) && halfPt > 0)
         {
             pt = halfPt / 2.0;
             return true;

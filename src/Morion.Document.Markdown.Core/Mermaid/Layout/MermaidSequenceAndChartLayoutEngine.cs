@@ -21,30 +21,75 @@ internal static class MermaidSequenceAndChartLayoutEngine
         double boxH = 40;
         double minColGap = Math.Max(140, options.HorizontalGap * 2.8);
 
-        var colWidths = new double[seq.Participants.Count];
-        var participantX = new double[seq.Participants.Count];
+        var participants = new List<MermaidSequenceParticipant>(seq.Participants.Count);
         var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
-
         for (int i = 0; i < seq.Participants.Count; i++)
         {
             MermaidSequenceParticipant p = seq.Participants[i];
-            indexById[p.Id] = i;
+            if (!string.IsNullOrWhiteSpace(p.Id) && !indexById.ContainsKey(p.Id))
+            {
+                indexById[p.Id] = participants.Count;
+                participants.Add(p);
+            }
+        }
+
+        for (int m = 0; m < seq.Messages.Count; m++)
+        {
+            MermaidSequenceMessage msg = seq.Messages[m];
+            if (!string.IsNullOrWhiteSpace(msg.FromId) && !indexById.ContainsKey(msg.FromId))
+            {
+                indexById[msg.FromId] = participants.Count;
+                participants.Add(new MermaidSequenceParticipant(msg.FromId, msg.FromId));
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.ToId) && !indexById.ContainsKey(msg.ToId))
+            {
+                indexById[msg.ToId] = participants.Count;
+                participants.Add(new MermaidSequenceParticipant(msg.ToId, msg.ToId));
+            }
+        }
+
+        if (participants.Count == 0)
+        {
+            return MermaidLayoutEngine.CreateUnknownFallback(doc.RawSource, doc.Title, options) with { Kind = MermaidDiagramKind.Sequence };
+        }
+
+        var colWidths = new double[participants.Count];
+        var participantX = new double[participants.Count];
+
+        for (int i = 0; i < participants.Count; i++)
+        {
+            MermaidSequenceParticipant p = participants[i];
             (double tw, _) = MermaidLayoutEngine.MeasureText(p.DisplayName, options.FontSize);
             colWidths[i] = Math.Max(92, tw + (options.NodePaddingX * 2));
         }
 
-        double cursorX = 28;
-        for (int i = 0; i < seq.Participants.Count; i++)
+        double cursorX = 28 + (colWidths[0] * 0.5);
+        participantX[0] = cursorX;
+        for (int i = 1; i < participants.Count; i++)
         {
-            double step = i == 0 ? 0 : Math.Max(minColGap, (colWidths[i - 1] * 0.5) + (colWidths[i] * 0.5) + 40);
+            double step = Math.Max(minColGap, (colWidths[i - 1] * 0.5) + (colWidths[i] * 0.5) + 40);
             cursorX += step;
-            participantX[i] = cursorX + (i == 0 ? colWidths[0] * 0.5 : 0);
+            participantX[i] = cursorX;
         }
 
         double msgStepY = Math.Max(46, options.VerticalGap + 6);
         double msgStartY = topY + boxH + 34;
         double bottomBoxY = msgStartY + (Math.Max(1, seq.Messages.Count) * msgStepY) + 18;
-        double totalW = (seq.Participants.Count > 0 ? participantX[^1] + (colWidths[^1] * 0.5) : 200) + 28;
+        double totalW = participantX[^1] + (colWidths[^1] * 0.5) + 28;
+        for (int m = 0; m < seq.Messages.Count; m++)
+        {
+            MermaidSequenceMessage msg = seq.Messages[m];
+            int fIdx = indexById.GetValueOrDefault(msg.FromId, 0);
+            int tIdx = indexById.GetValueOrDefault(msg.ToId, 0);
+            if (fIdx == tIdx)
+            {
+                string label = seq.AutoNumber ? $"{m + 1}. {msg.Text}" : msg.Text;
+                (double lw, _) = MermaidLayoutEngine.MeasureText(label, 11.5);
+                totalW = Math.Max(totalW, participantX[fIdx] + 42 + (lw * 0.5) + 20);
+            }
+        }
+
         double totalH = bottomBoxY + boxH + 24;
 
         var groups = new List<MermaidLayoutGroup>();
@@ -78,9 +123,9 @@ internal static class MermaidSequenceAndChartLayoutEngine
         }
 
         // 參與者頂部／底部方框與生命線
-        for (int i = 0; i < seq.Participants.Count; i++)
+        for (int i = 0; i < participants.Count; i++)
         {
-            MermaidSequenceParticipant p = seq.Participants[i];
+            MermaidSequenceParticipant p = participants[i];
             double w = colWidths[i];
             double cx = participantX[i];
             double bx = cx - (w * 0.5);
@@ -230,7 +275,7 @@ internal static class MermaidSequenceAndChartLayoutEngine
         }
 
         double total = pie.Slices.Sum(s => s.Value);
-        if (total <= 0)
+        if (!double.IsFinite(total) || total <= 0)
         {
             return MermaidLayoutEngine.CreateUnknownFallback(doc.RawSource, doc.Title, options) with { Kind = MermaidDiagramKind.Pie };
         }
@@ -345,8 +390,9 @@ internal static class MermaidSequenceAndChartLayoutEngine
         string? title = gantt.Title ?? doc.Title;
         double titleReserve = string.IsNullOrWhiteSpace(title) ? 0 : 34;
 
-        var startDays = new Dictionary<string, double>(StringComparer.Ordinal);
-        var endDays = new Dictionary<string, double>(StringComparer.Ordinal);
+        var taskStartDays = new double[gantt.Tasks.Count];
+        var taskEndDays = new double[gantt.Tasks.Count];
+        var endDaysById = new Dictionary<string, double>(StringComparer.Ordinal);
         DateTime? originDate = null;
         double fallbackCursor = 0;
 
@@ -368,7 +414,7 @@ internal static class MermaidSequenceAndChartLayoutEngine
             if (!string.IsNullOrWhiteSpace(t.StartToken) && t.StartToken.StartsWith("after ", StringComparison.OrdinalIgnoreCase))
             {
                 string depId = t.StartToken[6..].Trim();
-                sDay = endDays.TryGetValue(depId, out double depEnd) ? depEnd : fallbackCursor;
+                sDay = endDaysById.TryGetValue(depId, out double depEnd) ? depEnd : fallbackCursor;
             }
             else if (TryParseDate(t.StartToken, out DateTime dt))
             {
@@ -379,16 +425,25 @@ internal static class MermaidSequenceAndChartLayoutEngine
                 sDay = fallbackCursor;
             }
 
+            if (!double.IsFinite(sDay)) sDay = fallbackCursor;
             double duration = ParseGanttDurationDays(t.DurationToken, originDate.Value, sDay);
             double eDay = sDay + Math.Max(0.5, duration);
-            startDays[t.Id] = sDay;
-            endDays[t.Id] = eDay;
+            taskStartDays[i] = sDay;
+            taskEndDays[i] = eDay;
+            endDaysById[t.Id] = eDay;
             fallbackCursor = Math.Max(fallbackCursor, eDay);
         }
 
-        double minDay = startDays.Values.Min();
-        double maxDay = endDays.Values.Max();
+        double minDay = taskStartDays[0];
+        double maxDay = taskEndDays[0];
+        for (int i = 1; i < gantt.Tasks.Count; i++)
+        {
+            if (taskStartDays[i] < minDay) minDay = taskStartDays[i];
+            if (taskEndDays[i] > maxDay) maxDay = taskEndDays[i];
+        }
+
         double totalDays = Math.Max(1, maxDay - minDay);
+        if (!double.IsFinite(totalDays)) totalDays = 1;
 
         double maxLabelW = 120;
         foreach (MermaidGanttTask t in gantt.Tasks)
@@ -419,12 +474,15 @@ internal static class MermaidSequenceAndChartLayoutEngine
 
         // 垂直時間軸格線
         int tickCount = 4;
+        double minAddDays = (DateTime.MinValue - originDate.Value).TotalDays + 1.0;
+        double maxAddDays = (DateTime.MaxValue - originDate.Value).TotalDays - 1.0;
         for (int k = 0; k <= tickCount; k++)
         {
             double frac = (double)k / tickCount;
             double gx = chartX + (frac * chartW);
             double dayVal = minDay + (frac * totalDays);
-            DateTime tickDate = originDate.Value.AddDays(Math.Round(dayVal));
+            double clampedDays = double.IsFinite(dayVal) ? Math.Clamp(Math.Round(dayVal), minAddDays, maxAddDays) : 0.0;
+            DateTime tickDate = originDate.Value.AddDays(clampedDays);
             connectors.Add(new MermaidLayoutConnector(
                 $"gantt_grid_{k}",
                 [new MermaidPoint(gx, topY - 4), new MermaidPoint(gx, topY + (gantt.Tasks.Count * rowH))],
@@ -468,8 +526,8 @@ internal static class MermaidSequenceAndChartLayoutEngine
             double rowCenterY = topY + (i * rowH) + (rowH * 0.5);
             texts.Add(new MermaidLayoutText(task.Label, chartX - 10, rowCenterY, options.FontSize - 0.5, MermaidTextAnchor.End, false, MermaidLayoutEngine.TokenText));
 
-            double bx = chartX + (((startDays[task.Id] - minDay) / totalDays) * chartW);
-            double bw = Math.Max(18, ((endDays[task.Id] - startDays[task.Id]) / totalDays) * chartW);
+            double bx = chartX + (((taskStartDays[i] - minDay) / totalDays) * chartW);
+            double bw = Math.Max(18, ((taskEndDays[i] - taskStartDays[i]) / totalDays) * chartW);
             double bh = 20;
             double by = rowCenterY - (bh * 0.5);
 
@@ -519,26 +577,28 @@ internal static class MermaidSequenceAndChartLayoutEngine
 
     private static double ParseGanttDurationDays(string? token, DateTime origin, double startDay)
     {
+        const double maxDurationDays = 36_500.0;
         if (string.IsNullOrWhiteSpace(token)) return 2;
         if (TryParseDate(token, out DateTime endDate))
         {
-            return Math.Max(1, (endDate - origin).TotalDays - startDay);
+            double diff = (endDate - origin).TotalDays - startDay;
+            return double.IsFinite(diff) ? Math.Clamp(diff, 1.0, maxDurationDays) : 2.0;
         }
 
         string trimmed = token.Trim().ToLowerInvariant();
-        if (trimmed.EndsWith('w') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double weeks))
+        if (trimmed.EndsWith('w') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double weeks) && double.IsFinite(weeks))
         {
-            return Math.Max(1, weeks * 7);
+            return Math.Clamp(weeks * 7.0, 1.0, maxDurationDays);
         }
 
-        if (trimmed.EndsWith('d') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double days))
+        if (trimmed.EndsWith('d') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double days) && double.IsFinite(days))
         {
-            return Math.Max(0.5, days);
+            return Math.Clamp(days, 0.5, maxDurationDays);
         }
 
-        if (trimmed.EndsWith('h') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double hours))
+        if (trimmed.EndsWith('h') && double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double hours) && double.IsFinite(hours))
         {
-            return Math.Max(0.25, hours / 24.0);
+            return Math.Clamp(hours / 24.0, 0.25, maxDurationDays);
         }
 
         return 2;

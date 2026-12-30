@@ -18,6 +18,7 @@ public sealed class PdfVectorCanvas
     private readonly Func<double, string> _registerOpacity;
     private readonly PdfFontFamilyRegistry? _fontRegistry;
     private readonly StringBuilder _ops = new(512);
+    private readonly StringBuilder _pathOps = new(128);
     private readonly Stack<CanvasState> _stateStack = new();
     private readonly Stack<(double FillAlpha, double StrokeAlpha)> _emittedAlphaStack = new();
     private double _emittedFillAlpha = 1.0;
@@ -74,8 +75,9 @@ public sealed class PdfVectorCanvas
     /// <summary>Restores the most recently saved graphics state.</summary>
     public PdfVectorCanvas Restore()
     {
-        if (_stateStack.Count > 0)
-            _state = _stateStack.Pop();
+        if (_stateStack.Count == 0)
+            return this;
+        _state = _stateStack.Pop();
         if (_emittedAlphaStack.Count > 0)
             (_emittedFillAlpha, _emittedStrokeAlpha) = _emittedAlphaStack.Pop();
         _ops.Append("Q\n");
@@ -85,6 +87,10 @@ public sealed class PdfVectorCanvas
     /// <summary>Clips subsequent drawing operations to a top-down rectangle inside the canvas.</summary>
     public PdfVectorCanvas ClipRect(double x, double y, double width, double height)
     {
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(y);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(width);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(height);
         double py = ToPdfY(y + height);
         _ops.Append(CultureInfo.InvariantCulture,
             $"{F(_originX + x)} {F(py)} {F(width)} {F(height)} re W n\n");
@@ -94,10 +100,11 @@ public sealed class PdfVectorCanvas
     /// <summary>Sets the stroke hex color for subsequent stroke operations.</summary>
     public PdfVectorCanvas StrokeColor(string hex, double opacity = 1.0)
     {
+        double safeOpacity = double.IsFinite(opacity) ? Math.Clamp(opacity, 0.0, 1.0) : 1.0;
         _state = _state with
         {
             StrokeColorHex = DocumentColor.NormalizeHex(hex),
-            StrokeAlpha = Math.Clamp(opacity, 0.0, 1.0)
+            StrokeAlpha = safeOpacity
         };
         return this;
     }
@@ -105,10 +112,11 @@ public sealed class PdfVectorCanvas
     /// <summary>Sets the fill hex color and optional opacity for subsequent fill operations.</summary>
     public PdfVectorCanvas FillColor(string hex, double opacity = 1.0)
     {
+        double safeOpacity = double.IsFinite(opacity) ? Math.Clamp(opacity, 0.0, 1.0) : 1.0;
         _state = _state with
         {
             FillColorHex = DocumentColor.NormalizeHex(hex),
-            FillAlpha = Math.Clamp(opacity, 0.0, 1.0)
+            FillAlpha = safeOpacity
         };
         return this;
     }
@@ -116,7 +124,8 @@ public sealed class PdfVectorCanvas
     /// <summary>Sets the stroke line width in PDF points.</summary>
     public PdfVectorCanvas LineWidth(double widthPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        if (!double.IsFinite(widthPt) || !(widthPt > 0.0))
+            throw new ArgumentOutOfRangeException(nameof(widthPt), widthPt, "Line width must be finite and positive.");
         _state = _state with { LineWidthPt = widthPt };
         _ops.Append(CultureInfo.InvariantCulture, $"{F(widthPt)} w\n");
         return this;
@@ -138,6 +147,9 @@ public sealed class PdfVectorCanvas
             return this;
         }
 
+        for (int i = 0; i < dashAndGapPt.Length; i++)
+            PdfLayoutValidation.ThrowIfNotFinite(dashAndGapPt[i], nameof(dashAndGapPt));
+
         _ops.Append('[');
         for (int i = 0; i < dashAndGapPt.Length; i++)
         {
@@ -151,21 +163,31 @@ public sealed class PdfVectorCanvas
     /// <summary>Begins a new subpath at top-down canvas coordinates (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public PdfVectorCanvas MoveTo(double x, double y)
     {
-        _ops.Append(CultureInfo.InvariantCulture, $"{F(_originX + x)} {F(ToPdfY(y))} m\n");
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(y);
+        _pathOps.Append(CultureInfo.InvariantCulture, $"{F(_originX + x)} {F(ToPdfY(y))} m\n");
         return this;
     }
 
     /// <summary>Appends a straight line segment to top-down canvas coordinates (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public PdfVectorCanvas LineTo(double x, double y)
     {
-        _ops.Append(CultureInfo.InvariantCulture, $"{F(_originX + x)} {F(ToPdfY(y))} l\n");
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(y);
+        _pathOps.Append(CultureInfo.InvariantCulture, $"{F(_originX + x)} {F(ToPdfY(y))} l\n");
         return this;
     }
 
     /// <summary>Appends a cubic Bezier curve with control points (x1,y1), (x2,y2) to (x3,y3).</summary>
     public PdfVectorCanvas CurveTo(double x1, double y1, double x2, double y2, double x3, double y3)
     {
-        _ops.Append(CultureInfo.InvariantCulture,
+        PdfLayoutValidation.ThrowIfNotFinite(x1);
+        PdfLayoutValidation.ThrowIfNotFinite(y1);
+        PdfLayoutValidation.ThrowIfNotFinite(x2);
+        PdfLayoutValidation.ThrowIfNotFinite(y2);
+        PdfLayoutValidation.ThrowIfNotFinite(x3);
+        PdfLayoutValidation.ThrowIfNotFinite(y3);
+        _pathOps.Append(CultureInfo.InvariantCulture,
             $"{F(_originX + x1)} {F(ToPdfY(y1))} {F(_originX + x2)} {F(ToPdfY(y2))} {F(_originX + x3)} {F(ToPdfY(y3))} c\n");
         return this;
     }
@@ -173,7 +195,7 @@ public sealed class PdfVectorCanvas
     /// <summary>Closes the current subpath.</summary>
     public PdfVectorCanvas ClosePath()
     {
-        _ops.Append("h\n");
+        _pathOps.Append("h\n");
         return this;
     }
 
@@ -184,7 +206,11 @@ public sealed class PdfVectorCanvas
     /// <summary>Appends a rectangle subpath using top-down canvas coordinates.</summary>
     public PdfVectorCanvas Rectangle(double x, double y, double width, double height)
     {
-        _ops.Append(CultureInfo.InvariantCulture,
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(y);
+        PdfLayoutValidation.ThrowIfNotFinite(width);
+        PdfLayoutValidation.ThrowIfNotFinite(height);
+        _pathOps.Append(CultureInfo.InvariantCulture,
             $"{F(_originX + x)} {F(ToPdfY(y + height))} {F(width)} {F(height)} re\n");
         return this;
     }
@@ -192,9 +218,14 @@ public sealed class PdfVectorCanvas
     /// <summary>Appends a rounded rectangle subpath using top-down canvas coordinates.</summary>
     public PdfVectorCanvas RoundedRectangle(double x, double y, double width, double height, double radiusPt)
     {
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(y);
+        PdfLayoutValidation.ThrowIfNotFinite(width);
+        PdfLayoutValidation.ThrowIfNotFinite(height);
+        PdfLayoutValidation.ThrowIfNotFinite(radiusPt);
         PdfWriterEngine.AppendRoundedRectPathTopDown(
-            _ops, _pageHeightPt, _originX + x, _originYTop + y, width, height, radiusPt, radiusPt, radiusPt, radiusPt);
-        _ops.Append('\n');
+            _pathOps, _pageHeightPt, _originX + x, _originYTop + y, width, height, radiusPt, radiusPt, radiusPt, radiusPt);
+        _pathOps.Append('\n');
         return this;
     }
 
@@ -205,6 +236,10 @@ public sealed class PdfVectorCanvas
     /// <summary>Appends a closed axis-aligned ellipse subpath using cubic Bezier kappa approximation.</summary>
     public PdfVectorCanvas Ellipse(double cx, double cy, double rx, double ry)
     {
+        PdfLayoutValidation.ThrowIfNotFinite(cx);
+        PdfLayoutValidation.ThrowIfNotFinite(cy);
+        PdfLayoutValidation.ThrowIfNotFinite(rx);
+        PdfLayoutValidation.ThrowIfNotFinite(ry);
         const double k = 0.5522847498307936;
         double kx = rx * k;
         double ky = ry * k;
@@ -220,7 +255,10 @@ public sealed class PdfVectorCanvas
     /// <summary>Fills the current accumulated path using the active <see cref="FillColor"/>.</summary>
     public PdfVectorCanvas Fill()
     {
+        if (_pathOps.Length == 0) return this;
         ApplyFillPaintState();
+        _ops.Append(_pathOps);
+        _pathOps.Clear();
         _ops.Append("f\n");
         return this;
     }
@@ -228,7 +266,10 @@ public sealed class PdfVectorCanvas
     /// <summary>Strokes the current accumulated path using the active <see cref="StrokeColor"/> and <see cref="LineWidth"/>.</summary>
     public PdfVectorCanvas Stroke()
     {
+        if (_pathOps.Length == 0) return this;
         ApplyStrokePaintState();
+        _ops.Append(_pathOps);
+        _pathOps.Clear();
         _ops.Append("S\n");
         return this;
     }
@@ -236,8 +277,30 @@ public sealed class PdfVectorCanvas
     /// <summary>Fills and strokes the current accumulated path.</summary>
     public PdfVectorCanvas FillAndStroke()
     {
+        if (_pathOps.Length == 0) return this;
+        if (Math.Abs(_state.FillAlpha - _state.StrokeAlpha) > 0.001)
+        {
+            string pathStr = _pathOps.ToString();
+            _pathOps.Clear();
+
+            _ops.Append("q\n");
+            AppendAlphaOp(_state.FillAlpha);
+            _ops.Append(PdfWriterEngine.FormatColorOp(_state.FillColorHex, stroke: false)).Append('\n');
+            _ops.Append(pathStr);
+            _ops.Append("f\nQ\n");
+
+            _ops.Append("q\n");
+            AppendAlphaOp(_state.StrokeAlpha);
+            _ops.Append(PdfWriterEngine.FormatColorOp(_state.StrokeColorHex, stroke: true)).Append('\n');
+            _ops.Append(pathStr);
+            _ops.Append("S\nQ\n");
+            return this;
+        }
+
         ApplyFillPaintState();
         ApplyStrokePaintState();
+        _ops.Append(_pathOps);
+        _pathOps.Clear();
         _ops.Append("B\n");
         return this;
     }
@@ -245,6 +308,9 @@ public sealed class PdfVectorCanvas
     /// <summary>Draws a single line of text at top-down canvas coordinates (<paramref name="x"/>, <paramref name="yBaseline"/>).</summary>
     public PdfVectorCanvas DrawText(string text, double x, double yBaseline, double fontSizePt = 10.5, string? fontFamily = null, bool bold = false, bool italic = false)
     {
+        PdfLayoutValidation.ThrowIfNotFinite(x);
+        PdfLayoutValidation.ThrowIfNotFinite(yBaseline);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(fontSizePt);
         if (string.IsNullOrEmpty(text)) return this;
         ApplyFillPaintState();
         _ops.Append("BT\n");
@@ -277,16 +343,7 @@ public sealed class PdfVectorCanvas
     {
         if (Math.Abs(_state.FillAlpha - _emittedFillAlpha) > 0.001)
         {
-            if (_state.FillAlpha >= 0.999)
-            {
-                _ops.Append("/GS0 gs\n");
-            }
-            else
-            {
-                string gs = _registerOpacity(_state.FillAlpha);
-                if (!gs.StartsWith('/')) _ops.Append('/');
-                _ops.Append(gs).Append(" gs\n");
-            }
+            AppendAlphaOp(_state.FillAlpha);
             _emittedFillAlpha = _state.FillAlpha;
             _emittedStrokeAlpha = _state.FillAlpha;
         }
@@ -297,20 +354,25 @@ public sealed class PdfVectorCanvas
     {
         if (Math.Abs(_state.StrokeAlpha - _emittedStrokeAlpha) > 0.001)
         {
-            if (_state.StrokeAlpha >= 0.999)
-            {
-                _ops.Append("/GS0 gs\n");
-            }
-            else
-            {
-                string gs = _registerOpacity(_state.StrokeAlpha);
-                if (!gs.StartsWith('/')) _ops.Append('/');
-                _ops.Append(gs).Append(" gs\n");
-            }
+            AppendAlphaOp(_state.StrokeAlpha);
             _emittedFillAlpha = _state.StrokeAlpha;
             _emittedStrokeAlpha = _state.StrokeAlpha;
         }
         _ops.Append(PdfWriterEngine.FormatColorOp(_state.StrokeColorHex, stroke: true)).Append('\n');
+    }
+
+    private void AppendAlphaOp(double alpha)
+    {
+        if (alpha >= 0.999)
+        {
+            _ops.Append("/GS0 gs\n");
+        }
+        else
+        {
+            string gs = _registerOpacity(alpha);
+            if (!gs.StartsWith('/')) _ops.Append('/');
+            _ops.Append(gs).Append(" gs\n");
+        }
     }
 
     private double ToPdfY(double canvasTopDownY) => _pageHeightPt - (_originYTop + canvasTopDownY);

@@ -69,6 +69,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches,
         Action<SlideShapeBuilder>? configure = null)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         string canonical = DrawingPresetGeometryCatalog.NormalizePreset(customPresetName);
         var style = new SlideShapeBuilder();
         if (AppliedTheme is not null) style.ApplyThemeDefaults(AppliedTheme);
@@ -93,8 +97,10 @@ public sealed partial class PresentationSlideBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(configureChildren);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
 
         var childBuilder = new PresentationSlideBuilder { AppliedTheme = AppliedTheme };
         configureChildren(childBuilder);
@@ -151,6 +157,10 @@ public sealed partial class PresentationSlideBuilder
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(configure);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxWInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxHInches);
         OoxmlImageInfo info = OoxmlImageHelper.Inspect(bytes);
         var opts = new SlideImageOptions();
         configure(opts);
@@ -180,6 +190,10 @@ public sealed partial class PresentationSlideBuilder
         Action<SlideConnectorBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        PresentationTypographyHelper.ThrowIfNotFinite(x1Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(y1Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(x2Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(y2Inches);
         var builder = new SlideConnectorBuilder();
         if (AppliedTheme is not null) builder.Color(AppliedTheme.Colors.Primary);
         configure(builder);
@@ -206,6 +220,8 @@ public sealed partial class PresentationSlideBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(author);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
         string resolvedInitials = string.IsNullOrWhiteSpace(initials)
             ? DeriveInitials(author)
             : initials.Trim();
@@ -233,11 +249,16 @@ public sealed partial class PresentationSlideBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(author);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
         List<SlideModernCommentModel> list = ModernComments ??= new List<SlideModernCommentModel>();
         string resolvedInitials = string.IsNullOrWhiteSpace(initials) ? DeriveInitials(author) : initials.Trim();
-        string resolvedId = !string.IsNullOrWhiteSpace(commentId)
-            ? commentId.Trim()
+        string? sanitizedCommentId = commentId is null ? null : OoxmlXmlSecurity.StripInvalidXmlChars(commentId).Trim();
+        string resolvedId = !string.IsNullOrWhiteSpace(sanitizedCommentId)
+            ? sanitizedCommentId
             : DrawingMlEnumMaps.CreateDeterministicGuid($"modern-cm-{author}-{list.Count}-{text}");
+        string? sanitizedParentId = parentCommentId is null ? null : OoxmlXmlSecurity.StripInvalidXmlChars(parentCommentId).Trim();
+        string? resolvedParentId = string.IsNullOrWhiteSpace(sanitizedParentId) ? null : sanitizedParentId;
         string normalizedStatus = status?.ToLowerInvariant() switch
         {
             "resolved" => "resolved",
@@ -250,7 +271,7 @@ public sealed partial class PresentationSlideBuilder
             resolvedInitials,
             text,
             createdUtc ?? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            string.IsNullOrWhiteSpace(parentCommentId) ? null : parentCommentId.Trim(),
+            resolvedParentId,
             normalizedStatus,
             Math.Max(0.0, xInches),
             Math.Max(0.0, yInches)));
@@ -313,8 +334,10 @@ public sealed partial class PresentationSlideBuilder
         ArgumentNullException.ThrowIfNull(audioBytes);
         if (audioBytes.Length == 0) throw new ArgumentException("Audio payload cannot be empty.", nameof(audioBytes));
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         Elements.Add(new SlideMediaModel(false, audioBytes, fileName.Trim(), xInches, yInches, wInches, hInches, posterImageBytes));
         return this;
     }
@@ -332,8 +355,10 @@ public sealed partial class PresentationSlideBuilder
         ArgumentNullException.ThrowIfNull(videoBytes);
         if (videoBytes.Length == 0) throw new ArgumentException("Video payload cannot be empty.", nameof(videoBytes));
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         Elements.Add(new SlideMediaModel(true, videoBytes, fileName.Trim(), xInches, yInches, wInches, hInches, posterImageBytes));
         return this;
     }

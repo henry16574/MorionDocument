@@ -89,16 +89,32 @@ internal static class FormulaDynamicArrayGroupingFunctions
             bodyRows.Add((key, idxs, rowOut));
         }
 
+        bool emitSubtotals = Math.Abs(totalDepth) >= 2 && rfCols >= 2;
         int sortCol = sortColOpt ?? 1;
         if (sortCol != 0)
         {
-            int absCol = Math.Abs(sortCol) - 1;
+            long absSort = Math.Abs((long)sortCol);
+            if (absSort > rfCols + vCols) return FormulaValue.FromError(FormulaValue.ValueError);
+            int absCol = (int)absSort - 1;
             int dir = sortCol > 0 ? 1 : -1;
-            if (absCol >= rfCols + vCols) return FormulaValue.FromError(FormulaValue.ValueError);
-            bodyRows.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(a.RowOut[absCol], b.RowOut[absCol], dir));
+            if (emitSubtotals)
+            {
+                SortGroupByHierarchically(bodyRows, rfCols, absCol, dir, values, allMats, agg!);
+            }
+            else
+            {
+                bodyRows.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(a.RowOut[absCol], b.RowOut[absCol], dir));
+            }
+        }
+        else if (emitSubtotals && bodyRows.Count > 1)
+        {
+            int[] order = ComputeStablePrefixOrder(bodyRows.Count, i => bodyRows[i].Key, rfCols);
+            var reordered = new (FormulaDynamicArrayFunctions.TupleKey Key, List<int> RawRows, FormulaValue[] RowOut)[bodyRows.Count];
+            for (int i = 0; i < order.Length; i++) reordered[i] = bodyRows[order[i]];
+            bodyRows.Clear();
+            bodyRows.AddRange(reordered);
         }
 
-        bool emitSubtotals = Math.Abs(totalDepth) >= 2 && rfCols >= 2;
         var outRows = new List<FormulaValue[]>(bodyRows.Count + 4);
 
         if (showHeader)
@@ -210,6 +226,253 @@ internal static class FormulaDynamicArrayGroupingFunctions
         return true;
     }
 
+    private static FormulaDynamicArrayFunctions.TupleKey SlicePrefix(FormulaDynamicArrayFunctions.TupleKey key, int len)
+    {
+        var elems = new FormulaValue[len];
+        Array.Copy(key.Elements, elems, len);
+        return new FormulaDynamicArrayFunctions.TupleKey(elems);
+    }
+
+    private static void SortGroupByHierarchically(
+        List<(FormulaDynamicArrayFunctions.TupleKey Key, List<int> RawRows, FormulaValue[] RowOut)> bodyRows,
+        int rfCols,
+        int absCol,
+        int dir,
+        FormulaValue[,] values,
+        FormulaValue[][,] allMats,
+        Func<FormulaValue[,], FormulaValue[,], FormulaValue> agg)
+    {
+        if (bodyRows.Count <= 1) return;
+
+        if (absCol < rfCols)
+        {
+            bodyRows.Sort((a, b) =>
+            {
+                for (int lvl = 0; lvl < rfCols; lvl++)
+                {
+                    int lvlDir = lvl == absCol ? dir : 1;
+                    int cmp = FormulaDynamicArrayFunctions.CompareForSort(a.Key.Elements[lvl], b.Key.Elements[lvl], lvlDir);
+                    if (cmp != 0) return cmp;
+                }
+                return 0;
+            });
+            return;
+        }
+
+        int vc = absCol - rfCols;
+        int prefixLevels = rfCols - 1;
+        var prefixTotals = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>[prefixLevels];
+        for (int lvl = 0; lvl < prefixLevels; lvl++)
+        {
+            var buckets = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, List<int>>();
+            for (int i = 0; i < bodyRows.Count; i++)
+            {
+                FormulaDynamicArrayFunctions.TupleKey pKey = SlicePrefix(bodyRows[i].Key, lvl + 1);
+                if (!buckets.TryGetValue(pKey, out List<int>? list))
+                {
+                    list = new List<int>();
+                    buckets[pKey] = list;
+                }
+                list.AddRange(bodyRows[i].RawRows);
+            }
+
+            var lvlMap = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>(buckets.Count);
+            foreach (KeyValuePair<FormulaDynamicArrayFunctions.TupleKey, List<int>> kvp in buckets)
+                lvlMap[kvp.Key] = EvaluateColumnBucket(values, kvp.Value, vc, allMats[vc], agg);
+            prefixTotals[lvl] = lvlMap;
+        }
+
+        var sortable = new (int Index, FormulaDynamicArrayFunctions.TupleKey Key, FormulaValue DetailVal, FormulaValue[] PrefixVals)[bodyRows.Count];
+        for (int i = 0; i < bodyRows.Count; i++)
+        {
+            var pVals = new FormulaValue[prefixLevels];
+            for (int lvl = 0; lvl < prefixLevels; lvl++)
+                pVals[lvl] = prefixTotals[lvl][SlicePrefix(bodyRows[i].Key, lvl + 1)];
+            sortable[i] = (i, bodyRows[i].Key, bodyRows[i].RowOut[absCol], pVals);
+        }
+
+        Array.Sort(sortable, (a, b) => CompareHierarchicalValueItems(a.Key, a.DetailVal, a.PrefixVals, b.Key, b.DetailVal, b.PrefixVals, rfCols, dir));
+
+        var reordered = new (FormulaDynamicArrayFunctions.TupleKey Key, List<int> RawRows, FormulaValue[] RowOut)[bodyRows.Count];
+        for (int i = 0; i < sortable.Length; i++) reordered[i] = bodyRows[sortable[i].Index];
+        bodyRows.Clear();
+        bodyRows.AddRange(reordered);
+    }
+
+    private static int[] ComputeStablePrefixOrder(
+        int count,
+        Func<int, FormulaDynamicArrayFunctions.TupleKey> getKey,
+        int dimCols)
+    {
+        int prefixLevels = dimCols - 1;
+        var ranks = new int[count][];
+        var seen = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, int>[prefixLevels];
+        for (int lvl = 0; lvl < prefixLevels; lvl++)
+        {
+            seen[lvl] = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, int>();
+        }
+
+        var order = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            order[i] = i;
+            FormulaDynamicArrayFunctions.TupleKey key = getKey(i);
+            var rowRanks = new int[prefixLevels];
+            for (int lvl = 0; lvl < prefixLevels; lvl++)
+            {
+                FormulaDynamicArrayFunctions.TupleKey pKey = SlicePrefix(key, lvl + 1);
+                if (!seen[lvl].TryGetValue(pKey, out int firstIdx))
+                {
+                    firstIdx = i;
+                    seen[lvl][pKey] = firstIdx;
+                }
+                rowRanks[lvl] = firstIdx;
+            }
+            ranks[i] = rowRanks;
+        }
+
+        Array.Sort(order, (a, b) =>
+        {
+            int[] ra = ranks[a];
+            int[] rb = ranks[b];
+            for (int lvl = 0; lvl < prefixLevels; lvl++)
+            {
+                int cmp = ra[lvl].CompareTo(rb[lvl]);
+                if (cmp != 0) return cmp;
+            }
+            return a.CompareTo(b);
+        });
+
+        return order;
+    }
+
+    private static bool SortPivotAxisKeys(
+        List<FormulaDynamicArrayFunctions.TupleKey> keys,
+        Dictionary<FormulaDynamicArrayFunctions.TupleKey, List<int>> keyAll,
+        int dimCols,
+        int totalDepth,
+        int sortOrder,
+        int vCols,
+        FormulaValue[,] values,
+        FormulaValue[][,] grandAllMats,
+        Func<FormulaValue[,], FormulaValue[,], FormulaValue> agg)
+    {
+        bool emitSubtotals = Math.Abs(totalDepth) >= 2 && dimCols >= 2;
+        if (sortOrder == 0)
+        {
+            if (emitSubtotals && keys.Count > 1)
+            {
+                int[] order = ComputeStablePrefixOrder(keys.Count, i => keys[i], dimCols);
+                var reordered = new FormulaDynamicArrayFunctions.TupleKey[keys.Count];
+                for (int i = 0; i < order.Length; i++) reordered[i] = keys[order[i]];
+                keys.Clear();
+                keys.AddRange(reordered);
+            }
+            return true;
+        }
+
+        long absSort = Math.Abs((long)sortOrder);
+        if (absSort > dimCols + vCols) return false;
+        if (keys.Count <= 1) return true;
+
+        int dir = sortOrder > 0 ? 1 : -1;
+
+        if (absSort <= dimCols)
+        {
+            int colIdx = (int)absSort - 1;
+            if (emitSubtotals)
+            {
+                keys.Sort((a, b) =>
+                {
+                    for (int lvl = 0; lvl < dimCols; lvl++)
+                    {
+                        int lvlDir = lvl == colIdx ? dir : 1;
+                        int cmp = FormulaDynamicArrayFunctions.CompareForSort(a.Elements[lvl], b.Elements[lvl], lvlDir);
+                        if (cmp != 0) return cmp;
+                    }
+                    return 0;
+                });
+            }
+            else
+            {
+                keys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(a.Elements[colIdx], b.Elements[colIdx], dir));
+            }
+            return true;
+        }
+
+        int vc = (int)absSort - dimCols - 1;
+        if (!emitSubtotals)
+        {
+            var totalsCache = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>(keys.Count);
+            foreach (FormulaDynamicArrayFunctions.TupleKey key in keys)
+                totalsCache[key] = EvaluateColumnBucket(values, keyAll[key], vc, grandAllMats[vc], agg);
+            keys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(totalsCache[a], totalsCache[b], dir));
+            return true;
+        }
+
+        int prefixLevels = dimCols - 1;
+        var prefixTotals = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>[prefixLevels];
+        for (int lvl = 0; lvl < prefixLevels; lvl++)
+        {
+            var buckets = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, List<int>>();
+            for (int i = 0; i < keys.Count; i++)
+            {
+                FormulaDynamicArrayFunctions.TupleKey pKey = SlicePrefix(keys[i], lvl + 1);
+                if (!buckets.TryGetValue(pKey, out List<int>? list))
+                {
+                    list = new List<int>();
+                    buckets[pKey] = list;
+                }
+                list.AddRange(keyAll[keys[i]]);
+            }
+
+            var lvlMap = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>(buckets.Count);
+            foreach (KeyValuePair<FormulaDynamicArrayFunctions.TupleKey, List<int>> kvp in buckets)
+                lvlMap[kvp.Key] = EvaluateColumnBucket(values, kvp.Value, vc, grandAllMats[vc], agg);
+            prefixTotals[lvl] = lvlMap;
+        }
+
+        var sortable = new (FormulaDynamicArrayFunctions.TupleKey Key, FormulaValue DetailVal, FormulaValue[] PrefixVals)[keys.Count];
+        for (int i = 0; i < keys.Count; i++)
+        {
+            FormulaDynamicArrayFunctions.TupleKey key = keys[i];
+            var pVals = new FormulaValue[prefixLevels];
+            for (int lvl = 0; lvl < prefixLevels; lvl++)
+                pVals[lvl] = prefixTotals[lvl][SlicePrefix(key, lvl + 1)];
+            FormulaValue detailVal = EvaluateColumnBucket(values, keyAll[key], vc, grandAllMats[vc], agg);
+            sortable[i] = (key, detailVal, pVals);
+        }
+
+        Array.Sort(sortable, (a, b) => CompareHierarchicalValueItems(a.Key, a.DetailVal, a.PrefixVals, b.Key, b.DetailVal, b.PrefixVals, dimCols, dir));
+        for (int i = 0; i < sortable.Length; i++) keys[i] = sortable[i].Key;
+        return true;
+    }
+
+    private static int CompareHierarchicalValueItems(
+        FormulaDynamicArrayFunctions.TupleKey aKey,
+        FormulaValue aDetail,
+        FormulaValue[] aPrefixVals,
+        FormulaDynamicArrayFunctions.TupleKey bKey,
+        FormulaValue bDetail,
+        FormulaValue[] bPrefixVals,
+        int dimCols,
+        int dir)
+    {
+        for (int lvl = 0; lvl < dimCols - 1; lvl++)
+        {
+            int keyCmp = FormulaDynamicArrayFunctions.CompareForSort(aKey.Elements[lvl], bKey.Elements[lvl], 1);
+            if (keyCmp != 0)
+            {
+                int valCmp = FormulaDynamicArrayFunctions.CompareForSort(aPrefixVals[lvl], bPrefixVals[lvl], dir);
+                return valCmp != 0 ? valCmp : keyCmp;
+            }
+        }
+
+        int detailCmp = FormulaDynamicArrayFunctions.CompareForSort(aDetail, bDetail, dir);
+        if (detailCmp != 0) return detailCmp;
+        return FormulaDynamicArrayFunctions.CompareForSort(aKey.Elements[dimCols - 1], bKey.Elements[dimCols - 1], 1);
+    }
+
     private readonly record struct PivotAxisSlot(
         FormulaValue[] Labels,
         List<int> RawRows,
@@ -299,53 +562,16 @@ internal static class FormulaDynamicArrayGroupingFunctions
             grandAll.Add(r);
         }
 
+        if (grandAll.Count == 0)
+            return FormulaValue.FromError(FormulaValue.CalcError);
+
         FormulaValue[][,] grandAllMats = BuildColumnAllMatrices(values, grandAll, vCols);
 
-        if (rowSortOrder != 0)
-        {
-            int absRowSort = Math.Abs(rowSortOrder);
-            int dir = rowSortOrder > 0 ? 1 : -1;
-            if (absRowSort <= rfCols)
-            {
-                int colIdx = absRowSort - 1;
-                rowKeys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(a.Elements[colIdx], b.Elements[colIdx], dir));
-            }
-            else if (absRowSort <= rfCols + vCols)
-            {
-                int vc = absRowSort - rfCols - 1;
-                var rowTotalsCache = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>(rowKeys.Count);
-                foreach (FormulaDynamicArrayFunctions.TupleKey rk in rowKeys)
-                    rowTotalsCache[rk] = EvaluateColumnBucket(values, rowAll[rk], vc, grandAllMats[vc], agg!);
-                rowKeys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(rowTotalsCache[a], rowTotalsCache[b], dir));
-            }
-            else
-            {
-                return FormulaValue.FromError(FormulaValue.ValueError);
-            }
-        }
+        if (!SortPivotAxisKeys(rowKeys, rowAll, rfCols, rowTotalDepth, rowSortOrder, vCols, values, grandAllMats, agg!))
+            return FormulaValue.FromError(FormulaValue.ValueError);
 
-        if (colSortOrder != 0)
-        {
-            int absColSort = Math.Abs(colSortOrder);
-            int dir = colSortOrder > 0 ? 1 : -1;
-            if (absColSort <= cfCols)
-            {
-                int colIdx = absColSort - 1;
-                colKeys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(a.Elements[colIdx], b.Elements[colIdx], dir));
-            }
-            else if (absColSort <= cfCols + vCols)
-            {
-                int vc = absColSort - cfCols - 1;
-                var colTotalsCache = new Dictionary<FormulaDynamicArrayFunctions.TupleKey, FormulaValue>(colKeys.Count);
-                foreach (FormulaDynamicArrayFunctions.TupleKey ck in colKeys)
-                    colTotalsCache[ck] = EvaluateColumnBucket(values, colAll[ck], vc, grandAllMats[vc], agg!);
-                colKeys.Sort((a, b) => FormulaDynamicArrayFunctions.CompareForSort(colTotalsCache[a], colTotalsCache[b], dir));
-            }
-            else
-            {
-                return FormulaValue.FromError(FormulaValue.ValueError);
-            }
-        }
+        if (!SortPivotAxisKeys(colKeys, colAll, cfCols, colTotalDepth, colSortOrder, vCols, values, grandAllMats, agg!))
+            return FormulaValue.FromError(FormulaValue.ValueError);
 
         List<PivotAxisSlot> rowSlots = BuildPivotAxisSlots(rowKeys, rowAll, grandAll, rfCols, rowTotalDepth, labelAtLastRow: false);
         List<PivotAxisSlot> colSlots = BuildPivotAxisSlots(colKeys, colAll, grandAll, cfCols, colTotalDepth, labelAtLastRow: true);
@@ -368,7 +594,10 @@ internal static class FormulaDynamicArrayGroupingFunctions
             {
                 if (!colSlots[ci].IsGrandTotal) { firstDataCol = rfCols + (ci * vCols); break; }
             }
-            result[0, firstDataCol] = hasHeader ? colFields[0, 0] : FormulaValue.FromText("Column Field 1");
+            if (firstDataCol < outCols)
+            {
+                result[0, firstDataCol] = hasHeader ? colFields[0, 0] : FormulaValue.FromText("Column Field 1");
+            }
             int rowHeaderRow = headerOffset + cfCols + valHeaderRows - 1;
             for (int rc = 0; rc < rfCols; rc++)
             {

@@ -177,7 +177,7 @@ public static partial class OmmlXmlCodec
                     foreach (XElement mp in mRPr.Elements())
                     {
                         string mpName = mp.Name.LocalName;
-                        if (mpName == "nor") nor = true;
+                        if (mpName == "nor") nor = IsOmmlOnOffEnabled(mp);
                         else if (mpName == "sty" && sty is null) sty = GetValAttr(mp);
                     }
                 }
@@ -189,9 +189,12 @@ public static partial class OmmlXmlCodec
                     foreach (XElement wp in wRPr.Elements())
                     {
                         string wpName = wp.Name.LocalName;
-                        if (wpName == "b") isBold = true;
-                        else if (wpName == "i") isItalic = true;
+                        if (wpName == "b" && IsOmmlOnOffEnabled(wp)) isBold = true;
+                        else if (wpName == "i" && IsOmmlOnOffEnabled(wp)) isItalic = true;
                     }
+
+                    if (!isBold && (string?)wRPr.Attribute("b") is "1" or "true") isBold = true;
+                    if (!isItalic && (string?)wRPr.Attribute("i") is "1" or "true") isItalic = true;
                 }
 
                 MathTokenKind kind = nor
@@ -239,11 +242,7 @@ public static partial class OmmlXmlCodec
                     }
                 }
 
-                XElement? degHideEl = FindChild(radPr, "degHide");
-                string? degHideVal = GetValAttr(degHideEl);
-                bool degHide = degHideEl is not null &&
-                               !string.Equals(degHideVal, "0", StringComparison.OrdinalIgnoreCase) &&
-                               !string.Equals(degHideVal, "false", StringComparison.OrdinalIgnoreCase);
+                bool degHide = IsOmmlOnOffEnabled(FindChild(radPr, "degHide"));
                 MathNode? deg = !degHide && degEl is not null && degEl.HasElements ? DecodeSingleArg(degEl) : null;
                 return new MathRadicalNode(DecodeSingleArg(eEl), deg);
             }
@@ -293,10 +292,12 @@ public static partial class OmmlXmlCodec
 
                 string chr = GetValAttr(FindChild(pr, "chr")) ?? "\u222B";
                 string limLoc = GetValAttr(FindChild(pr, "limLoc")) ?? "undOvr";
+                bool subHide = IsOmmlOnOffEnabled(FindChild(pr, "subHide"));
+                bool supHide = IsOmmlOnOffEnabled(FindChild(pr, "supHide"));
                 return new MathNaryNode(
                     chr,
-                    subEl is not null && subEl.HasElements ? DecodeSingleArg(subEl) : null,
-                    supEl is not null && supEl.HasElements ? DecodeSingleArg(supEl) : null,
+                    !subHide && subEl is not null && subEl.HasElements ? DecodeSingleArg(subEl) : null,
+                    !supHide && supEl is not null && supEl.HasElements ? DecodeSingleArg(supEl) : null,
                     bodyEl is not null && bodyEl.HasElements ? DecodeSingleArg(bodyEl) : null,
                     LimitsAboveBelow: !string.Equals(limLoc, "subSup", StringComparison.OrdinalIgnoreCase));
             }
@@ -306,9 +307,14 @@ public static partial class OmmlXmlCodec
                 XElement? eEl = FindChild(el, "e");
                 MathNode limArg = DecodeSingleArg(FindChild(el, "lim"));
                 MathNode baseNode = DecodeSingleArg(eEl);
-                if (baseNode is MathTokenNode tok && !string.IsNullOrWhiteSpace(tok.Text))
+                if (baseNode is MathTokenNode tok && !string.IsNullOrWhiteSpace(tok.Text) && !IsSingleUnicodeScalar(tok.Text))
                 {
                     return new MathNaryNode(tok.Text, limArg, UpperLimit: null, Body: null, LimitsAboveBelow: true);
+                }
+
+                if (baseNode is MathNaryNode { LowerLimit: null } existingNary && !IsSingleUnicodeScalar(existingNary.OperatorSymbol))
+                {
+                    return existingNary with { LowerLimit = limArg };
                 }
 
                 string linearBase = MathAstSerializer.ToUnicodeLinear(baseNode);
@@ -325,9 +331,20 @@ public static partial class OmmlXmlCodec
                 XElement? eEl = FindChild(el, "e");
                 MathNode limArg = DecodeSingleArg(FindChild(el, "lim"));
                 MathNode baseNode = DecodeSingleArg(eEl);
-                if (baseNode is MathTokenNode tok && !string.IsNullOrWhiteSpace(tok.Text))
+                if (baseNode is MathTokenNode tok && !string.IsNullOrWhiteSpace(tok.Text) && !IsSingleUnicodeScalar(tok.Text))
                 {
                     return new MathNaryNode(tok.Text, LowerLimit: null, UpperLimit: limArg, Body: null, LimitsAboveBelow: true);
+                }
+
+                if (baseNode is MathNaryNode { UpperLimit: null } existingNary && !IsSingleUnicodeScalar(existingNary.OperatorSymbol))
+                {
+                    return existingNary with { UpperLimit = limArg };
+                }
+
+                string linearBase = MathAstSerializer.ToUnicodeLinear(baseNode);
+                if (string.Equals(linearBase, "lim", StringComparison.Ordinal))
+                {
+                    return new MathNaryNode("lim", LowerLimit: null, UpperLimit: limArg, Body: null, LimitsAboveBelow: true);
                 }
 
                 return new MathScriptNode(baseNode, Subscript: null, Superscript: limArg);
@@ -407,7 +424,7 @@ public static partial class OmmlXmlCodec
                     if (singleChild is not null && singleChild.Name.LocalName == "m" &&
                         DecodeElement(singleChild) is MathMatrixNode mat)
                     {
-                        MathMatrixKind mk = (beg, end) switch
+                        MathMatrixKind? mk = (beg, end) switch
                         {
                             ("(", ")") => MathMatrixKind.Parenthesized,
                             ("[", "]") => MathMatrixKind.Bracketed,
@@ -415,9 +432,12 @@ public static partial class OmmlXmlCodec
                             ("|", "|") => MathMatrixKind.Barred,
                             ("\u2016", "\u2016") => MathMatrixKind.DoubleBarred,
                             ("{", "") => MathMatrixKind.Cases,
-                            _ => MathMatrixKind.Plain
+                            ("", "") => MathMatrixKind.Plain,
+                            _ => null
                         };
-                        return mat with { Kind = mk };
+                        return mk.HasValue
+                            ? mat with { Kind = mk.Value }
+                            : new MathDelimiterNode(beg, end, [mat], sep);
                     }
 
                     return new MathDelimiterNode(beg, end, [DecodeSingleArg(firstArg)], sep);
@@ -542,6 +562,34 @@ public static partial class OmmlXmlCodec
 
     private static string? GetValAttr(XElement? el) =>
         el?.Attribute(M_val)?.Value ?? el?.Attribute(AttrVal)?.Value;
+
+    private static bool IsOmmlOnOffEnabled(XElement? el)
+    {
+        if (el is null)
+        {
+            return false;
+        }
+
+        string? val = el.Attribute(M_val)?.Value
+            ?? el.Attribute(AttrVal)?.Value
+            ?? el.Attribute(W_val)?.Value;
+        if (val is null)
+        {
+            foreach (XAttribute attr in el.Attributes())
+            {
+                if (attr.Name.LocalName == "val")
+                {
+                    val = attr.Value;
+                    break;
+                }
+            }
+        }
+
+        return val is null ||
+               (!string.Equals(val, "0", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(val, "off", StringComparison.OrdinalIgnoreCase));
+    }
 
     private static bool IsSingleIdentifierGlyph(string txt)
     {

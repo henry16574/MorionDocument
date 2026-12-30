@@ -250,10 +250,17 @@ internal static class OoxmlSpreadsheetNumberFormatter
 
     private static string FormatExcelDate(double serial, string fmt, bool isDate1904)
     {
-        if (serial < -693593.0 || serial > 2958465.0)
+        double maxSerial = isDate1904 ? 2957003.0 : 2958465.0;
+        double minSerial = isDate1904 ? -695055.0 : -693593.0;
+        if (!double.IsFinite(serial) || serial < minSerial || serial > maxSerial)
             return FormatGeneralNumber(serial);
 
         bool isElapsed = HasElapsedDurationBracket(fmt);
+        double effectiveDays = isElapsed ? Math.Abs(serial) : serial;
+        if (effectiveDays < minSerial || effectiveDays > maxSerial)
+            return FormatGeneralNumber(serial);
+
+        bool isExcel1900Feb29 = !isDate1904 && !isElapsed && serial >= 60.0 && serial < 61.0;
         long totalWholeSecs = (long)Math.Round(Math.Abs(serial) * 86400.0, MidpointRounding.AwayFromZero);
         long elapsedHours = totalWholeSecs / 3600;
         long elapsedMinutesTotal = totalWholeSecs / 60;
@@ -266,7 +273,7 @@ internal static class OoxmlSpreadsheetNumberFormatter
                 ? new DateTime(1899, 12, 30, 0, 0, 0, DateTimeKind.Unspecified)
                 : new DateTime(1899, 12, 31, 0, 0, 0, DateTimeKind.Unspecified));
 
-        DateTime dt = epoch.AddDays(isElapsed ? Math.Abs(serial) : serial);
+        DateTime dt = epoch.AddDays(effectiveDays);
         bool hasAmPm = !isElapsed && (fmt.Contains("AM/PM", StringComparison.OrdinalIgnoreCase) ||
                        fmt.Contains("A/P", StringComparison.OrdinalIgnoreCase));
 
@@ -342,13 +349,25 @@ internal static class OoxmlSpreadsheetNumberFormatter
                         sawHour = false;
                         break;
                     case 'd':
-                        sb.Append(len switch
+                        if (isExcel1900Feb29)
                         {
-                            1 => dt.Day.ToString(CultureInfo.InvariantCulture),
-                            2 => dt.Day.ToString("00", CultureInfo.InvariantCulture),
-                            3 => dt.ToString("ddd", CultureInfo.InvariantCulture),
-                            _ => dt.ToString("dddd", CultureInfo.InvariantCulture)
-                        });
+                            sb.Append(len switch
+                            {
+                                1 or 2 => "29",
+                                3 => "Wed",
+                                _ => "Wednesday"
+                            });
+                        }
+                        else
+                        {
+                            sb.Append(len switch
+                            {
+                                1 => dt.Day.ToString(CultureInfo.InvariantCulture),
+                                2 => dt.Day.ToString("00", CultureInfo.InvariantCulture),
+                                3 => dt.ToString("ddd", CultureInfo.InvariantCulture),
+                                _ => dt.ToString("dddd", CultureInfo.InvariantCulture)
+                            });
+                        }
                         sawHour = false;
                         break;
                     case 'h':
@@ -414,7 +433,8 @@ internal static class OoxmlSpreadsheetNumberFormatter
         int minIntDigits = 0;
         int minFracDigits = 0;
         int maxFracDigits = 0;
-        int trailingCommas = 0;
+        int pendingCommas = 0;
+        int trailingScalingCommas = 0;
 
         for (int i = 0; i < fmt.Length; i++)
         {
@@ -437,7 +457,11 @@ internal static class OoxmlSpreadsheetNumberFormatter
             if (c is '0' or '#' or '?')
             {
                 seenNumPlaceholder = true;
-                trailingCommas = 0;
+                if (!seenDecimal && pendingCommas > 0)
+                {
+                    useThousands = true;
+                }
+                pendingCommas = 0;
                 if (!seenDecimal)
                 {
                     if (c == '0') minIntDigits++;
@@ -452,12 +476,12 @@ internal static class OoxmlSpreadsheetNumberFormatter
             {
                 seenNumPlaceholder = true;
                 seenDecimal = true;
-                trailingCommas = 0;
+                trailingScalingCommas += pendingCommas;
+                pendingCommas = 0;
             }
-            else if (c == ',' && seenNumPlaceholder && !seenDecimal)
+            else if (c == ',' && seenNumPlaceholder)
             {
-                useThousands = true;
-                trailingCommas++;
+                pendingCommas++;
             }
             else if (c == '%')
             {
@@ -475,18 +499,11 @@ internal static class OoxmlSpreadsheetNumberFormatter
             }
         }
 
+        trailingScalingCommas += pendingCommas;
+
         double val = absOrSignedValue;
         for (int p = 0; p < percentCount; p++) val *= 100.0;
-        // Scale commas at end of integer part (e.g. "#,##0," divides by 1000)
-        if (trailingCommas > 0 && !seenDecimal)
-        {
-            // Only treat trailing commas as scaling if no digit followed them
-            bool digitAfterLastComma = fmt.LastIndexOfAny(['0', '#']) > fmt.LastIndexOf(',');
-            if (!digitAfterLastComma)
-            {
-                for (int k = 0; k < trailingCommas; k++) val /= 1000.0;
-            }
-        }
+        for (int k = 0; k < trailingScalingCommas; k++) val /= 1000.0;
 
         string numText;
         if (useScientific)

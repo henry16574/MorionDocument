@@ -243,8 +243,7 @@ internal static class FormulaStatisticalFunctions
     private static FormulaValue ComputeSkew(List<double> nums, bool sample)
     {
         int n = nums.Count;
-        if (sample && n < 3) return FormulaValue.FromError(FormulaValue.DivZeroError);
-        if (!sample && n < 1) return FormulaValue.FromError(FormulaValue.DivZeroError);
+        if (n < 3) return FormulaValue.FromError(FormulaValue.DivZeroError);
         double mean = RawMean(nums);
         double ss = RawSumSqDev(nums, mean);
         if (ss == 0.0) return FormulaValue.FromError(FormulaValue.DivZeroError);
@@ -354,7 +353,6 @@ internal static class FormulaStatisticalFunctions
         if (ctx.TryResolveDirectSingleArea(args[0], sheet, out WorksheetReadData? directWs, out FormulaArea area, out _))
         {
             FormulaValue fastCrit = ctx.Eval(args[1], sheet);
-            if (fastCrit.IsError) return fastCrit;
             var prep = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(fastCrit);
             WorksheetReadData ws = directWs!;
             int fastCount = 0;
@@ -367,7 +365,6 @@ internal static class FormulaStatisticalFunctions
         if (!SpreadsheetFormulaEvaluator.To2DArray(ctx, args[0], sheet, out FormulaValue[,]? mat, out FormulaValue? err))
             return err ?? FormulaValue.FromError(FormulaValue.ValueError);
         FormulaValue criteria = ctx.Eval(args[1], sheet);
-        if (criteria.IsError) return criteria;
         var prepared = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(criteria);
 
         int count = 0;
@@ -393,7 +390,6 @@ internal static class FormulaStatisticalFunctions
                 return FormulaValue.FromError(FormulaValue.ValueError);
 
             FormulaValue cv = ctx.Eval(args[p * 2 + 1], sheet);
-            if (cv.IsError) return cv;
             ranges[p] = rArr;
             crits[p] = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(cv);
         }
@@ -416,7 +412,6 @@ internal static class FormulaStatisticalFunctions
     {
         if (args.Count is < 2 or > 3) return FormulaValue.FromError(FormulaValue.ValueError);
         FormulaValue criteria = ctx.Eval(args[1], sheet);
-        if (criteria.IsError) return criteria;
 
         if (ctx.TryResolveReference(args[0], sheet, out FormulaReference critRef, out string? cErr) && critRef.Areas.Count == 1)
         {
@@ -526,7 +521,6 @@ internal static class FormulaStatisticalFunctions
                 return false;
             }
             FormulaValue cv = ctx.Eval(args[2 + p * 2], sheet);
-            if (cv.IsError) { error = cv; return false; }
             critRanges[p] = cr;
             critVals[p] = cv;
         }

@@ -26,7 +26,8 @@ internal sealed record PdfLayoutTextRun(
     double RotationDegrees,
     int DrawOrder,
     int TextRenderMode = 0,
-    int? OcgObjectNumber = null)
+    int? OcgObjectNumber = null,
+    double? OriginXPt = null)
 {
     public double WidthPt => Math.Max(0.0, RightPt - LeftPt);
     public double HeightPt => Math.Max(0.0, BottomPt - TopPt);

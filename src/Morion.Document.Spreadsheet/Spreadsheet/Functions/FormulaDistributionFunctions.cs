@@ -141,7 +141,7 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double dfD, out err)) return err!.Value;
         double df = Math.Truncate(dfD);
         if (df < 1.0) return FormulaValue.FromError(FormulaValue.NumError);
-        return FormulaValue.FromNumber(1.0 - FormulaSpecialMath.StudentTCdf(x, df));
+        return FormulaValue.FromNumber(FormulaSpecialMath.StudentTCdf(-x, df));
     }
 
     private static FormulaValue FnTDistLegacy(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -287,15 +287,20 @@ internal static class FormulaDistributionFunctions
 
         if (cumulative)
         {
-            return FormulaValue.FromNumber(x == 0.0 ? 0.0 : FormulaSpecialMath.BetaI((df1 * x) / (df1 * x + df2), 0.5 * df1, 0.5 * df2));
+            if (x == 0.0) return FormulaValue.FromNumber(0.0);
+            double ratio = 1.0 / (1.0 + ((df2 / df1) / x));
+            return FormulaValue.FromNumber(FormulaSpecialMath.BetaI(ratio, 0.5 * df1, 0.5 * df2));
         }
         if (x == 0.0)
         {
             return df1 < 2.0 ? FormulaValue.FromError(FormulaValue.NumError) : FormulaValue.FromNumber(df1 == 2.0 ? 1.0 : 0.0);
         }
+        double logDenom = (df1 * x > 1e150 || double.IsInfinity(df1 * x))
+            ? Math.Log(df1) + Math.Log(x) + Math.Log(1.0 + ((df2 / df1) / x))
+            : Math.Log(df2 + (df1 * x));
         double logPdf = 0.5 * (df1 * Math.Log(df1) + df2 * Math.Log(df2))
                         + (0.5 * df1 - 1.0) * Math.Log(x)
-                        - 0.5 * (df1 + df2) * Math.Log(df2 + df1 * x)
+                        - 0.5 * (df1 + df2) * logDenom
                         - FormulaSpecialMath.LogBeta(0.5 * df1, 0.5 * df2);
         return FormulaValue.FromNumber(Math.Exp(logPdf));
     }
@@ -308,7 +313,9 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double d2, out err)) return err!.Value;
         double df1 = Math.Truncate(d1), df2 = Math.Truncate(d2);
         if (x < 0.0 || df1 < 1.0 || df2 < 1.0) return FormulaValue.FromError(FormulaValue.NumError);
-        return FormulaValue.FromNumber(x == 0.0 ? 1.0 : FormulaSpecialMath.BetaI(df2 / (df2 + df1 * x), 0.5 * df2, 0.5 * df1));
+        if (x == 0.0) return FormulaValue.FromNumber(1.0);
+        double u = 1.0 / (1.0 + ((df1 / df2) * x));
+        return FormulaValue.FromNumber(FormulaSpecialMath.BetaI(u, 0.5 * df2, 0.5 * df1));
     }
 
     private static FormulaValue FnFTest(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -325,10 +332,14 @@ internal static class FormulaDistributionFunctions
         double df1 = x1.Count - 1, df2 = x2.Count - 1;
         double v1 = ss1 / df1, v2 = ss2 / df2;
         if (v1 == 0.0 || v2 == 0.0) return FormulaValue.FromError(FormulaValue.DivZeroError);
+        if (!double.IsFinite(v1) || !double.IsFinite(v2)) return FormulaValue.FromError(FormulaValue.NumError);
 
         double f = v1 / v2;
-        double pLeft = FormulaSpecialMath.BetaI((df1 * f) / (df1 * f + df2), 0.5 * df1, 0.5 * df2);
-        double pRight = FormulaSpecialMath.BetaI(df2 / (df2 + df1 * f), 0.5 * df2, 0.5 * df1);
+        if (double.IsInfinity(f) || f == 0.0) return FormulaValue.FromNumber(0.0);
+        double xLeft = 1.0 / (1.0 + ((df2 / df1) / f));
+        double xRight = 1.0 / (1.0 + ((df1 / df2) * f));
+        double pLeft = FormulaSpecialMath.BetaI(xLeft, 0.5 * df1, 0.5 * df2);
+        double pRight = FormulaSpecialMath.BetaI(xRight, 0.5 * df2, 0.5 * df1);
         return FormulaValue.FromNumber(Math.Min(1.0, 2.0 * Math.Min(pLeft, pRight)));
     }
 
@@ -339,8 +350,14 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double nd, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double p, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalBool(ctx, sheet, args[3], out bool cumulative, out err)) return err!.Value;
-        int k = (int)Math.Truncate(sd), n = (int)Math.Truncate(nd);
-        if (k < 0 || n < 0 || k > n || p < 0.0 || p > 1.0) return FormulaValue.FromError(FormulaValue.NumError);
+        double kd = Math.Truncate(sd), ndT = Math.Truncate(nd);
+        if (!double.IsFinite(kd) || !double.IsFinite(ndT) ||
+            kd < 0.0 || ndT < 0.0 || kd > ndT || ndT >= FormulaSpecialMath.MaxExactBinomTrials ||
+            p < 0.0 || p > 1.0)
+        {
+            return FormulaValue.FromError(FormulaValue.NumError);
+        }
+        long k = (long)kd, n = (long)ndT;
         return FormulaValue.FromNumber(cumulative ? FormulaSpecialMath.BinomCdf(k, n, p) : FormulaSpecialMath.BinomPmf(k, n, p));
     }
 
@@ -350,14 +367,19 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double nd, out FormulaValue? err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double p, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double s1d, out err)) return err!.Value;
-        int n = (int)Math.Truncate(nd), s1 = (int)Math.Truncate(s1d), s2 = s1;
+        double ndT = Math.Truncate(nd), s1T = Math.Truncate(s1d), s2T = s1T;
         if (args.Count == 4 && args[3] is not FormulaOmittedArgumentExpression)
         {
             if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[3], out double s2d, out err)) return err!.Value;
-            s2 = (int)Math.Truncate(s2d);
+            s2T = Math.Truncate(s2d);
         }
-        if (n < 0 || p < 0.0 || p > 1.0 || s1 < 0 || s1 > n || s2 < s1 || s2 > n)
+        if (!double.IsFinite(ndT) || !double.IsFinite(s1T) || !double.IsFinite(s2T) ||
+            ndT < 0.0 || ndT >= FormulaSpecialMath.MaxExactBinomTrials ||
+            p < 0.0 || p > 1.0 || s1T < 0.0 || s1T > ndT || s2T < s1T || s2T > ndT)
+        {
             return FormulaValue.FromError(FormulaValue.NumError);
+        }
+        long n = (long)ndT, s1 = (long)s1T, s2 = (long)s2T;
 
         if (s1 == s2) return FormulaValue.FromNumber(FormulaSpecialMath.BinomPmf(s1, n, p));
         double hi = FormulaSpecialMath.BinomCdf(s2, n, p);
@@ -372,7 +394,7 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double sd, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double p, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalBool(ctx, sheet, args[3], out bool cumulative, out err)) return err!.Value;
-        return EvalNegBinomCore((int)Math.Truncate(fd), (int)Math.Truncate(sd), p, cumulative);
+        return EvalNegBinomCore(Math.Truncate(fd), Math.Truncate(sd), p, cumulative);
     }
 
     private static FormulaValue FnNegBinomDistLegacy(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -381,13 +403,14 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double fd, out FormulaValue? err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double sd, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double p, out err)) return err!.Value;
-        return EvalNegBinomCore((int)Math.Truncate(fd), (int)Math.Truncate(sd), p, cumulative: false);
+        return EvalNegBinomCore(Math.Truncate(fd), Math.Truncate(sd), p, cumulative: false);
     }
 
-    private static FormulaValue EvalNegBinomCore(int f, int s, double p, bool cumulative)
+    private static FormulaValue EvalNegBinomCore(double f, double s, double p, bool cumulative)
     {
-        if (f < 0 || s < 1 || p <= 0.0 || p > 1.0) return FormulaValue.FromError(FormulaValue.NumError);
-        if (p == 1.0) return FormulaValue.FromNumber(cumulative ? 1.0 : (f == 0 ? 1.0 : 0.0));
+        if (!double.IsFinite(f) || !double.IsFinite(s) || f < 0.0 || s < 1.0 || p <= 0.0 || p > 1.0)
+            return FormulaValue.FromError(FormulaValue.NumError);
+        if (p == 1.0) return FormulaValue.FromNumber(cumulative ? 1.0 : (f == 0.0 ? 1.0 : 0.0));
         if (cumulative) return FormulaValue.FromNumber(FormulaSpecialMath.BetaI(p, s, f + 1.0));
         double logC = FormulaSpecialMath.LogGamma(f + s) - FormulaSpecialMath.LogGamma(s) - FormulaSpecialMath.LogGamma(f + 1.0);
         return FormulaValue.FromNumber(Math.Exp(logC + s * Math.Log(p) + f * Math.Log(1.0 - p)));
@@ -399,9 +422,9 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double xd, out FormulaValue? err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double mean, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalBool(ctx, sheet, args[2], out bool cumulative, out err)) return err!.Value;
-        int k = (int)Math.Truncate(xd);
-        if (k < 0 || mean < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        if (mean == 0.0) return FormulaValue.FromNumber(cumulative ? 1.0 : (k == 0 ? 1.0 : 0.0));
+        double k = Math.Truncate(xd);
+        if (!double.IsFinite(k) || k < 0.0 || mean < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
+        if (mean == 0.0) return FormulaValue.FromNumber(cumulative ? 1.0 : (k == 0.0 ? 1.0 : 0.0));
         return FormulaValue.FromNumber(cumulative
             ? FormulaSpecialMath.GammaQ(k + 1.0, mean)
             : Math.Exp(k * Math.Log(mean) - mean - FormulaSpecialMath.LogGamma(k + 1.0)));
@@ -415,7 +438,7 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double md, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[3], out double popD, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalBool(ctx, sheet, args[4], out bool cumulative, out err)) return err!.Value;
-        return EvalHypGeomCore((int)Math.Truncate(kd), (int)Math.Truncate(nd), (int)Math.Truncate(md), (int)Math.Truncate(popD), cumulative);
+        return EvalHypGeomCore(kd, nd, md, popD, cumulative);
     }
 
     private static FormulaValue FnHypGeomDistLegacy(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -425,27 +448,59 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double nd, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double md, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[3], out double popD, out err)) return err!.Value;
-        return EvalHypGeomCore((int)Math.Truncate(kd), (int)Math.Truncate(nd), (int)Math.Truncate(md), (int)Math.Truncate(popD), cumulative: false);
+        return EvalHypGeomCore(kd, nd, md, popD, cumulative: false);
     }
 
-    private static FormulaValue EvalHypGeomCore(int k, int n, int m, int pop, bool cumulative)
+    private static FormulaValue EvalHypGeomCore(double kd, double nd, double md, double popD, bool cumulative)
     {
-        if (k < 0 || n <= 0 || m < 0 || pop <= 0 || n > pop || m > pop || k > n || k > m || (n - k) > (pop - m))
+        double kt = Math.Truncate(kd), nt = Math.Truncate(nd), mt = Math.Truncate(md), pt = Math.Truncate(popD);
+        if (!double.IsFinite(kt) || !double.IsFinite(nt) || !double.IsFinite(mt) || !double.IsFinite(pt) ||
+            kt < 0.0 || nt <= 0.0 || mt < 0.0 || pt <= 0.0 ||
+            pt >= 4_503_599_627_370_496.0 || nt > pt || mt > pt || kt > nt || kt > mt || (nt - kt) > (pt - mt))
+        {
             return FormulaValue.FromError(FormulaValue.NumError);
+        }
+
+        long k = (long)kt, n = (long)nt, m = (long)mt, pop = (long)pt;
         if (!cumulative) return FormulaValue.FromNumber(HypGeomPmf(k, n, m, pop));
-        int lo = Math.Max(0, n + m - pop);
-        double sum = 0.0;
-        for (int i = lo; i <= k; i++) sum += HypGeomPmf(i, n, m, pop);
-        return FormulaValue.FromNumber(Math.Clamp(sum, 0.0, 1.0));
+
+        long lo = Math.Max(0L, n + m - pop);
+        long hi = Math.Min(n, m);
+        if (k >= hi) return FormulaValue.FromNumber(1.0);
+
+        // Hypergeometric PMF is unimodal around mode; walk away from mode using O(1) ratio recurrence.
+        double modeD = ((double)(n + 1) * (m + 1)) / (pop + 2.0);
+        if (k <= modeD)
+        {
+            double term = HypGeomPmf(k, n, m, pop);
+            double sum = term;
+            for (long i = k; i > lo && term > 1e-16 * sum; i--)
+            {
+                term *= ((double)i * (pop - m - n + i)) / ((double)(m - i + 1) * (n - i + 1));
+                sum += term;
+            }
+            return FormulaValue.FromNumber(Math.Clamp(sum, 0.0, 1.0));
+        }
+        else
+        {
+            double term = HypGeomPmf(k + 1, n, m, pop);
+            double tailSum = term;
+            for (long i = k + 2; i <= hi && term > 1e-16 * tailSum; i++)
+            {
+                term *= ((double)(m - i + 1) * (n - i + 1)) / ((double)i * (pop - m - n + i));
+                tailSum += term;
+            }
+            return FormulaValue.FromNumber(Math.Clamp(1.0 - tailSum, 0.0, 1.0));
+        }
     }
 
-    private static double HypGeomPmf(int k, int n, int m, int pop)
+    private static double HypGeomPmf(long k, long n, long m, long pop)
     {
         double logP = LogCombin(m, k) + LogCombin(pop - m, n - k) - LogCombin(pop, n);
         return Math.Exp(logP);
     }
 
-    private static double LogCombin(int n, int k) =>
+    private static double LogCombin(long n, long k) =>
         FormulaSpecialMath.LogGamma(n + 1.0) - FormulaSpecialMath.LogGamma(k + 1.0) - FormulaSpecialMath.LogGamma(n - k + 1.0);
 
     private static FormulaValue FnExponDist(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -530,7 +585,14 @@ internal static class FormulaDistributionFunctions
             return FormulaValue.FromNumber(alpha == 1.0 ? 1.0 / beta : 0.0);
         }
         double r = x / beta;
-        return FormulaValue.FromNumber((alpha / beta) * Math.Pow(r, alpha - 1.0) * Math.Exp(-Math.Pow(r, alpha)));
+        double logR = Math.Log(r);
+        double powRA = Math.Exp(alpha * logR);
+        if (double.IsPositiveInfinity(powRA))
+        {
+            return FormulaValue.FromNumber(0.0);
+        }
+        double logPdf = Math.Log(alpha) - Math.Log(beta) + ((alpha - 1.0) * logR) - powRA;
+        return FormulaValue.FromNumber(Math.Exp(logPdf));
     }
 
     private static FormulaValue FnConfidence(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args, bool useT)
@@ -539,15 +601,15 @@ internal static class FormulaDistributionFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double alpha, out FormulaValue? err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double sd, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double sizeD, out err)) return err!.Value;
-        int n = (int)Math.Truncate(sizeD);
-        if (alpha <= 0.0 || alpha >= 1.0 || sd <= 0.0 || n < 1) return FormulaValue.FromError(FormulaValue.NumError);
+        double n = Math.Truncate(sizeD);
+        if (alpha <= 0.0 || alpha >= 1.0 || sd <= 0.0 || n < 1.0) return FormulaValue.FromError(FormulaValue.NumError);
 
         if (!useT)
         {
-            return FormulaValue.FromNumber(FormulaSpecialMath.NormalInv(1.0 - 0.5 * alpha) * sd / Math.Sqrt(n));
+            return FormulaValue.FromNumber(-FormulaSpecialMath.NormalInv(0.5 * alpha) * sd / Math.Sqrt(n));
         }
-        if (n == 1) return FormulaValue.FromError(FormulaValue.DivZeroError);
-        return FormulaValue.FromNumber(FormulaSpecialMath.StudentTInv(1.0 - 0.5 * alpha, n - 1) * sd / Math.Sqrt(n));
+        if (n == 1.0) return FormulaValue.FromError(FormulaValue.DivZeroError);
+        return FormulaValue.FromNumber(-FormulaSpecialMath.StudentTInv(0.5 * alpha, n - 1.0) * sd / Math.Sqrt(n));
     }
 
     private static FormulaValue FnZTest(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -572,7 +634,7 @@ internal static class FormulaDistributionFunctions
         }
 
         double z = (mean - x) / (sigma / Math.Sqrt(nums.Count));
-        return FormulaValue.FromNumber(1.0 - FormulaSpecialMath.NormalCdf(z));
+        return FormulaValue.FromNumber(FormulaSpecialMath.NormalCdf(-z));
     }
 
     private static void ComputeMeanAndSumSq(List<double> nums, out double mean, out double ss)

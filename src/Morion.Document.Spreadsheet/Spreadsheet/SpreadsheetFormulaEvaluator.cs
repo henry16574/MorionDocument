@@ -45,7 +45,8 @@ public sealed record FormulaEvaluationOptions(
     TimeProvider? TimeProvider = null,
     ulong? RandomSeed = null,
     int MaxRecursionDepth = 64,
-    int MaxArrayElements = 1_000_000)
+    int MaxArrayElements = 1_000_000,
+    bool Use1904DateSystem = false)
 {
     /// <summary>Gets the default formula evaluation options.</summary>
     public static FormulaEvaluationOptions Default { get; } = new();
@@ -256,7 +257,13 @@ public readonly struct FormulaValue : IEquatable<FormulaValue>
             case FormulaValueKind.Empty: number = 0.0; return true;
             case FormulaValueKind.Boolean: number = BooleanValue ? 1.0 : 0.0; return true;
             case FormulaValueKind.Text:
-                return double.TryParse(TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number);
+                if (double.TryParse(TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number) &&
+                    double.IsFinite(number))
+                {
+                    return true;
+                }
+                number = 0.0;
+                return false;
             case FormulaValueKind.Array:
                 return AsScalar().TryAsNumber(out number);
             default:
@@ -554,6 +561,7 @@ public static partial class SpreadsheetFormulaEvaluator
     {
         XNamespace ns = wsDoc.Root?.Name.Namespace ?? SpreadsheetNs;
         var priorSpillRanges = new List<(int OriginRow, int OriginCol, A1Range Range)>();
+        ctx.TryGetSheet(sheetName, out WorksheetReadData? wsData);
         int currentRow = 0;
 
         foreach (XElement rowEl in wsDoc.Descendants(ns + "row"))
@@ -595,11 +603,22 @@ public static partial class SpreadsheetFormulaEvaluator
                     priorSpillRanges.Add((cellRow, cellCol, parsedOldRef));
                 }
 
+                string? effectiveFormula = fEl.Value;
+                if (string.IsNullOrEmpty(effectiveFormula) &&
+                    wsData is not null &&
+                    wsData.GetCell(cellRow, cellCol) is { HasFormula: true } parsedCell)
+                {
+                    effectiveFormula = parsedCell.Formula;
+                }
+
                 XElement? existingV = cellEl.Element(ns + "v");
                 bool hasExistingCache = existingV is not null && !string.IsNullOrEmpty(existingV.Value);
-                if (hasExistingCache && ExcelFormulaXmlCompatibility.ContainsExternalWorkbookReference(fEl.Value))
+                if (hasExistingCache &&
+                    !string.IsNullOrEmpty(effectiveFormula) &&
+                    ExcelFormulaXmlCompatibility.ContainsExternalWorkbookReference(effectiveFormula))
                 {
-                    // Preserve valid cached <v> for external workbook references ([Book.xlsx]Sheet1!A1).
+                    // Preserve valid cached <v> for external workbook references ([Book.xlsx]Sheet1!A1),
+                    // including slave shared formula cells (<f t="shared" si="0"/>) whose XML text is empty.
                     continue;
                 }
 

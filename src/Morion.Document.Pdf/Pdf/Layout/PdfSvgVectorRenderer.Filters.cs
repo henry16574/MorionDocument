@@ -247,7 +247,8 @@ internal static partial class PdfSvgVectorRenderer
                 double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
                 double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double g) &&
                 double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) &&
-                double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double a))
+                double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double a) &&
+                double.IsFinite(r) && double.IsFinite(g) && double.IsFinite(b) && double.IsFinite(a))
             {
                 byte rb = (byte)Math.Clamp(Math.Round(r), 0, 255);
                 byte gb = (byte)Math.Clamp(Math.Round(g), 0, 255);

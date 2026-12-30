@@ -209,6 +209,10 @@ internal static class PresentationSupportXmlWriter
 
     public static XDocument BuildThemeXml(PresentationThemeBuilder theme)
     {
+        string headingFont = OoxmlXmlSecurity.StripInvalidXmlChars(theme.HeadingFontName);
+        string bodyFont = OoxmlXmlSecurity.StripInvalidXmlChars(theme.BodyFontName);
+        string eaFont = OoxmlXmlSecurity.StripInvalidXmlChars(theme.EastAsiaFontName);
+
         XDocument doc;
         if (theme.SourceTheme is { } src)
         {
@@ -216,7 +220,7 @@ internal static class PresentationSupportXmlWriter
                 .Primary(theme.PrimaryColorHex)
                 .Accent(theme.AccentColorHex)
                 .Canvas(theme.BackgroundColorHex)
-                .Fonts(theme.HeadingFontName, theme.BodyFontName, theme.EastAsiaFontName, src.Typography.MonoFont)
+                .Fonts(headingFont, bodyFont, eaFont, src.Typography.MonoFont)
                 .Build();
             doc = OoxmlThemeXmlCodec.BuildDrawingMlThemeXml(effective);
         }
@@ -240,13 +244,13 @@ internal static class PresentationSupportXmlWriter
             var fontScheme = new XElement(A_fontScheme,
                 new XAttribute("name", "MorionFluentFonts"),
                 new XElement(A_majorFont,
-                    new XElement(A_latin, new XAttribute("typeface", theme.HeadingFontName)),
-                    new XElement(A_ea, new XAttribute("typeface", theme.EastAsiaFontName)),
-                    new XElement(A_cs, new XAttribute("typeface", theme.HeadingFontName))),
+                    new XElement(A_latin, new XAttribute("typeface", headingFont)),
+                    new XElement(A_ea, new XAttribute("typeface", eaFont)),
+                    new XElement(A_cs, new XAttribute("typeface", headingFont))),
                 new XElement(A_minorFont,
-                    new XElement(A_latin, new XAttribute("typeface", theme.BodyFontName)),
-                    new XElement(A_ea, new XAttribute("typeface", theme.EastAsiaFontName)),
-                    new XElement(A_cs, new XAttribute("typeface", theme.BodyFontName))));
+                    new XElement(A_latin, new XAttribute("typeface", bodyFont)),
+                    new XElement(A_ea, new XAttribute("typeface", eaFont)),
+                    new XElement(A_cs, new XAttribute("typeface", bodyFont))));
 
             XElement fmtScheme = PresentationExtendedXmlWriter.BuildFullFormatScheme("MorionFluentFmt");
 

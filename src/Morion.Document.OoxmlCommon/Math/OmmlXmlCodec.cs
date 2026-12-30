@@ -54,6 +54,8 @@ public static partial class OmmlXmlCodec
     private static readonly XName M_sup = M + "sup";
     private static readonly XName M_limLow = M + "limLow";
     private static readonly XName M_limLowPr = M + "limLowPr";
+    private static readonly XName M_limUpp = M + "limUpp";
+    private static readonly XName M_limUppPr = M + "limUppPr";
     private static readonly XName M_lim = M + "lim";
     private static readonly XName M_nary = M + "nary";
     private static readonly XName M_naryPr = M + "naryPr";
@@ -125,12 +127,14 @@ public static partial class OmmlXmlCodec
     private readonly struct RunStyleContext
     {
         public readonly bool IncludeWordRunProperties;
+        public readonly bool AllowWordRunProperties;
         public readonly string HalfPt;
         public readonly string? NormalizedColorHex;
 
-        public RunStyleContext(bool includeWordRunProperties, string halfPt, string? normalizedColorHex)
+        public RunStyleContext(bool includeWordRunProperties, bool allowWordRunProperties, string halfPt, string? normalizedColorHex)
         {
             IncludeWordRunProperties = includeWordRunProperties;
+            AllowWordRunProperties = allowWordRunProperties;
             HalfPt = halfPt;
             NormalizedColorHex = normalizedColorHex;
         }
@@ -154,7 +158,8 @@ public static partial class OmmlXmlCodec
         string? normColor = null;
         if (effectiveIncludeWordRPr)
         {
-            int halfPtInt = (int)System.Math.Round((opts.FontSizePt > 0 ? opts.FontSizePt : 14.0) * 2.0);
+            double fontPt = double.IsFinite(opts.FontSizePt) && opts.FontSizePt > 0 ? opts.FontSizePt : 14.0;
+            int halfPtInt = (int)System.Math.Round(fontPt * 2.0);
             halfPt = (uint)halfPtInt < (uint)CachedHalfPtStrings.Length
                 ? CachedHalfPtStrings[halfPtInt]
                 : halfPtInt.ToString(CultureInfo.InvariantCulture);
@@ -164,7 +169,7 @@ public static partial class OmmlXmlCodec
             }
         }
 
-        var ctx = new RunStyleContext(effectiveIncludeWordRPr, halfPt, normColor);
+        var ctx = new RunStyleContext(effectiveIncludeWordRPr, includeWordRunProperties, halfPt, normColor);
 
         var oMath = new XElement(M_oMath);
         if (mode == MathDisplayMode.Inline)
@@ -199,7 +204,7 @@ public static partial class OmmlXmlCodec
         string? colorHex = null)
     {
         ArgumentNullException.ThrowIfNull(root);
-        double resolvedSize = fontSizePt > 0 ? fontSizePt : 18.0;
+        double resolvedSize = double.IsFinite(fontSizePt) && fontSizePt > 0 ? fontSizePt : 18.0;
         var opts = new MathEquationOptions(
             DisplayMode: MathDisplayMode.Display,
             Alignment: TextAlignment.Center,
@@ -368,20 +373,27 @@ public static partial class OmmlXmlCodec
 
             case MathNaryNode nary:
             {
-                if (nary.OperatorSymbol == "lim")
+                string safeOp = SanitizeOmmlAttrChar(nary.OperatorSymbol);
+                if (!IsSingleUnicodeScalar(safeOp))
                 {
+                    XElement current = BuildMathRun(safeOp, MathTokenKind.FunctionName, in ctx);
                     if (nary.LowerLimit is not null)
                     {
                         var limLow = new XElement(M_limLow, new XElement(M_limLowPr));
-                        limLow.Add(BuildArgElement(M_e, LimFunctionToken, in ctx));
+                        limLow.Add(new XElement(M_e, current));
                         limLow.Add(BuildArgElement(M_lim, nary.LowerLimit, in ctx));
-                        container.Add(limLow);
-                    }
-                    else
-                    {
-                        container.Add(BuildMathRun("lim", MathTokenKind.FunctionName, in ctx));
+                        current = limLow;
                     }
 
+                    if (nary.UpperLimit is not null)
+                    {
+                        var limUpp = new XElement(M_limUpp, new XElement(M_limUppPr));
+                        limUpp.Add(new XElement(M_e, current));
+                        limUpp.Add(BuildArgElement(M_lim, nary.UpperLimit, in ctx));
+                        current = limUpp;
+                    }
+
+                    container.Add(current);
                     if (nary.Body is not null)
                     {
                         AppendChildren(container, nary.Body, in ctx);
@@ -390,7 +402,7 @@ public static partial class OmmlXmlCodec
                     break;
                 }
 
-                var naryPr = new XElement(M_naryPr, new XElement(M_chr, new XAttribute(M_val, nary.OperatorSymbol)));
+                var naryPr = new XElement(M_naryPr, new XElement(M_chr, new XAttribute(M_val, safeOp)));
                 naryPr.Add(new XElement(M_limLoc, new XAttribute(M_val, nary.LimitsAboveBelow ? "undOvr" : "subSup")));
                 if (nary.LowerLimit is null) naryPr.Add(new XElement(M_subHide, new XAttribute(M_val, "1")));
                 if (nary.UpperLimit is null) naryPr.Add(new XElement(M_supHide, new XAttribute(M_val, "1")));
@@ -412,13 +424,13 @@ public static partial class OmmlXmlCodec
 
             case MathDelimiterNode delim:
             {
-                var dPr = new XElement(M_dPr, new XElement(M_begChr, new XAttribute(M_val, delim.OpenSymbol ?? string.Empty)));
+                var dPr = new XElement(M_dPr, new XElement(M_begChr, new XAttribute(M_val, SanitizeOmmlSingleChar(delim.OpenSymbol))));
                 if (delim.Separator is not null)
                 {
-                    dPr.Add(new XElement(M_sepChr, new XAttribute(M_val, delim.Separator)));
+                    dPr.Add(new XElement(M_sepChr, new XAttribute(M_val, SanitizeOmmlSingleChar(delim.Separator))));
                 }
 
-                dPr.Add(new XElement(M_endChr, new XAttribute(M_val, delim.CloseSymbol ?? string.Empty)));
+                dPr.Add(new XElement(M_endChr, new XAttribute(M_val, SanitizeOmmlSingleChar(delim.CloseSymbol))));
 
                 var dEl = new XElement(M_d, dPr);
                 if (delim.Items.Count == 0)
@@ -523,6 +535,29 @@ public static partial class OmmlXmlCodec
         }
     }
 
+    private static string SanitizeOmmlAttrChar(string? raw) =>
+        string.IsNullOrEmpty(raw) ? string.Empty : OoxmlXmlSecurity.StripInvalidXmlChars(raw);
+
+    private static string SanitizeOmmlSingleChar(string? raw)
+    {
+        string clean = SanitizeOmmlAttrChar(raw);
+        if (clean.Length <= 1)
+        {
+            return clean;
+        }
+
+        if (char.IsHighSurrogate(clean[0]) && char.IsLowSurrogate(clean[1]))
+        {
+            return clean.Length == 2 ? clean : clean[..2];
+        }
+
+        return clean[..1];
+    }
+
+    private static bool IsSingleUnicodeScalar(string s) =>
+        (s.Length == 1 && !char.IsSurrogate(s[0])) ||
+        (s.Length == 2 && char.IsHighSurrogate(s[0]) && char.IsLowSurrogate(s[1]));
+
     private static XElement BuildArgElement(XName name, MathNode child, in RunStyleContext ctx)
     {
         var el = new XElement(name);
@@ -562,6 +597,8 @@ public static partial class OmmlXmlCodec
         var r = new XElement(M_r);
         if (isNormalText)
         {
+            // Per ECMA-376 §22.1.2.90 CT_RPR, <m:nor> and <m:sty> are mutually exclusive;
+            // bold/italic on normal math text is carried in <w:rPr> (or <a:rPr> in PowerPoint).
             r.Add(new XElement(M_rPr, new XElement(M_nor)));
         }
         else if (isBold || isItalic)
@@ -584,6 +621,23 @@ public static partial class OmmlXmlCodec
 
             wRPr.Add(new XElement(W_sz, new XAttribute(W_val, ctx.HalfPt)));
             r.Add(wRPr);
+        }
+        else if (isNormalText && (isBold || isItalic))
+        {
+            if (ctx.AllowWordRunProperties)
+            {
+                var wRPr = new XElement(W_rPr);
+                if (isBold) wRPr.Add(new XElement(W_b));
+                if (isItalic) wRPr.Add(new XElement(W_i));
+                r.Add(wRPr);
+            }
+            else
+            {
+                var aRPr = new XElement(A_rPr);
+                if (isBold) aRPr.Add(new XAttribute("b", "1"));
+                if (isItalic) aRPr.Add(new XAttribute("i", "1"));
+                r.Add(aRPr);
+            }
         }
 
         if (text.Length == 1)

@@ -79,7 +79,7 @@ public static partial class PresentationReader
         {
             foreach (XElement g in guideLst.Elements().Where(e => e.Name.LocalName == "guide"))
             {
-                bool isHorz = !string.Equals((string?)g.Attribute("orient"), "vert", StringComparison.OrdinalIgnoreCase);
+                bool isHorz = string.Equals((string?)g.Attribute("orient"), "horz", StringComparison.OrdinalIgnoreCase);
                 int pos = int.TryParse((string?)g.Attribute("pos"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : 0;
                 guides.Add(new PresentationViewGuide(isHorz, pos));
             }
@@ -261,9 +261,60 @@ public static partial class PresentationReader
         return list;
     }
 
+    internal static string ResolvePrimaryMasterPartPath(Dictionary<string, XDocument> xmlDocs)
+    {
+        if (xmlDocs.TryGetValue("ppt/presentation.xml", out XDocument? presDoc) && presDoc.Root is not null)
+        {
+            Dictionary<string, (string Type, string Target, bool IsExternal)> presRels = LoadPartRels(xmlDocs, "ppt/presentation.xml");
+            XElement? firstMasterId = presDoc.Root
+                .Elements().FirstOrDefault(e => e.Name.LocalName == "sldMasterIdLst")
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "sldMasterId");
+            string? masterRid = (string?)firstMasterId?.Attribute(R + "id")
+                ?? (string?)firstMasterId?.Attributes().FirstOrDefault(a => a.Name.LocalName == "id" && a.Name.Namespace == R);
+            if (!string.IsNullOrEmpty(masterRid) &&
+                presRels.TryGetValue(masterRid, out var masterRel) &&
+                !masterRel.IsExternal &&
+                xmlDocs.ContainsKey(masterRel.Target))
+            {
+                return masterRel.Target;
+            }
+        }
+
+        if (xmlDocs.ContainsKey("ppt/slideMasters/slideMaster1.xml"))
+        {
+            return "ppt/slideMasters/slideMaster1.xml";
+        }
+
+        return xmlDocs.Keys
+            .Where(k => k.StartsWith("ppt/slideMasters/", StringComparison.OrdinalIgnoreCase) &&
+                        k.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault() ?? "ppt/slideMasters/slideMaster1.xml";
+    }
+
+    internal static string ResolvePrimaryThemePartPath(Dictionary<string, XDocument> xmlDocs)
+    {
+        string primaryMaster = ResolvePrimaryMasterPartPath(xmlDocs);
+        string? masterTheme = PresentationPlaceholderResolver.ResolveRelatedPart(
+            xmlDocs, primaryMaster, PresentationPlaceholderResolver.RelTheme);
+        if (!string.IsNullOrEmpty(masterTheme) && xmlDocs.ContainsKey(masterTheme))
+        {
+            return masterTheme;
+        }
+
+        string? fallbackMasterTheme = PresentationPlaceholderResolver.ResolveRelatedPart(
+            xmlDocs, "ppt/slideMasters/slideMaster1.xml", PresentationPlaceholderResolver.RelTheme);
+        if (!string.IsNullOrEmpty(fallbackMasterTheme) && xmlDocs.ContainsKey(fallbackMasterTheme))
+        {
+            return fallbackMasterTheme;
+        }
+
+        return "ppt/theme/theme1.xml";
+    }
+
     private static PresentationReadThemeInfo? ReadThemeInfo(Dictionary<string, XDocument> xmlDocs)
     {
-        const string themePart = "ppt/theme/theme1.xml";
+        string themePart = ResolvePrimaryThemePartPath(xmlDocs);
         if (!xmlDocs.TryGetValue(themePart, out XDocument? doc) || doc.Root is null) return null;
 
         XElement? objDef = doc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "objectDefaults");
@@ -344,7 +395,11 @@ public static partial class PresentationReader
 
         string? ccFrom = PresentationSchemeColorHelper.ResolveColorElementHex(clrChange?.Elements().FirstOrDefault(e => e.Name.LocalName == "clrFrom"), schemeColors);
         string? ccTo = PresentationSchemeColorHelper.ResolveColorElementHex(clrChange?.Elements().FirstOrDefault(e => e.Name.LocalName == "clrTo"), schemeColors);
-        bool? ccUseA = clrChange is not null ? ((string?)clrChange.Attribute("useA") is "1" or "true") : null;
+        bool? ccUseA = clrChange is not null
+            ? !((string?)clrChange.Attribute("useA") is { } useAVal &&
+                (string.Equals(useAVal, "0", StringComparison.Ordinal) ||
+                 string.Equals(useAVal, "false", StringComparison.OrdinalIgnoreCase)))
+            : null;
 
         return new PresentationReadImageColorTransforms(thresh, grayscl is not null, bright, contrast, duo1, duo2, ccFrom, ccTo, ccUseA);
     }
@@ -427,7 +482,7 @@ public static partial class PresentationReader
 
         int? numCol = int.TryParse((string?)bodyPr.Attribute("numCol"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int nc) ? nc : null;
         double? spcCol = long.TryParse((string?)bodyPr.Attribute("spcCol"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long sc) ? Math.Round(sc / EmusPerInch, 4) : null;
-        double? rot = double.TryParse((string?)bodyPr.Attribute("rot"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) ? Math.Round(r / 60000.0, 2) : null;
+        double? rot = double.TryParse((string?)bodyPr.Attribute("rot"), NumberStyles.Float, CultureInfo.InvariantCulture, out double r) && double.IsFinite(r) ? Math.Round(r / 60000.0, 2) : null;
         bool? fromWordArt = ParseOptionalBool((string?)bodyPr.Attribute("fromWordArt"));
         bool? upright = ParseOptionalBool((string?)bodyPr.Attribute("upright"));
 
@@ -542,12 +597,12 @@ public static partial class PresentationReader
     }
 
     private static double? ParsePercentThousandths(string? raw) =>
-        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)
             ? Math.Round(v / 1000.0, 2)
             : null;
 
     private static double? ParseEmuToPt(string? raw) =>
-        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)
             ? Math.Round(v / EmusPerPt, 2)
             : null;
 
@@ -573,9 +628,13 @@ public static partial class PresentationReader
         if (sx is null) return null;
         if (double.TryParse((string?)sx.Attribute("n"), NumberStyles.Float, CultureInfo.InvariantCulture, out double n) &&
             double.TryParse((string?)sx.Attribute("d"), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) &&
-            d > 0.0)
+            double.IsFinite(n) && double.IsFinite(d) && n >= 0.0 && d > 0.0)
         {
-            return (int)Math.Round((n / d) * 100.0);
+            double pct = Math.Round((n / d) * 100.0);
+            if (double.IsFinite(pct) && pct >= 0.0 && pct <= int.MaxValue)
+            {
+                return (int)pct;
+            }
         }
 
         return null;

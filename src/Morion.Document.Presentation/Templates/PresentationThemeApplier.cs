@@ -174,7 +174,8 @@ internal static class PresentationThemeApplier
         XElement fillElem;
         if (!string.IsNullOrWhiteSpace(theme.Styles.DefaultSlideGradientEndHex))
         {
-            double normDeg = ((theme.Styles.DefaultSlideGradientAngle % 360.0) + 360.0) % 360.0;
+            double deg = double.IsFinite(theme.Styles.DefaultSlideGradientAngle) ? theme.Styles.DefaultSlideGradientAngle : 0.0;
+            double normDeg = ((deg % 360.0) + 360.0) % 360.0;
             int ang = (int)Math.Round(normDeg * 60000.0) % 21600000;
             fillElem = new XElement(A + "gradFill",
                 new XElement(A + "gsLst",

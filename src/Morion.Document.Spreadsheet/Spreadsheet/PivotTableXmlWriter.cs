@@ -95,10 +95,11 @@ internal static class PivotTableXmlWriter
         axisFieldSet.UnionWith(colIndices);
         axisFieldSet.UnionWith(filterIndices);
 
+        bool isDate1904 = workbook.UseDate1904System;
         var fieldColumns = new List<CacheFieldData>(dbFieldCount);
         for (int f = 0; f < dbFieldCount; f++)
         {
-            fieldColumns.Add(AnalyzeColumn(sourceSheet, r1 + 1, r2, c1 + f, headers[f], axisFieldSet.Contains(f), evaluatedFormulas));
+            fieldColumns.Add(AnalyzeColumn(sourceSheet, r1 + 1, r2, c1 + f, headers[f], axisFieldSet.Contains(f), isDate1904, evaluatedFormulas));
         }
 
         int cacheId = pivotNumber;
@@ -111,7 +112,7 @@ internal static class PivotTableXmlWriter
             pivot, sourceSheet.Name, fieldColumns, calcFieldIndices, recordCount, recordsRid, styles, s, r);
         pkg.AddXmlPart(cacheDefPart, cacheDefDoc, CtPivotCacheDef);
 
-        XDocument cacheRecDoc = BuildCacheRecordsXml(sourceSheet, r1 + 1, r2, c1, fieldColumns, recordCount, s, r, evaluatedFormulas);
+        XDocument cacheRecDoc = BuildCacheRecordsXml(sourceSheet, r1 + 1, r2, c1, fieldColumns, recordCount, s, r, isDate1904, evaluatedFormulas);
         pkg.AddXmlPart(cacheRecPart, cacheRecDoc, CtPivotCacheRecords);
 
         XDocument pivotDoc = BuildPivotTableXml(
@@ -155,6 +156,7 @@ internal static class PivotTableXmlWriter
         int col,
         string header,
         bool isAxisField,
+        bool isDate1904,
         IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas)
     {
         bool hasString = false;
@@ -178,7 +180,7 @@ internal static class PivotTableXmlWriter
                 continue;
             }
 
-            (CellKind kind, string str, double num, bool b) = ResolveCacheCellValue(sourceSheet.Name, r, col, cell, evaluatedFormulas);
+            (CellKind kind, string str, double num, bool b) = ResolveCacheCellValue(sourceSheet.Name, r, col, cell, isDate1904, evaluatedFormulas);
             switch (kind)
             {
                 case CellKind.Number:
@@ -408,6 +410,7 @@ internal static class PivotTableXmlWriter
         int recordCount,
         XNamespace s,
         XNamespace r,
+        bool isDate1904,
         IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas)
     {
         var root = new XElement(s + "pivotCacheRecords",
@@ -429,7 +432,7 @@ internal static class PivotTableXmlWriter
                     continue;
                 }
 
-                (CellKind kind, string str, double num, bool b) = ResolveCacheCellValue(sourceSheet.Name, row, col, cell, evaluatedFormulas);
+                (CellKind kind, string str, double num, bool b) = ResolveCacheCellValue(sourceSheet.Name, row, col, cell, isDate1904, evaluatedFormulas);
                 if (kind == CellKind.Blank)
                 {
                     rEl.Add(new XElement(s + "m"));
@@ -471,13 +474,17 @@ internal static class PivotTableXmlWriter
         int row,
         int col,
         SpreadsheetCellBuilder cell,
+        bool isDate1904,
         IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas)
     {
         switch (cell.ValueKind)
         {
             case SpreadsheetCellValueKind.Number:
-                return double.IsFinite(cell.NumericValue)
-                    ? (CellKind.Number, string.Empty, cell.NumericValue, false)
+                double numValue = isDate1904 && cell.RawDateValue.HasValue
+                    ? ExcelDateHelper.ToExcelSerial(cell.RawDateValue.Value, isDate1904: true)
+                    : cell.NumericValue;
+                return double.IsFinite(numValue)
+                    ? (CellKind.Number, string.Empty, numValue, false)
                     : (CellKind.Blank, string.Empty, 0, false);
             case SpreadsheetCellValueKind.Boolean:
                 return (CellKind.Bool, string.Empty, 0, cell.BoolValue);

@@ -59,15 +59,15 @@ public static class PdfPlaceholders
 
     /// <summary>Returns a deterministic sample sentence selected by <paramref name="index"/>.</summary>
     public static string Sentence(int index = 0) =>
-        SampleSentences[Math.Abs(index) % SampleSentences.Length];
+        SampleSentences[(int)(Math.Abs((long)index) % SampleSentences.Length)];
 
     /// <summary>Returns a short deterministic label string selected by <paramref name="index"/>.</summary>
     public static string Label(int index = 0) =>
-        string.Create(CultureInfo.InvariantCulture, $"Placeholder Item {(Math.Abs(index) % 99) + 1}");
+        string.Create(CultureInfo.InvariantCulture, $"Placeholder Item {(Math.Abs((long)index) % 99) + 1}");
 
     /// <summary>Returns a deterministic 6-digit RGB hex accent color from the Fluent palette.</summary>
     public static string ColorHex(int index = 0) =>
-        SampleColors[Math.Abs(index) % SampleColors.Length];
+        SampleColors[(int)(Math.Abs((long)index) % SampleColors.Length)];
 
     /// <summary>Generates a deterministic, valid RGBA PNG image placeholder without any external imaging library.</summary>
     public static byte[] ImagePng(

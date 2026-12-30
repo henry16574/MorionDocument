@@ -38,7 +38,8 @@ internal static partial class WordExtendedParityXmlWriter
     {
         bool modern = ctx.HasModernComments || ctx.RichComments.Count > 0;
         var root = new XElement(W + "comments",
-            new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName));
         if (modern)
         {
             root.Add(
@@ -79,24 +80,33 @@ internal static partial class WordExtendedParityXmlWriter
                 p)));
         }
 
-        foreach (WordRichCommentEntry entry in ctx.RichComments)
+        string prevPart = ctx.CurrentPartPath;
+        ctx.CurrentPartPath = "word/comments.xml";
+        try
         {
-            var commentEl = new XElement(W + "comment",
-                new XAttribute(W + "id", entry.Id.ToString(CultureInfo.InvariantCulture)),
-                new XAttribute(W + "author", OoxmlXmlSecurity.StripInvalidXmlChars(entry.Author)),
-                new XAttribute(W + "date", entry.DateUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)),
-                new XAttribute(W + "initials", OoxmlXmlSecurity.StripInvalidXmlChars(entry.Initials)));
-
-            for (int i = 0; i < entry.Paragraphs.Count; i++)
+            foreach (WordRichCommentEntry entry in ctx.RichComments)
             {
-                XElement pElem = WordXmlWriter.BuildParagraphElement(entry.Paragraphs[i], ctx.Document);
-                string pId = i == entry.Paragraphs.Count - 1 ? entry.ParaId : ctx.AllocateParaId();
-                pElem.Add(new XAttribute(W14 + "paraId", pId), new XAttribute(W14 + "textId", "77777777"));
-                EnsureAnnotationStyleAndRef(pElem, i == 0, "CommentText", "CommentReference", "annotationRef");
-                commentEl.Add(pElem);
-            }
+                var commentEl = new XElement(W + "comment",
+                    new XAttribute(W + "id", entry.Id.ToString(CultureInfo.InvariantCulture)),
+                    new XAttribute(W + "author", OoxmlXmlSecurity.StripInvalidXmlChars(entry.Author)),
+                    new XAttribute(W + "date", entry.DateUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)),
+                    new XAttribute(W + "initials", OoxmlXmlSecurity.StripInvalidXmlChars(entry.Initials)));
 
-            ordered.Add((entry.Id, commentEl));
+                for (int i = 0; i < entry.Paragraphs.Count; i++)
+                {
+                    XElement pElem = WordXmlWriter.BuildParagraphElement(entry.Paragraphs[i], ctx.Document, ctx: ctx);
+                    string pId = i == entry.Paragraphs.Count - 1 ? entry.ParaId : ctx.AllocateParaId();
+                    pElem.Add(new XAttribute(W14 + "paraId", pId), new XAttribute(W14 + "textId", "77777777"));
+                    EnsureAnnotationStyleAndRef(pElem, i == 0, "CommentText", "CommentReference", "annotationRef");
+                    commentEl.Add(pElem);
+                }
+
+                ordered.Add((entry.Id, commentEl));
+            }
+        }
+        finally
+        {
+            ctx.CurrentPartPath = prevPart;
         }
 
         ordered.Sort(static (a, b) => a.Id.CompareTo(b.Id));
@@ -186,6 +196,106 @@ internal static partial class WordExtendedParityXmlWriter
         }
     }
 
+    public static void FlushModernCommentAndPeoplePartsToTemplatePackage(WordBuildContext ctx, Templates.TemplatePackage pkg)
+    {
+        if (ctx.RichComments.Count > 0)
+        {
+            XDocument exDoc = GetOrCreateTemplatePart(pkg, "word/commentsExtended.xml", W15 + "commentsEx", "w15", W15.NamespaceName, CommentsExtendedContentType, RelCommentsExtended, "commentsExtended.xml");
+            XDocument idsDoc = GetOrCreateTemplatePart(pkg, "word/commentsIds.xml", W16Cid + "commentsIds", "w16cid", W16Cid.NamespaceName, CommentsIdsContentType, RelCommentsIds, "commentsIds.xml");
+            XDocument cexDoc = GetOrCreateTemplatePart(pkg, "word/commentsExtensible.xml", W16Cex + "commentsExtensible", "w16cex", W16Cex.NamespaceName, CommentsExtensibleContentType, RelCommentsExtensible, "commentsExtensible.xml");
+
+            foreach (WordRichCommentEntry entry in ctx.RichComments)
+            {
+                var exEl = new XElement(W15 + "commentEx", new XAttribute(W15 + "paraId", entry.ParaId));
+                if (!string.IsNullOrEmpty(entry.ParentParaId))
+                {
+                    exEl.Add(new XAttribute(W15 + "paraIdParent", entry.ParentParaId));
+                }
+
+                exEl.Add(new XAttribute(W15 + "done", entry.IsResolved ? "1" : "0"));
+                exDoc.Root!.Add(exEl);
+
+                idsDoc.Root!.Add(new XElement(W16Cid + "commentId",
+                    new XAttribute(W16Cid + "paraId", entry.ParaId),
+                    new XAttribute(W16Cid + "durableId", entry.DurableId)));
+
+                cexDoc.Root!.Add(new XElement(W16Cex + "commentExtensible",
+                    new XAttribute(W16Cex + "durableId", entry.DurableId),
+                    new XAttribute(W16Cex + "dateUtc", entry.DateUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))));
+            }
+        }
+
+        if (ctx.Document.People.Count > 0 || ctx.RichComments.Count > 0)
+        {
+            XDocument peopleDoc = GetOrCreateTemplatePart(pkg, "word/people.xml", W15 + "people", "w15", W15.NamespaceName, PeopleContentType, RelPeople, "people.xml");
+            var existingAuthors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (XElement existing in peopleDoc.Root!.Elements(W15 + "person"))
+            {
+                string? author = (string?)existing.Attribute(W15 + "author");
+                if (!string.IsNullOrWhiteSpace(author))
+                {
+                    existingAuthors.Add(author);
+                }
+            }
+
+            var peopleMap = new Dictionary<string, WordPersonEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (WordPersonEntry p in ctx.Document.People)
+            {
+                peopleMap[p.Author] = p;
+            }
+
+            foreach (WordRichCommentEntry c in ctx.RichComments)
+            {
+                if (!peopleMap.ContainsKey(c.Author))
+                {
+                    peopleMap[c.Author] = new WordPersonEntry(c.Author, c.UserId, c.ProviderId);
+                }
+            }
+
+            foreach (WordPersonEntry person in peopleMap.Values)
+            {
+                string cleanAuthor = OoxmlXmlSecurity.StripInvalidXmlChars(person.Author);
+                if (!existingAuthors.Add(cleanAuthor))
+                {
+                    continue;
+                }
+
+                var personEl = new XElement(W15 + "person", new XAttribute(W15 + "author", cleanAuthor));
+                if (!string.IsNullOrWhiteSpace(person.UserId))
+                {
+                    personEl.Add(new XElement(W15 + "presenceInfo",
+                        new XAttribute(W15 + "providerId", string.IsNullOrWhiteSpace(person.ProviderId) ? "None" : OoxmlXmlSecurity.StripInvalidXmlChars(person.ProviderId)),
+                        new XAttribute(W15 + "userId", OoxmlXmlSecurity.StripInvalidXmlChars(person.UserId))));
+                }
+
+                peopleDoc.Root.Add(personEl);
+            }
+        }
+    }
+
+    private static XDocument GetOrCreateTemplatePart(
+        Templates.TemplatePackage pkg,
+        string partPath,
+        XName rootName,
+        string nsPrefix,
+        string nsUri,
+        string contentType,
+        string relType,
+        string relTarget)
+    {
+        if (!pkg.XmlParts.TryGetValue(partPath, out XDocument? doc) || doc.Root is null)
+        {
+            doc = new XDocument(
+                new XDeclaration("1.0", "utf-8", "yes"),
+                new XElement(rootName, new XAttribute(XNamespace.Xmlns + nsPrefix, nsUri)));
+            pkg.XmlParts[partPath] = doc;
+        }
+
+        pkg.SetOverrideContentType(partPath, contentType);
+        WordAdvancedXmlWriter.EnsureTemplateDocumentRelationship(pkg, relType, relTarget);
+        return doc;
+    }
+
     public static XDocument BuildCombinedNotesXml(
         WordBuildContext ctx,
         bool isEndnote)
@@ -220,18 +330,27 @@ internal static partial class WordExtendedParityXmlWriter
                         new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), " " + clean))))));
         }
 
-        foreach (WordRichNoteEntry entry in richList)
+        string prevPart = ctx.CurrentPartPath;
+        ctx.CurrentPartPath = isEndnote ? "word/endnotes.xml" : "word/footnotes.xml";
+        try
         {
-            var noteEl = new XElement(W + itemName,
-                new XAttribute(W + "id", entry.Id.ToString(CultureInfo.InvariantCulture)));
-            for (int i = 0; i < entry.Paragraphs.Count; i++)
+            foreach (WordRichNoteEntry entry in richList)
             {
-                XElement pElem = WordXmlWriter.BuildParagraphElement(entry.Paragraphs[i], ctx.Document);
-                EnsureAnnotationStyleAndRef(pElem, i == 0, paraStyle, refStyle, refElem, addLeadingSpace: true);
-                noteEl.Add(pElem);
-            }
+                var noteEl = new XElement(W + itemName,
+                    new XAttribute(W + "id", entry.Id.ToString(CultureInfo.InvariantCulture)));
+                for (int i = 0; i < entry.Paragraphs.Count; i++)
+                {
+                    XElement pElem = WordXmlWriter.BuildParagraphElement(entry.Paragraphs[i], ctx.Document, ctx: ctx);
+                    EnsureAnnotationStyleAndRef(pElem, i == 0, paraStyle, refStyle, refElem, addLeadingSpace: true);
+                    noteEl.Add(pElem);
+                }
 
-            ordered.Add((entry.Id, noteEl));
+                ordered.Add((entry.Id, noteEl));
+            }
+        }
+        finally
+        {
+            ctx.CurrentPartPath = prevPart;
         }
 
         ordered.Sort(static (a, b) => a.Id.CompareTo(b.Id));
@@ -505,7 +624,8 @@ internal static partial class WordExtendedParityXmlWriter
                 pkg.AddBinaryPart(mediaPath, imgBytes, imgInfo.Extension, imgInfo.ContentType);
                 string imgRid = pkg.AddRelationship("word/numbering.xml", RelImage, string.Create(CultureInfo.InvariantCulture, $"media/picBullet{pbId}.{imgInfo.Extension}"));
 
-                string ptStr = Math.Max(4.0, def.PictureBulletSizePt).ToString("0.##", CultureInfo.InvariantCulture);
+                double safeBulletPt = double.IsFinite(def.PictureBulletSizePt) ? Math.Clamp(def.PictureBulletSizePt, 4.0, 10_000.0) : 10.0;
+                string ptStr = safeBulletPt.ToString("0.##", CultureInfo.InvariantCulture);
                 picBulletElems.Add(new XElement(W + "numPicBullet",
                     new XAttribute(W + "numPicBulletId", pbId.ToString(CultureInfo.InvariantCulture)),
                     new XElement(W + "pict",
@@ -526,7 +646,8 @@ internal static partial class WordExtendedParityXmlWriter
                 numFmtEl.Add(new XAttribute(W + "format", OoxmlXmlSecurity.StripInvalidXmlChars(def.CustomFormatPattern)));
             }
 
-            int indentTwips = OoxmlUnits.PointsToTwips(Math.Max(18.0, def.IndentLeftPt));
+            double safeIndentPt = double.IsFinite(def.IndentLeftPt) ? Math.Clamp(def.IndentLeftPt, 18.0, 100_000_000.0) : 36.0;
+            int indentTwips = OoxmlUnits.PointsToTwips(safeIndentPt);
             var lvlEl = new XElement(W + "lvl",
                 new XAttribute(W + "ilvl", "0"),
                 new XElement(W + "start", new XAttribute(W + "val", Math.Max(0, def.StartAt).ToString(CultureInfo.InvariantCulture))),
@@ -616,9 +737,10 @@ internal static partial class WordExtendedParityXmlWriter
             case WordLegacyFormFieldKind.CheckBox:
             {
                 var cb = new XElement(W + "checkBox");
-                if (field.CheckBoxSizePt.HasValue && field.CheckBoxSizePt.Value > 0)
+                if (field.CheckBoxSizePt is { } cbSizePt && double.IsFinite(cbSizePt) && cbSizePt > 0.0)
                 {
-                    cb.Add(new XElement(W + "size", new XAttribute(W + "val", OoxmlUnits.PointsToHalfPoints(field.CheckBoxSizePt.Value).ToString(CultureInfo.InvariantCulture))));
+                    int halfPoints = OoxmlUnits.PointsToHalfPoints(Math.Min(cbSizePt, 100_000_000.0));
+                    cb.Add(new XElement(W + "size", new XAttribute(W + "val", halfPoints.ToString(CultureInfo.InvariantCulture))));
                 }
                 else
                 {

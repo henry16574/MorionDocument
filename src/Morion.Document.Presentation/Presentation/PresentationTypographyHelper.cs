@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Morion.Document.Presentation;
 
@@ -25,14 +26,51 @@ internal static class PresentationTypographyHelper
     /// </summary>
     public static int ComputeRoundRectAdj(double widthInches, double heightInches, double cornerRadiusPt)
     {
-        if (cornerRadiusPt <= 0.0)
+        if (double.IsNaN(cornerRadiusPt) || cornerRadiusPt <= 0.0 ||
+            !double.IsFinite(widthInches) || !double.IsFinite(heightInches))
         {
             return 0;
         }
 
+        if (double.IsPositiveInfinity(cornerRadiusPt))
+        {
+            return 50000;
+        }
+
         double minDimInches = Math.Max(0.01, Math.Min(widthInches, heightInches));
         double radiusInches = cornerRadiusPt / 72.0;
-        return Math.Clamp((int)Math.Round((radiusInches / minDimInches) * 100000.0), 0, 50000);
+        double scaled = Math.Clamp((radiusInches / minDimInches) * 100000.0, 0.0, 50000.0);
+        return (int)Math.Round(scaled);
+    }
+
+    internal static void ThrowIfNotFinite(
+        double value,
+        [CallerArgumentExpression(nameof(value))] string? paramName = null)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be a finite number.");
+        }
+    }
+
+    internal static void ThrowIfNotFinitePositive(
+        double value,
+        [CallerArgumentExpression(nameof(value))] string? paramName = null)
+    {
+        if (!double.IsFinite(value) || value <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be a finite positive number.");
+        }
+    }
+
+    internal static void ThrowIfNotFiniteNonNegative(
+        double value,
+        [CallerArgumentExpression(nameof(value))] string? paramName = null)
+    {
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be a finite non-negative number.");
+        }
     }
 
     /// <summary>
@@ -72,7 +110,11 @@ internal static class PresentationTypographyHelper
     {
         if (!string.IsNullOrWhiteSpace(explicitLanguage))
         {
-            return explicitLanguage.Trim();
+            string clean = OoxmlXmlSecurity.StripInvalidXmlChars(explicitLanguage).Trim();
+            if (clean.Length > 0)
+            {
+                return clean;
+            }
         }
 
         return ContainsCjk(text) ? "zh-TW" : fallback;

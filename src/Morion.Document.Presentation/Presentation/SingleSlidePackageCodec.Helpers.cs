@@ -157,9 +157,38 @@ public static partial class SingleSlidePackageCodec
     private static bool IsPresentationOrOtherSlidePart(string partPath, string currentSlidePart)
     {
         if (string.Equals(partPath, MainPart, StringComparison.OrdinalIgnoreCase)) return true;
-        return partPath.StartsWith("ppt/slides/slide", StringComparison.OrdinalIgnoreCase) &&
+        return partPath.StartsWith("ppt/slides/", StringComparison.OrdinalIgnoreCase) &&
+               !partPath.StartsWith("ppt/slides/_rels/", StringComparison.OrdinalIgnoreCase) &&
                partPath.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) &&
                !string.Equals(partPath, currentSlidePart, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void RemapDiagramDataModelExtRelIds(
+        TemplatePackage pkg,
+        IReadOnlyList<string> diagramDataParts,
+        Dictionary<string, string> ridMap)
+    {
+        if (ridMap.Count == 0 || diagramDataParts.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < diagramDataParts.Count; i++)
+        {
+            if (!pkg.XmlParts.TryGetValue(diagramDataParts[i], out XDocument? dmDoc) || dmDoc.Root is null)
+            {
+                continue;
+            }
+
+            foreach (XElement ext in dmDoc.Root.Descendants().Where(e => e.Name.LocalName == "dataModelExt"))
+            {
+                string? oldDspRid = (string?)ext.Attribute("relId");
+                if (!string.IsNullOrEmpty(oldDspRid) && ridMap.TryGetValue(oldDspRid, out string? newDspRid))
+                {
+                    ext.SetAttributeValue("relId", newDspRid);
+                }
+            }
+        }
     }
 
     private static bool IsStructuralRelType(string? relType) =>
@@ -265,11 +294,13 @@ public static partial class SingleSlidePackageCodec
         throw new InvalidDataException($"Referenced part '{normSrc}' was not found in source package.");
     }
 
-    private static string CopyArbitraryPartRecursiveToTemplatePackage(
+    internal static string CopyArbitraryPartRecursiveToTemplatePackage(
         TemplatePackage srcPkg,
         TemplatePackage dstPkg,
         string srcPartPath,
-        Dictionary<string, string> copiedPartMap)
+        Dictionary<string, string> copiedPartMap,
+        string currentSlidePart = "",
+        string? dstSlidePart = null)
     {
         string normSrc = TemplatePackage.NormalizePartPath(srcPartPath);
         if (copiedPartMap.TryGetValue(normSrc, out string? existingDst))
@@ -320,9 +351,36 @@ public static partial class SingleSlidePackageCodec
                     if (string.IsNullOrEmpty(subTarget)) continue;
 
                     string resolvedSub = OoxmlPackageValidator.ResolveTargetPath(srcDir, subTarget);
+                    if (IsPresentationOrOtherSlidePart(resolvedSub, currentSlidePart))
+                    {
+                        rel.Remove();
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(currentSlidePart) &&
+                        string.Equals(resolvedSub, currentSlidePart, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(dstSlidePart))
+                        {
+                            rel.SetAttributeValue("Target", TemplatePackage.BuildRelativeTarget(dstDir, dstSlidePart));
+                        }
+                        else
+                        {
+                            rel.Remove();
+                        }
+
+                        continue;
+                    }
+
+                    if (OoxmlFormatCatalog.IsMacroPartName(resolvedSub))
+                    {
+                        throw new NotSupportedException($"Macro part '{resolvedSub}' is not permitted.");
+                    }
+
                     if (srcPkg.XmlParts.ContainsKey(resolvedSub) || srcPkg.BinaryParts.ContainsKey(resolvedSub))
                     {
-                        string dstSub = CopyArbitraryPartRecursiveToTemplatePackage(srcPkg, dstPkg, resolvedSub, copiedPartMap);
+                        string dstSub = CopyArbitraryPartRecursiveToTemplatePackage(
+                            srcPkg, dstPkg, resolvedSub, copiedPartMap, currentSlidePart, dstSlidePart);
                         rel.SetAttributeValue("Target", TemplatePackage.BuildRelativeTarget(dstDir, dstSub));
                     }
                     else
@@ -413,7 +471,9 @@ public static partial class SingleSlidePackageCodec
         string srcPart,
         string dstPart,
         XDocument dstDoc,
-        Dictionary<string, string> copiedPartMap)
+        Dictionary<string, string> copiedPartMap,
+        string currentSlidePart = "",
+        string? dstSlidePart = null)
     {
         string relsPath = TemplatePackage.BuildRelsPath(srcPart);
         if (!srcPkg.XmlParts.TryGetValue(relsPath, out XDocument? relsDoc) || relsDoc.Root is null) return;
@@ -446,10 +506,12 @@ public static partial class SingleSlidePackageCodec
             else if (!IsStructuralRelType(type))
             {
                 string resolved = OoxmlPackageValidator.ResolveTargetPath(srcDir, target);
-                if (!OoxmlFormatCatalog.IsMacroPartName(resolved) &&
+                if (!IsPresentationOrOtherSlidePart(resolved, currentSlidePart) &&
+                    !OoxmlFormatCatalog.IsMacroPartName(resolved) &&
                     (srcPkg.XmlParts.ContainsKey(resolved) || srcPkg.BinaryParts.ContainsKey(resolved)))
                 {
-                    string dstSub = CopyArbitraryPartRecursiveToTemplatePackage(srcPkg, dstPkg, resolved, copiedPartMap);
+                    string dstSub = CopyArbitraryPartRecursiveToTemplatePackage(
+                        srcPkg, dstPkg, resolved, copiedPartMap, currentSlidePart, dstSlidePart);
                     ridMap[id] = dstPkg.AddRelationship(dstPart, type, TemplatePackage.BuildRelativeTarget(dstDir, dstSub));
                 }
                 else

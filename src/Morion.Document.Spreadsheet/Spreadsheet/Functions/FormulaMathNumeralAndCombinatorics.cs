@@ -41,9 +41,10 @@ internal static class FormulaMathNumeralAndCombinatorics
 
     private static FormulaValue FactScalar(double x)
     {
-        if (x < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int n = (int)Math.Truncate(x);
-        if (n > 170) return FormulaValue.FromError(FormulaValue.NumError);
+        if (x < 0.0 || !double.IsFinite(x)) return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(x);
+        if (nt > 170.0) return FormulaValue.FromError(FormulaValue.NumError);
+        int n = (int)nt;
         double res = 1.0;
         for (int i = 2; i <= n; i++) res *= i;
         return FormulaValue.FromNumber(res);
@@ -51,8 +52,10 @@ internal static class FormulaMathNumeralAndCombinatorics
 
     private static FormulaValue FactDoubleScalar(double x)
     {
-        if (x < -1.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int n = (int)Math.Truncate(x);
+        if (x < -1.0 || !double.IsFinite(x)) return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(x);
+        if (nt > 301.0) return FormulaValue.FromError(FormulaValue.NumError);
+        int n = (int)nt;
         if (n <= 0) return FormulaValue.FromNumber(1.0);
         double res = 1.0;
         for (int i = n; i >= 2; i -= 2)
@@ -65,30 +68,37 @@ internal static class FormulaMathNumeralAndCombinatorics
 
     private static FormulaValue CombinScalar(double nd, double kd)
     {
-        if (nd < 0.0 || kd < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int n = (int)Math.Truncate(nd);
-        int k = (int)Math.Truncate(kd);
-        if (k > n) return FormulaValue.FromError(FormulaValue.NumError);
-        return FormulaValue.FromNumber(ComputeCombin(n, k));
+        if (nd < 0.0 || kd < 0.0 || !double.IsFinite(nd) || !double.IsFinite(kd))
+            return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(nd);
+        double kt = Math.Truncate(kd);
+        if (kt > nt || nt >= 9007199254740992.0) return FormulaValue.FromError(FormulaValue.NumError);
+        return FormulaValue.FromNumber(ComputeCombin((long)nt, (long)kt));
     }
 
     private static FormulaValue CombinAScalar(double nd, double kd)
     {
-        if (nd < 0.0 || kd < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int n = (int)Math.Truncate(nd);
-        int k = (int)Math.Truncate(kd);
-        if (n == 0 && k == 0) return FormulaValue.FromNumber(1.0);
-        if (n == 0) return FormulaValue.FromError(FormulaValue.NumError);
-        return FormulaValue.FromNumber(ComputeCombin(n + k - 1, k));
+        if (nd < 0.0 || kd < 0.0 || !double.IsFinite(nd) || !double.IsFinite(kd))
+            return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(nd);
+        double kt = Math.Truncate(kd);
+        if (nt == 0.0 && kt == 0.0) return FormulaValue.FromNumber(1.0);
+        if (nt == 0.0) return FormulaValue.FromError(FormulaValue.NumError);
+        if (kt == 0.0 || nt == 1.0) return FormulaValue.FromNumber(1.0);
+        if (nt >= 4_503_599_627_370_496.0 || kt >= 4_503_599_627_370_496.0)
+            return FormulaValue.FromError(FormulaValue.NumError);
+        long n = (long)nt;
+        long k = (long)kt;
+        return FormulaValue.FromNumber(ComputeCombin(n + k - 1L, k));
     }
 
-    internal static double ComputeCombin(int n, int k)
+    internal static double ComputeCombin(long n, long k)
     {
         if (k < 0 || k > n) return double.NaN;
         k = Math.Min(k, n - k);
         if (k == 0) return 1.0;
         double res = 1.0;
-        for (int i = 1; i <= k; i++)
+        for (long i = 1; i <= k; i++)
         {
             res = res * (n - k + i) / i;
             if (double.IsInfinity(res)) return double.NaN;
@@ -98,12 +108,17 @@ internal static class FormulaMathNumeralAndCombinatorics
 
     private static FormulaValue PermutScalar(double nd, double kd)
     {
-        if (nd < 0.0 || kd < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int n = (int)Math.Truncate(nd);
-        int k = (int)Math.Truncate(kd);
-        if (k > n) return FormulaValue.FromError(FormulaValue.NumError);
+        if (nd < 0.0 || kd < 0.0 || !double.IsFinite(nd) || !double.IsFinite(kd))
+            return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(nd);
+        double kt = Math.Truncate(kd);
+        if (kt > nt) return FormulaValue.FromError(FormulaValue.NumError);
+        if (kt == 0.0) return FormulaValue.FromNumber(1.0);
+        if (nt >= 9007199254740992.0) return FormulaValue.FromError(FormulaValue.NumError);
+        long n = (long)nt;
+        long k = (long)kt;
         double res = 1.0;
-        for (int i = 0; i < k; i++)
+        for (long i = 0; i < k; i++)
         {
             res *= (n - i);
             if (double.IsInfinity(res)) return FormulaValue.FromError(FormulaValue.NumError);
@@ -113,11 +128,14 @@ internal static class FormulaMathNumeralAndCombinatorics
 
     private static FormulaValue PermutAScalar(double nd, double kd)
     {
-        if (nd < 0.0 || kd < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-        long n = (long)Math.Truncate(nd);
-        long k = (long)Math.Truncate(kd);
-        if (n == 0 && k == 0) return FormulaValue.FromNumber(1.0);
-        return FormulaValue.FromNumber(Math.Pow(n, k));
+        if (nd < 0.0 || kd < 0.0 || !double.IsFinite(nd) || !double.IsFinite(kd))
+            return FormulaValue.FromError(FormulaValue.NumError);
+        double nt = Math.Truncate(nd);
+        double kt = Math.Truncate(kd);
+        if (nt == 0.0 && kt == 0.0) return FormulaValue.FromNumber(1.0);
+        if (kt == 0.0 || nt == 1.0) return FormulaValue.FromNumber(1.0);
+        if (nt == 0.0) return FormulaValue.FromNumber(0.0);
+        return FormulaValue.FromNumber(Math.Pow(nt, kt));
     }
 
     private static FormulaValue FnGcd(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -171,11 +189,12 @@ internal static class FormulaMathNumeralAndCombinatorics
         if (nums.Count == 0) return FormulaValue.FromError(FormulaValue.ValueError);
 
         double result = 1.0;
-        int runningSum = 0;
+        long runningSum = 0;
         for (int i = 0; i < nums.Count; i++)
         {
-            if (nums[i] < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
-            int k = (int)Math.Truncate(nums[i]);
+            if (nums[i] < 0.0 || nums[i] >= 9007199254740992.0) return FormulaValue.FromError(FormulaValue.NumError);
+            long k = (long)Math.Truncate(nums[i]);
+            if (runningSum > long.MaxValue - k) return FormulaValue.FromError(FormulaValue.NumError);
             runningSum += k;
             double c = ComputeCombin(runningSum, k);
             if (double.IsNaN(c)) return FormulaValue.FromError(FormulaValue.NumError);
@@ -216,8 +235,9 @@ internal static class FormulaMathNumeralAndCombinatorics
     {
         if (args.Count is < 1 or > 2) return FormulaValue.FromError(FormulaValue.ValueError);
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double nd, out FormulaValue? err)) return err!.Value;
-        int num = (int)Math.Truncate(nd);
-        if (num is < 0 or > 3999) return FormulaValue.FromError(FormulaValue.ValueError);
+        double nt = Math.Truncate(nd);
+        if (nt is < 0.0 or > 3999.0 || !double.IsFinite(nt)) return FormulaValue.FromError(FormulaValue.ValueError);
+        int num = (int)nt;
 
         int form = 0;
         if (args.Count == 2 && args[1] is not FormulaOmittedArgumentExpression)
@@ -226,9 +246,13 @@ internal static class FormulaMathNumeralAndCombinatorics
             if (fv.Kind == FormulaValueKind.Array) fv = fv.AsScalar();
             if (fv.IsError) return fv;
             if (fv.Kind == FormulaValueKind.Boolean) form = fv.BooleanValue ? 0 : 4;
-            else if (fv.TryAsNumber(out double fd)) form = (int)Math.Truncate(fd);
+            else if (fv.TryAsNumber(out double fd))
+            {
+                double ft = Math.Truncate(fd);
+                if (ft is < 0.0 or > 4.0 || !double.IsFinite(ft)) return FormulaValue.FromError(FormulaValue.ValueError);
+                form = (int)ft;
+            }
             else return FormulaValue.FromError(FormulaValue.ValueError);
-            if (form is < 0 or > 4) return FormulaValue.FromError(FormulaValue.ValueError);
         }
 
         if (num == 0) return FormulaValue.FromText(string.Empty);
@@ -300,8 +324,9 @@ internal static class FormulaMathNumeralAndCombinatorics
         }
 
         if (nd < 0.0 || nd >= 9007199254740992.0) return FormulaValue.FromError(FormulaValue.NumError);
-        int radix = (int)Math.Truncate(rd);
-        if (radix is < 2 or > 36) return FormulaValue.FromError(FormulaValue.NumError);
+        double rt = Math.Truncate(rd);
+        if (rt is < 2.0 or > 36.0 || !double.IsFinite(rt)) return FormulaValue.FromError(FormulaValue.NumError);
+        int radix = (int)rt;
 
         long n = (long)Math.Truncate(nd);
         Span<char> buf = stackalloc char[64];
@@ -331,8 +356,9 @@ internal static class FormulaMathNumeralAndCombinatorics
         if (tv.IsError) return tv;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double rd, out FormulaValue? err)) return err!.Value;
 
-        int radix = (int)Math.Truncate(rd);
-        if (radix is < 2 or > 36) return FormulaValue.FromError(FormulaValue.NumError);
+        double rt = Math.Truncate(rd);
+        if (rt is < 2.0 or > 36.0 || !double.IsFinite(rt)) return FormulaValue.FromError(FormulaValue.NumError);
+        int radix = (int)rt;
 
         ReadOnlySpan<char> text = tv.AsString().AsSpan().Trim();
         if (text.Length > 255) return FormulaValue.FromError(FormulaValue.ValueError);

@@ -143,7 +143,7 @@ public sealed class PdfMultiColumnBuilder
     /// <summary>Sets horizontal spacing between adjacent columns in points.</summary>
     public PdfMultiColumnBuilder Spacing(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(pt);
         _spacingPt = pt;
         return this;
     }
@@ -178,7 +178,7 @@ public sealed class PdfInlinedBuilder
     /// <summary>Sets horizontal and vertical spacing between wrapped items.</summary>
     public PdfInlinedBuilder Spacing(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(pt);
         _horizontalSpacingPt = pt;
         _verticalSpacingPt = pt;
         return this;
@@ -187,7 +187,7 @@ public sealed class PdfInlinedBuilder
     /// <summary>Sets horizontal spacing between items on the same row.</summary>
     public PdfInlinedBuilder HorizontalSpacing(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(pt);
         _horizontalSpacingPt = pt;
         return this;
     }
@@ -195,7 +195,7 @@ public sealed class PdfInlinedBuilder
     /// <summary>Sets vertical spacing between wrapped rows.</summary>
     public PdfInlinedBuilder VerticalSpacing(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(pt);
         _verticalSpacingPt = pt;
         return this;
     }

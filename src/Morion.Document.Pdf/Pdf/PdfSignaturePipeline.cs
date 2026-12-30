@@ -128,19 +128,22 @@ internal static class PdfSignaturePipeline
         else
         {
             int newAfObjId = nextId++;
+            PdfDict? inlineAf = catalogDict.TryGet("AcroForm", out PdfObject? rawInlineAf)
+                ? doc.ResolveDict(rawInlineAf)
+                : null;
             var fields = new List<PdfObject>();
-            if (catalogDict.TryGet("AcroForm", out PdfObject? rawInlineAf) && doc.ResolveDict(rawInlineAf) is { } inlineAf &&
+            if (inlineAf is not null &&
                 inlineAf.TryGet("Fields", out PdfObject? rawInlineFields) && doc.ResolveArray(rawInlineFields) is { } inlineArr)
             {
                 fields.AddRange(inlineArr.Items);
             }
             fields.Add(new PdfIndirectRef(sigWidgetObjId));
 
-            var afEntries = new Dictionary<string, PdfObject>(StringComparer.Ordinal)
-            {
-                ["Fields"] = new PdfArray(fields),
-                ["SigFlags"] = new PdfNumber(3, IsInteger: true)
-            };
+            var afEntries = inlineAf is not null
+                ? new Dictionary<string, PdfObject>(inlineAf.Entries, StringComparer.Ordinal)
+                : new Dictionary<string, PdfObject>(StringComparer.Ordinal);
+            afEntries["Fields"] = new PdfArray(fields);
+            afEntries["SigFlags"] = new PdfNumber(3, IsInteger: true);
             updates[newAfObjId] = PdfObjectSerializer.SerializeObjectBytes(new PdfDict(afEntries));
 
             var catEntries = new Dictionary<string, PdfObject>(catalogDict.Entries, StringComparer.Ordinal)
@@ -297,7 +300,7 @@ internal static class PdfSignaturePipeline
         {
             foreach (PdfObject fieldItem in fieldsArr.Items)
             {
-                CollectSignatureEntriesFromField(pdfBytes, doc, fieldItem, parentName: null, visitedFieldObjs, visitedSigObjs, results, depth: 0);
+                CollectSignatureEntriesFromField(pdfBytes, doc, fieldItem, parentName: null, inheritedFt: null, visitedFieldObjs, visitedSigObjs, results, depth: 0);
             }
         }
 
@@ -308,7 +311,7 @@ internal static class PdfSignaturePipeline
                 continue;
             foreach (PdfObject annotItem in annotsArr.Items)
             {
-                CollectSignatureEntriesFromField(pdfBytes, doc, annotItem, parentName: null, visitedFieldObjs, visitedSigObjs, results, depth: 0);
+                CollectSignatureEntriesFromField(pdfBytes, doc, annotItem, parentName: null, inheritedFt: null, visitedFieldObjs, visitedSigObjs, results, depth: 0);
             }
         }
 
@@ -320,6 +323,7 @@ internal static class PdfSignaturePipeline
         PdfReaderDocument doc,
         PdfObject rawField,
         string? parentName,
+        string? inheritedFt,
         HashSet<int> visitedFieldObjs,
         HashSet<int> visitedSigObjs,
         List<PdfParsedSignatureEntry> results,
@@ -335,8 +339,9 @@ internal static class PdfSignaturePipeline
         string fullName = string.IsNullOrEmpty(parentName)
             ? (ownName ?? "Signature")
             : (string.IsNullOrEmpty(ownName) ? parentName : $"{parentName}.{ownName}");
+        string? effectiveFt = fieldDict.GetName("FT") ?? inheritedFt;
 
-        if (string.Equals(fieldDict.GetName("FT"), "Sig", StringComparison.Ordinal) &&
+        if (string.Equals(effectiveFt, "Sig", StringComparison.Ordinal) &&
             fieldDict.TryGet("V", out PdfObject? rawSig))
         {
             int sigObjId = rawSig is PdfIndirectRef sr ? sr.ObjectNumber : -1;
@@ -350,7 +355,7 @@ internal static class PdfSignaturePipeline
         if (fieldDict.TryGet("Kids", out PdfObject? rawKids) && doc.ResolveArray(rawKids) is { } kidsArr)
         {
             foreach (PdfObject kid in kidsArr.Items)
-                CollectSignatureEntriesFromField(pdfBytes, doc, kid, fullName, visitedFieldObjs, visitedSigObjs, results, depth + 1);
+                CollectSignatureEntriesFromField(pdfBytes, doc, kid, fullName, effectiveFt, visitedFieldObjs, visitedSigObjs, results, depth + 1);
         }
     }
 
@@ -501,7 +506,10 @@ internal static class PdfSignaturePipeline
         bool isDocTimestamp = string.Equals(sigType, "DocTimeStamp", StringComparison.Ordinal) ||
                               string.Equals(subFilter, "ETSI.RFC3161", StringComparison.Ordinal);
 
-        if (!isDocTimestamp && !string.Equals(sigType, "Sig", StringComparison.Ordinal))
+        if (!isDocTimestamp && sigType is not null && !string.Equals(sigType, "Sig", StringComparison.Ordinal))
+            return null;
+
+        if (!isDocTimestamp && sigType is null && (!sigDict.ContainsKey("ByteRange") || !sigDict.ContainsKey("Contents")))
             return null;
 
         string filter = sigDict.GetName("Filter") ?? string.Empty;

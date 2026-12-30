@@ -70,6 +70,7 @@ internal sealed class WordBuildContext
     {
         _package = package ?? throw new ArgumentNullException(nameof(package));
         Document = document;
+        ReserveExplicitCommentIds(document);
     }
 
     public WordBuildContext(Morion.Document.Templates.TemplatePackage templatePackage, WordDocumentBuilder document)
@@ -77,6 +78,7 @@ internal sealed class WordBuildContext
         _templatePackage = templatePackage ?? throw new ArgumentNullException(nameof(templatePackage));
         Document = document;
         InitializeCountersFromTemplatePackage(templatePackage);
+        ReserveExplicitCommentIds(document);
     }
 
     public OpcPackageWriter Package => _package ?? throw new InvalidOperationException("WordBuildContext is backed by a TemplatePackage, not an OpcPackageWriter.");
@@ -86,6 +88,11 @@ internal sealed class WordBuildContext
     public bool IsHeaderOrFooterPart =>
         CurrentPartPath.StartsWith("word/header", StringComparison.OrdinalIgnoreCase) ||
         CurrentPartPath.StartsWith("word/footer", StringComparison.OrdinalIgnoreCase);
+    public bool IsNoteOrCommentPart =>
+        string.Equals(CurrentPartPath, "word/footnotes.xml", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(CurrentPartPath, "word/endnotes.xml", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(CurrentPartPath, "word/comments.xml", StringComparison.OrdinalIgnoreCase);
+    public bool DisallowsNestedAnnotations => IsHeaderOrFooterPart || IsNoteOrCommentPart;
     public bool NeedsUpdateFields { get; set; }
     public bool HasEvenAndOddHeaders { get; set; }
     public int NextBookmarkId { get; set; } = 1;
@@ -109,6 +116,10 @@ internal sealed class WordBuildContext
     private HashSet<string>? _allocatedBookmarkNames;
     private HashSet<string>? _partsNeedingRelNamespace;
     private HashSet<int>? _allocatedCommentIds;
+    private HashSet<int>? _reservedCommentIds;
+    private Dictionary<int, int>? _requestedToActualCommentId;
+    private HashSet<string>? _usedParaIds;
+    private HashSet<string>? _usedDurableIds;
     private Dictionary<int, string>? _commentIdToParaId;
     private List<(int Id, string Text)>? _footnotes;
     private List<(int Id, string Text)>? _endnotes;
@@ -133,11 +144,116 @@ internal sealed class WordBuildContext
     public bool HasEndnotes => _endnotes is { Count: > 0 } || _richEndnotes is { Count: > 0 };
     public bool HasComments => _comments is { Count: > 0 } || _richComments is { Count: > 0 };
 
+    public void ReserveCommentId(int id)
+    {
+        if (id > 0)
+        {
+            (_reservedCommentIds ??= new HashSet<int>()).Add(id);
+        }
+    }
+
+    public void ReserveExplicitCommentIdsFromParagraph(WordParagraphBuilder p)
+    {
+        if (p.HasSinglePlainText || p.HasNoRuns)
+        {
+            return;
+        }
+
+        if (p.HasSingleRun)
+        {
+            WordRunBuilder? single = p.SingleRun;
+            if (single is { Kind: WordRunKind.RichCommentRange, ExplicitCommentId: int explicitId })
+            {
+                ReserveCommentId(explicitId);
+            }
+
+            return;
+        }
+
+        List<WordRunBuilder> runs = p.Runs;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            WordRunBuilder run = runs[i];
+            if (run.Kind == WordRunKind.RichCommentRange && run.ExplicitCommentId.HasValue)
+            {
+                ReserveCommentId(run.ExplicitCommentId.Value);
+            }
+        }
+    }
+
+    private void ReserveExplicitCommentIds(WordDocumentBuilder doc)
+    {
+        List<WordBlock> blocks = doc.Blocks;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            switch (blocks[i])
+            {
+                case WordParagraphBlock pb:
+                    ReserveExplicitCommentIdsFromParagraph(pb.Paragraph);
+                    break;
+                case WordTableBlock tb:
+                    ReserveExplicitCommentIdsFromTable(tb.Table);
+                    break;
+                case WordContentControlBlock cb:
+                    ReserveExplicitCommentIdsFromParagraphList(cb.Control.RichParagraphs);
+                    ReserveExplicitCommentIdsFromParagraphList(cb.Control.RepeatingItemParagraphs);
+                    break;
+                case WordDrawingShapeBlock sb:
+                    ReserveExplicitCommentIdsFromParagraphList(sb.Shape.Paragraphs);
+                    break;
+                case WordDrawingShapeGroupBlock gb:
+                    for (int s = 0; s < gb.Group.Shapes.Count; s++)
+                    {
+                        ReserveExplicitCommentIdsFromParagraphList(gb.Group.Shapes[s].Paragraphs);
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void ReserveExplicitCommentIdsFromParagraphList(IReadOnlyList<WordParagraphBuilder> paragraphs)
+    {
+        for (int i = 0; i < paragraphs.Count; i++)
+        {
+            ReserveExplicitCommentIdsFromParagraph(paragraphs[i]);
+        }
+    }
+
+    private void ReserveExplicitCommentIdsFromTable(WordTableBuilder table)
+    {
+        List<WordTableRowBuilder> rows = table.Rows;
+        for (int r = 0; r < rows.Count; r++)
+        {
+            if (rows[r].HasPlainCellsOnly)
+            {
+                continue;
+            }
+
+            List<WordTableCellBuilder> cells = rows[r].Cells;
+            for (int c = 0; c < cells.Count; c++)
+            {
+                WordTableCellBuilder cell = cells[c];
+                ReserveExplicitCommentIdsFromParagraphList(cell.Paragraphs);
+                if (cell.OrderedBlocks is { Count: > 0 } ordered)
+                {
+                    for (int b = 0; b < ordered.Count; b++)
+                    {
+                        if (ordered[b] is WordTableBuilder nestedTable)
+                        {
+                            ReserveExplicitCommentIdsFromTable(nestedTable);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public int AllocateCommentId(int? preferredId = null)
     {
         _allocatedCommentIds ??= new HashSet<int>();
         if (preferredId.HasValue && preferredId.Value > 0 && _allocatedCommentIds.Add(preferredId.Value))
         {
+            _reservedCommentIds?.Remove(preferredId.Value);
             if (preferredId.Value >= NextCommentId)
             {
                 NextCommentId = preferredId.Value + 1;
@@ -146,17 +262,54 @@ internal sealed class WordBuildContext
             return preferredId.Value;
         }
 
-        while (!_allocatedCommentIds.Add(NextCommentId))
+        while (_allocatedCommentIds.Contains(NextCommentId) ||
+               (_reservedCommentIds is not null && _reservedCommentIds.Contains(NextCommentId)))
         {
             NextCommentId++;
         }
 
-        return NextCommentId++;
+        int allocated = NextCommentId++;
+        _allocatedCommentIds.Add(allocated);
+        return allocated;
     }
 
-    public string AllocateParaId() => (++NextParaIdSeed).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+    public void RecordRequestedCommentIdMapping(int requestedId, int actualId)
+    {
+        if (requestedId > 0 && actualId > 0)
+        {
+            (_requestedToActualCommentId ??= new Dictionary<int, int>())[requestedId] = actualId;
+        }
+    }
 
-    public string AllocateDurableId() => (++NextDurableIdSeed).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+    public int ResolveMappedCommentId(int requestedOrActualId) =>
+        _requestedToActualCommentId is not null &&
+        _requestedToActualCommentId.TryGetValue(requestedOrActualId, out int mapped)
+            ? mapped
+            : requestedOrActualId;
+
+    public string AllocateParaId()
+    {
+        while (true)
+        {
+            string candidate = (++NextParaIdSeed).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+            if (_usedParaIds is null || _usedParaIds.Add(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    public string AllocateDurableId()
+    {
+        while (true)
+        {
+            string candidate = (++NextDurableIdSeed).ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+            if (_usedDurableIds is null || _usedDurableIds.Add(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
 
     public string AllocateUniqueBookmarkName(string rawName)
     {
@@ -245,7 +398,11 @@ internal sealed class WordBuildContext
                 }
                 else if (local == "comment" && string.Equals(kvp.Key, "word/comments.xml", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (TryReadIntAttr(el, "id", out int cmId) && cmId > maxCm) maxCm = cmId;
+                    if (TryReadIntAttr(el, "id", out int cmId))
+                    {
+                        (_allocatedCommentIds ??= new HashSet<int>()).Add(cmId);
+                        if (cmId > maxCm) maxCm = cmId;
+                    }
                 }
                 else if (local is "docPr" or "cNvPr")
                 {
@@ -253,6 +410,27 @@ internal sealed class WordBuildContext
                     if (uint.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out uint dpId) && dpId > maxDocPr)
                     {
                         maxDocPr = dpId;
+                    }
+                }
+
+                if (kvp.Key.StartsWith("word/comments", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? paraId = ReadLocalAttr(el, "paraId");
+                    if (!string.IsNullOrWhiteSpace(paraId))
+                    {
+                        (_usedParaIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(paraId);
+                    }
+
+                    string? parentParaId = ReadLocalAttr(el, "paraIdParent");
+                    if (!string.IsNullOrWhiteSpace(parentParaId))
+                    {
+                        (_usedParaIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(parentParaId);
+                    }
+
+                    string? durableId = ReadLocalAttr(el, "durableId");
+                    if (!string.IsNullOrWhiteSpace(durableId))
+                    {
+                        (_usedDurableIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(durableId);
                     }
                 }
             }

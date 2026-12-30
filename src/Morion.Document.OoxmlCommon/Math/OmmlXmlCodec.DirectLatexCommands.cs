@@ -111,6 +111,13 @@ public static partial class OmmlXmlCodec
             char first = _src[_pos];
             if (!IsAsciiOrUnicodeLetter(first))
             {
+                if (char.IsHighSurrogate(first) && _pos + 1 < _src.Length && char.IsLowSurrogate(_src[_pos + 1]))
+                {
+                    string astralEsc = _src.Slice(_pos, 2).ToString();
+                    _pos += 2;
+                    return DirectAtom.Single(BuildMathRun(astralEsc, MathTokenKind.Operator, in _ctx, _bold, _italic));
+                }
+
                 _pos++;
                 return first switch
                 {
@@ -224,8 +231,10 @@ public static partial class OmmlXmlCodec
                         close = ReadDelimiterSymbol();
                     }
 
-                    var dPr = new XElement(M_dPr, new XElement(M_begChr, new XAttribute(M_val, open == "." ? string.Empty : open)));
-                    dPr.Add(new XElement(M_endChr, new XAttribute(M_val, close == "." ? string.Empty : close)));
+                    string safeOpen = open == "." ? string.Empty : SanitizeOmmlSingleChar(open);
+                    string safeClose = close == "." ? string.Empty : SanitizeOmmlSingleChar(close);
+                    var dPr = new XElement(M_dPr, new XElement(M_begChr, new XAttribute(M_val, safeOpen)));
+                    dPr.Add(new XElement(M_endChr, new XAttribute(M_val, safeClose)));
                     var dEl = new XElement(M_d, dPr);
                     dEl.Add(innerEl);
                     return DirectAtom.Single(dEl);
@@ -509,7 +518,15 @@ public static partial class OmmlXmlCodec
                     };
                 }
 
-                char esc = _src[_pos++];
+                char esc = _src[_pos];
+                if (char.IsHighSurrogate(esc) && _pos + 1 < _src.Length && char.IsLowSurrogate(_src[_pos + 1]))
+                {
+                    string astralEsc = _src.Slice(_pos, 2).ToString();
+                    _pos += 2;
+                    return astralEsc;
+                }
+
+                _pos++;
                 return esc switch
                 {
                     '{' => "{",

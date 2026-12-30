@@ -221,6 +221,7 @@ public sealed partial class StreamingWorkbookWriter : IDisposable
     private int _currentRowNumber;
     private long _totalRowsWritten;
     private bool _finished;
+    private bool _archiveDisposed;
     private bool _disposed;
 
     private StreamingWorkbookWriter(Stream outputStream, bool leaveOpen, StreamingWorkbookOptions options, bool saveAsTemplate)
@@ -472,6 +473,7 @@ public sealed partial class StreamingWorkbookWriter : IDisposable
         WriteContentTypesPart();
 
         _finished = true;
+        _archiveDisposed = true;
         _archive.Dispose();
     }
 
@@ -486,11 +488,34 @@ public sealed partial class StreamingWorkbookWriter : IDisposable
         finally
         {
             _disposed = true;
-            _activeSheetWriter?.Dispose();
-            _activeSheetWriter = null;
-            _activeSheetStream?.Dispose();
-            _activeSheetStream = null;
-            if (!_leaveOpen) _outputStream.Dispose();
+            try
+            {
+                try
+                {
+                    _activeSheetWriter?.Dispose();
+                }
+                finally
+                {
+                    _activeSheetWriter = null;
+                    _activeSheetStream?.Dispose();
+                    _activeSheetStream = null;
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (!_archiveDisposed)
+                    {
+                        _archiveDisposed = true;
+                        _archive.Dispose();
+                    }
+                }
+                finally
+                {
+                    if (!_leaveOpen) _outputStream.Dispose();
+                }
+            }
         }
     }
 

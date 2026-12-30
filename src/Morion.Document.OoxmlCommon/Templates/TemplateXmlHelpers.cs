@@ -322,9 +322,7 @@ internal sealed class TemplatePackage
     public static TemplatePackage Open(Stream stream, string requiredMainPart)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return Open(copy.ToArray(), requiredMainPart);
+        return Open(FlatOpcXmlConverter.ReadStreamBytes(stream), requiredMainPart);
     }
 
     private static TemplatePackage OpenArchive(Stream stream, string requiredMainPart)
@@ -552,10 +550,30 @@ internal sealed class TemplatePackage
                 }
 
                 string? target = (string?)rel.Attribute("Target");
-                if (!string.IsNullOrEmpty(target) &&
-                    string.Equals(OoxmlPackageValidator.ResolveTargetPath(sourceDir, target), oldPartPath, StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(target))
                 {
-                    rel.SetAttributeValue("Target", target.StartsWith('/') ? "/" + newPartPath : BuildRelativeTarget(sourceDir, newPartPath));
+                    string resolved = OoxmlPackageValidator.ResolveTargetPath(sourceDir, target);
+                    if (string.Equals(resolved, oldPartPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Uri.UnescapeDataString(resolved), oldPartPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(resolved, Uri.UnescapeDataString(oldPartPath), StringComparison.OrdinalIgnoreCase))
+                    {
+                        string updatedTarget = target.StartsWith('/') ? "/" + newPartPath : BuildRelativeTarget(sourceDir, newPartPath);
+                        if (target.Contains('%', StringComparison.Ordinal))
+                        {
+                            string[] segments = updatedTarget.Split('/');
+                            for (int i = 0; i < segments.Length; i++)
+                            {
+                                if (segments[i].Length > 0 && segments[i] != "." && segments[i] != "..")
+                                {
+                                    segments[i] = Uri.EscapeDataString(segments[i]);
+                                }
+                            }
+
+                            updatedTarget = string.Join('/', segments);
+                        }
+
+                        rel.SetAttributeValue("Target", updatedTarget);
+                    }
                 }
             }
         }
@@ -677,6 +695,7 @@ internal sealed class TemplatePackage
     public void Save(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        OoxmlFormatCatalog.ThrowIfMacroEnabled(path);
         string? dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir))
         {

@@ -154,8 +154,10 @@ public static partial class OoxmlPackageInspector
             return string.Empty;
         }
 
-        List<XElement> paragraphs = doc.Descendants().Where(e => e.Name.LocalName == "p").ToList();
-        int tables = doc.Descendants().Count(e => e.Name.LocalName == "tbl");
+        List<XElement> paragraphs = doc.Descendants()
+            .Where(e => e.Name.LocalName == "p" && !IsInsideMcFallback(e))
+            .ToList();
+        int tables = doc.Descendants().Count(e => e.Name.LocalName == "tbl" && !IsInsideMcFallback(e));
         int footnotes = xmlDocs.TryGetValue("word/footnotes.xml", out XDocument? fnDoc)
             ? fnDoc.Descendants().Count(e => e.Name.LocalName == "footnote" &&
                 (string?)e.Attributes().FirstOrDefault(a => a.Name.LocalName == "type") is not ("separator" or "continuationSeparator"))
@@ -217,7 +219,7 @@ public static partial class OoxmlPackageInspector
         {
             if (sb.Length > 0) sb.AppendLine();
             sb.AppendLine(CultureInfo.InvariantCulture, $"--- Slide {i + 1} ---");
-            foreach (XElement p in slides[i].Value.Descendants().Where(e => e.Name.LocalName == "p"))
+            foreach (XElement p in slides[i].Value.Descendants().Where(e => e.Name.LocalName == "p" && !IsInsideMcFallback(e)))
             {
                 string line = ExtractDirectParagraphText(p);
                 if (line.Length > 0)
@@ -239,7 +241,7 @@ public static partial class OoxmlPackageInspector
         {
             foreach (XElement si in sst.Root?.Elements().Where(e => e.Name.LocalName == "si") ?? Enumerable.Empty<XElement>())
             {
-                sharedStrings.Add(string.Concat(si.Descendants().Where(e => e.Name.LocalName == "t").Select(t => t.Value)));
+                sharedStrings.Add(ExtractSharedStringItemText(si));
             }
         }
 
@@ -277,7 +279,8 @@ public static partial class OoxmlPackageInspector
                     }
                     else if (t == "inlineStr")
                     {
-                        values.Add(string.Concat(c.Descendants().Where(e => e.Name.LocalName == "t").Select(x => x.Value)));
+                        XElement isEl = c.Elements().FirstOrDefault(e => e.Name.LocalName == "is") ?? c;
+                        values.Add(ExtractSharedStringItemText(isEl));
                     }
                     else if (!string.IsNullOrEmpty(v))
                     {
@@ -312,7 +315,7 @@ public static partial class OoxmlPackageInspector
                 continue;
             }
 
-            if (local == "Fallback")
+            if (local is "Fallback" or "del" or "moveFrom" or "rt")
             {
                 continue;
             }
@@ -463,5 +466,43 @@ public static partial class OoxmlPackageInspector
         }
 
         return int.MaxValue;
+    }
+
+    private static bool IsInsideMcFallback(XElement element)
+    {
+        for (XElement? cur = element.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur.Name.LocalName == "Fallback")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string ExtractSharedStringItemText(XElement si)
+    {
+        var sb = new StringBuilder();
+        foreach (XElement child in si.Elements())
+        {
+            string local = child.Name.LocalName;
+            if (local == "t")
+            {
+                sb.Append(child.Value);
+            }
+            else if (local == "r")
+            {
+                foreach (XElement sub in child.Elements())
+                {
+                    if (sub.Name.LocalName == "t")
+                    {
+                        sb.Append(sub.Value);
+                    }
+                }
+            }
+        }
+
+        return sb.ToString();
     }
 }

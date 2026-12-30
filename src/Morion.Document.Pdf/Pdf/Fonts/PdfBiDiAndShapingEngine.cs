@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace Morion.Document.Pdf.Fonts;
@@ -269,11 +270,16 @@ internal static class PdfBiDiAndShapingEngine
 
         var runes = new List<(int Cp, int Dir)>(logicalLine.Length);
         int baseDir = effective == PdfTextDirection.RightToLeft ? 1 : 0; // 0 = LTR, 1 = RTL
+        int prevResolvedDir = baseDir;
 
         foreach (Rune r in logicalLine.EnumerateRunes())
         {
-            int dir = ClassifyRuneDirection(r.Value, baseDir);
+            UnicodeCategory cat = Rune.GetUnicodeCategory(r);
+            int dir = cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark
+                ? prevResolvedDir
+                : ClassifyRuneDirection(r.Value, baseDir);
             runes.Add((r.Value, dir));
+            if (dir >= 0) prevResolvedDir = dir;
         }
 
         // Resolve neutral runs adjacent to identical strong types (simple UAX #9 W/N approximation)
@@ -324,10 +330,10 @@ internal static class PdfBiDiAndShapingEngine
 
     private static int ClassifyRuneDirection(int cp, int baseDir)
     {
+        if (IsArabicIndicDigit(cp)) return 0; // Arabic-Indic & Persian digits progress LTR inside RTL runs
         if (IsStrongRtl(cp)) return 1;
         if (IsStrongLtr(cp) || cp is >= '0' and <= '9') return 0;
         if (cp <= 0xFFFF && MirrorBrackets.ContainsKey((char)cp)) return -1;
-        if (cp is >= 0x0660 and <= 0x0669) return 0; // Arabic-Indic digits progress LTR inside RTL runs
         // Numeric separators and ASCII punctuation resolve neutrally between identical strong neighbors
         // so dates/decimals/codes (e.g. "2026-01-15", "12,345.67") stay intact LTR inside RTL text.
         if (cp is '.' or ',' or ':' or '/' or '-' or '+' or '%' or '\'' or '"' or '!' or '?' or ';' or '=' or '_' or '#' or '@' or '$' or '&' or '*' or '\\')
@@ -335,7 +341,11 @@ internal static class PdfBiDiAndShapingEngine
         return char.IsWhiteSpace((char)Math.Min(cp, 0xFFFF)) ? -1 : baseDir;
     }
 
+    private static bool IsArabicIndicDigit(int cp) =>
+        cp is (>= 0x0660 and <= 0x0669) or (>= 0x06F0 and <= 0x06F9);
+
     private static bool IsStrongRtl(int cp) =>
+        !IsArabicIndicDigit(cp) &&
         cp is (>= 0x0590 and <= 0x08FF)
            or (>= 0xFB1D and <= 0xFDFF)
            or (>= 0xFE70 and <= 0xFEFC);

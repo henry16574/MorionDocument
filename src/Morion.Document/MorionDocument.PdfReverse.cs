@@ -382,18 +382,8 @@ public static partial class MorionDocument
 
     #endregion
 
-    private static async Task<byte[]> ReadPdfReverseStreamAsync(Stream stream, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg) && ms.Position == 0)
-        {
-            return seg.ToArray();
-        }
-
-        using var copy = new MemoryStream();
-        await stream.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-        return copy.ToArray();
-    }
+    private static Task<byte[]> ReadPdfReverseStreamAsync(Stream stream, CancellationToken cancellationToken) =>
+        ReadStreamBytesAsync(stream, cancellationToken);
 
     private static async Task WritePdfReverseOutputAsync(string outputPath, byte[] bytes, CancellationToken cancellationToken)
     {

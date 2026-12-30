@@ -5,7 +5,7 @@ Standalone pure **.NET 10 NativeAOT** PDF 1.7 / 2.0 engine with **zero OOXML dep
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Pdf --version 1.0.0
+dotnet add package Morion.Document.Pdf --version 1.1.0
 ```
 
 - **Dependencies**: `Morion.Document.Core` only (**zero OOXML**, `0` external NuGet packages; standalone DLL total **`~1.86 MB`** / `1,899.5 KB`)

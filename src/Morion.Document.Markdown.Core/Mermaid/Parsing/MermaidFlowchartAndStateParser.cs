@@ -3,7 +3,7 @@ namespace Morion.Document.Markdown.Core.Mermaid.Parsing;
 /// <summary>
 /// 解析 Mermaid <c>flowchart</c>/<c>graph</c> 與 <c>stateDiagram</c>/<c>stateDiagram-v2</c> 語法。
 /// </summary>
-internal static class MermaidFlowchartAndStateParser
+internal static partial class MermaidFlowchartAndStateParser
 {
     private sealed class MutableSubgraph
     {
@@ -25,6 +25,7 @@ internal static class MermaidFlowchartAndStateParser
         var edges = new List<MermaidEdge>();
         var subgraphs = new List<MutableSubgraph>();
         var subgraphStack = new Stack<MutableSubgraph>();
+        var usedSubgraphIds = new HashSet<string>(StringComparer.Ordinal);
         var diagnostics = new List<string>();
         string? title = initialTitle;
         MermaidDirection rootDirection = direction;
@@ -80,6 +81,7 @@ internal static class MermaidFlowchartAndStateParser
                     MutableSubgraph sg = ParseSubgraphHeader(
                         trimmed[8..].Trim(),
                         subgraphStack.Count > 0 ? subgraphStack.Peek().Id : null,
+                        usedSubgraphIds,
                         ref autoSubgraphIndex);
                     subgraphs.Add(sg);
                     subgraphStack.Push(sg);
@@ -115,145 +117,12 @@ internal static class MermaidFlowchartAndStateParser
         };
     }
 
-    public static MermaidDiagramDocument ParseState(
-        string rawSource,
-        IReadOnlyList<string> lines,
-        MermaidDirection direction,
-        string? initialTitle)
-    {
-        var nodesById = new Dictionary<string, MermaidNode>(StringComparer.Ordinal);
-        var nodeOrder = new List<string>();
-        var edges = new List<MermaidEdge>();
-        var subgraphs = new List<MutableSubgraph>();
-        var subgraphStack = new Stack<MutableSubgraph>();
-        var diagnostics = new List<string>();
-        string? title = initialTitle;
-        MermaidDirection rootDirection = direction;
-        bool inMultilineNote = false;
-        int scopeCounter = 0;
-
-        for (int i = 1; i < lines.Count; i++)
-        {
-            string trimmed = lines[i].Trim();
-            if (trimmed.Length == 0)
-            {
-                continue;
-            }
-
-            if (inMultilineNote)
-            {
-                if (trimmed.Equals("end note", StringComparison.OrdinalIgnoreCase))
-                {
-                    inMultilineNote = false;
-                }
-
-                continue;
-            }
-
-            if (trimmed.StartsWith("note ", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!trimmed.Contains(':', StringComparison.Ordinal))
-                {
-                    inMultilineNote = true;
-                }
-
-                continue;
-            }
-
-            if (trimmed == "--" || trimmed.StartsWith("classDef ", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("style ", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (trimmed.StartsWith("title ", StringComparison.OrdinalIgnoreCase))
-            {
-                title = MermaidParser.StripQuotes(trimmed[6..].Trim());
-                continue;
-            }
-
-            if (trimmed.StartsWith("direction ", StringComparison.OrdinalIgnoreCase))
-            {
-                if (MermaidParser.TryParseDirection(trimmed[10..].Trim(), out MermaidDirection dir))
-                {
-                    if (subgraphStack.Count > 0) subgraphStack.Peek().Direction = dir;
-                    else rootDirection = dir;
-                }
-
-                continue;
-            }
-
-            if (trimmed == "}" || trimmed.Equals("end", StringComparison.OrdinalIgnoreCase))
-            {
-                if (subgraphStack.Count > 0) subgraphStack.Pop();
-                continue;
-            }
-
-            string? currentSubgraphId = subgraphStack.Count > 0 ? subgraphStack.Peek().Id : null;
-
-            if (trimmed.StartsWith("state ", StringComparison.OrdinalIgnoreCase))
-            {
-                ParseStateDeclaration(trimmed[6..].Trim(), ref currentSubgraphId, subgraphStack, subgraphs, nodesById, nodeOrder, ref scopeCounter);
-                continue;
-            }
-
-            int arrowIdx = trimmed.IndexOf("-->", StringComparison.Ordinal);
-            if (arrowIdx >= 0)
-            {
-                string leftRaw = trimmed[..arrowIdx].Trim();
-                string rightPart = trimmed[(arrowIdx + 3)..].Trim();
-                string? edgeLabel = null;
-                int colonIdx = rightPart.IndexOf(':', StringComparison.Ordinal);
-                string rightRaw = rightPart;
-                if (colonIdx >= 0)
-                {
-                    rightRaw = rightPart[..colonIdx].Trim();
-                    edgeLabel = MermaidParser.NormalizeLabel(rightPart[(colonIdx + 1)..]);
-                }
-
-                string fromId = ResolveStateEndpoint(leftRaw, isSource: true, currentSubgraphId, subgraphStack, nodesById, nodeOrder);
-                string toId = ResolveStateEndpoint(rightRaw, isSource: false, currentSubgraphId, subgraphStack, nodesById, nodeOrder);
-                edges.Add(new MermaidEdge(fromId, toId, string.IsNullOrEmpty(edgeLabel) ? null : edgeLabel, MermaidEdgeLineStyle.Solid, MermaidArrowHead.None, MermaidArrowHead.Arrow));
-                continue;
-            }
-
-            int singleColon = trimmed.IndexOf(':', StringComparison.Ordinal);
-            if (singleColon > 0)
-            {
-                string stateId = trimmed[..singleColon].Trim();
-                string label = MermaidParser.NormalizeLabel(trimmed[(singleColon + 1)..]);
-                if (!string.IsNullOrWhiteSpace(stateId))
-                {
-                    MermaidNodeShape? shape = nodesById.ContainsKey(stateId) ? null : MermaidNodeShape.RoundedRectangle;
-                    UpsertNode(stateId, label, shape, currentSubgraphId, null, subgraphStack, nodesById, nodeOrder);
-                }
-            }
-        }
-
-        List<MermaidNode> orderedNodes = nodeOrder.Select(id => nodesById[id]).ToList();
-        List<MermaidSubgraph> builtSubgraphs = subgraphs
-            .Select(s => new MermaidSubgraph(s.Id, s.Title, s.NodeIds, s.Direction, s.ParentId))
-            .ToList();
-
-        return new MermaidDiagramDocument
-        {
-            Kind = MermaidDiagramKind.State,
-            Direction = rootDirection,
-            Title = title,
-            RawSource = rawSource,
-            Nodes = orderedNodes,
-            Edges = edges,
-            Subgraphs = builtSubgraphs,
-            Diagnostics = diagnostics
-        };
-    }
-
-    private static MutableSubgraph ParseSubgraphHeader(string header, string? parentId, ref int autoIndex)
+    private static MutableSubgraph ParseSubgraphHeader(string header, string? parentId, HashSet<string> usedSubgraphIds, ref int autoIndex)
     {
         if (string.IsNullOrWhiteSpace(header))
         {
             autoIndex++;
-            string autoId = $"subgraph_{autoIndex}";
+            string autoId = MakeUniqueSubgraphId($"subgraph_{autoIndex}", usedSubgraphIds);
             return new MutableSubgraph { Id = autoId, Title = autoId, ParentId = parentId };
         }
 
@@ -263,15 +132,17 @@ internal static class MermaidFlowchartAndStateParser
         {
             string id = header[..bracketIdx].Trim();
             string title = MermaidParser.NormalizeLabel(header[(bracketIdx + 1)..^1]);
-            return new MutableSubgraph { Id = SanitizeId(id, ref autoIndex), Title = title, ParentId = parentId };
+            string uniqueId = MakeUniqueSubgraphId(SanitizeId(id, ref autoIndex), usedSubgraphIds);
+            return new MutableSubgraph { Id = uniqueId, Title = title, ParentId = parentId };
         }
 
         string[] parts = header.Split([' ', '\t'], 2, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 2 && !header.StartsWith('"'))
         {
+            string uniqueId = MakeUniqueSubgraphId(SanitizeId(parts[0], ref autoIndex), usedSubgraphIds);
             return new MutableSubgraph
             {
-                Id = SanitizeId(parts[0], ref autoIndex),
+                Id = uniqueId,
                 Title = MermaidParser.NormalizeLabel(parts[1]),
                 ParentId = parentId
             };
@@ -279,7 +150,26 @@ internal static class MermaidFlowchartAndStateParser
 
         string cleanTitle = MermaidParser.NormalizeLabel(header);
         string generatedId = IsSimpleIdentifier(cleanTitle) ? cleanTitle : $"subgraph_{++autoIndex}";
-        return new MutableSubgraph { Id = generatedId, Title = cleanTitle, ParentId = parentId };
+        return new MutableSubgraph { Id = MakeUniqueSubgraphId(generatedId, usedSubgraphIds), Title = cleanTitle, ParentId = parentId };
+    }
+
+    private static string MakeUniqueSubgraphId(string candidate, HashSet<string> usedIds)
+    {
+        string baseId = string.IsNullOrWhiteSpace(candidate) ? "subgraph" : candidate;
+        if (usedIds.Add(baseId))
+        {
+            return baseId;
+        }
+
+        int suffix = 2;
+        while (true)
+        {
+            string next = $"{baseId}_{suffix++}";
+            if (usedIds.Add(next))
+            {
+                return next;
+            }
+        }
     }
 
     private static bool IsFlowchartDirectiveToSkip(string trimmed)
@@ -417,6 +307,11 @@ internal static class MermaidFlowchartAndStateParser
         int idStart = cursor;
         while (cursor < text.Length && IsNodeIdChar(text[cursor]))
         {
+            if (text[cursor] == '-' && cursor + 1 < text.Length && text[cursor + 1] is '-' or '.')
+            {
+                break;
+            }
+
             cursor++;
         }
 
@@ -447,6 +342,11 @@ internal static class MermaidFlowchartAndStateParser
             int clsStart = cursor;
             while (cursor < text.Length && IsNodeIdChar(text[cursor]))
             {
+                if (text[cursor] == '-' && cursor + 1 < text.Length && text[cursor + 1] is '-' or '.')
+                {
+                    break;
+                }
+
                 cursor++;
             }
 
@@ -497,8 +397,19 @@ internal static class MermaidFlowchartAndStateParser
             ("[", "]", MermaidNodeShape.Rectangle)
         ];
 
+        // 優先比對最長開頭界定符；當開頭界定符相同（如 [/ 與 [\）時，挑選最早出現的閉合界定符，避免跨邊吞併後續節點。
+        int bestOpenLen = 0;
+        int bestCloseIdx = -1;
+        string bestClose = string.Empty;
+        MermaidNodeShape bestShape = MermaidNodeShape.Rectangle;
+
         foreach ((string open, string close, MermaidNodeShape candidateShape) in patterns)
         {
+            if (bestOpenLen > 0 && open.Length < bestOpenLen)
+            {
+                break;
+            }
+
             if (!span.StartsWith(open, StringComparison.Ordinal))
             {
                 continue;
@@ -510,10 +421,21 @@ internal static class MermaidFlowchartAndStateParser
                 continue;
             }
 
-            string rawContent = text[(cursor + open.Length)..closeIdx];
-            shape = candidateShape;
+            if (bestCloseIdx < 0 || open.Length > bestOpenLen || (open.Length == bestOpenLen && closeIdx < bestCloseIdx))
+            {
+                bestOpenLen = open.Length;
+                bestCloseIdx = closeIdx;
+                bestClose = close;
+                bestShape = candidateShape;
+            }
+        }
+
+        if (bestCloseIdx >= 0)
+        {
+            string rawContent = text[(cursor + bestOpenLen)..bestCloseIdx];
+            shape = bestShape;
             label = MermaidParser.NormalizeLabel(rawContent);
-            cursor = closeIdx + close.Length;
+            cursor = bestCloseIdx + bestClose.Length;
             return true;
         }
 
@@ -523,19 +445,14 @@ internal static class MermaidFlowchartAndStateParser
     private static int FindClosingDelimiter(string text, int start, string close)
     {
         bool inDoubleQuote = false;
-        bool inSingleQuote = false;
         for (int i = start; i <= text.Length - close.Length; i++)
         {
             char c = text[i];
-            if (c == '"' && !inSingleQuote)
+            if (c == '"')
             {
                 inDoubleQuote = !inDoubleQuote;
             }
-            else if (c == '\'' && !inDoubleQuote)
-            {
-                inSingleQuote = !inSingleQuote;
-            }
-            else if (!inDoubleQuote && !inSingleQuote && text.AsSpan(i, close.Length).SequenceEqual(close))
+            else if (!inDoubleQuote && text.AsSpan(i, close.Length).SequenceEqual(close))
             {
                 return i;
             }
@@ -741,87 +658,6 @@ internal static class MermaidFlowchartAndStateParser
         }
 
         cursor = saved;
-    }
-
-    private static void ParseStateDeclaration(
-        string body,
-        ref string? currentSubgraphId,
-        Stack<MutableSubgraph> subgraphStack,
-        List<MutableSubgraph> subgraphs,
-        Dictionary<string, MermaidNode> nodesById,
-        List<string> nodeOrder,
-        ref int scopeCounter)
-    {
-        bool opensBlock = body.EndsWith('{');
-        string header = opensBlock ? body[..^1].Trim() : body;
-
-        if (header.Contains("<<fork>>", StringComparison.OrdinalIgnoreCase) ||
-            header.Contains("<<join>>", StringComparison.OrdinalIgnoreCase))
-        {
-            string id = MermaidParser.SplitWhitespaceTokens(header)[0];
-            UpsertNode(id, string.Empty, MermaidNodeShape.ForkJoin, currentSubgraphId, null, subgraphStack, nodesById, nodeOrder);
-            return;
-        }
-
-        if (header.Contains("<<choice>>", StringComparison.OrdinalIgnoreCase))
-        {
-            string id = MermaidParser.SplitWhitespaceTokens(header)[0];
-            UpsertNode(id, string.Empty, MermaidNodeShape.Diamond, currentSubgraphId, null, subgraphStack, nodesById, nodeOrder);
-            return;
-        }
-
-        string idToken;
-        string displayLabel;
-        int asIdx = header.IndexOf(" as ", StringComparison.OrdinalIgnoreCase);
-        if (asIdx > 0)
-        {
-            displayLabel = MermaidParser.NormalizeLabel(header[..asIdx]);
-            idToken = header[(asIdx + 4)..].Trim();
-        }
-        else
-        {
-            idToken = SanitizeId(MermaidParser.StripQuotes(header), ref scopeCounter);
-            displayLabel = MermaidParser.NormalizeLabel(header);
-        }
-
-        if (opensBlock)
-        {
-            var sg = new MutableSubgraph
-            {
-                Id = idToken,
-                Title = displayLabel,
-                ParentId = currentSubgraphId
-            };
-            subgraphs.Add(sg);
-            subgraphStack.Push(sg);
-            currentSubgraphId = sg.Id;
-        }
-        else
-        {
-            UpsertNode(idToken, displayLabel, MermaidNodeShape.RoundedRectangle, currentSubgraphId, null, subgraphStack, nodesById, nodeOrder);
-        }
-    }
-
-    private static string ResolveStateEndpoint(
-        string raw,
-        bool isSource,
-        string? subgraphId,
-        Stack<MutableSubgraph> subgraphStack,
-        Dictionary<string, MermaidNode> nodesById,
-        List<string> nodeOrder)
-    {
-        if (raw == "[*]")
-        {
-            string scope = subgraphId ?? "root";
-            string id = isSource ? $"__start_{scope}" : $"__end_{scope}";
-            MermaidNodeShape shape = isSource ? MermaidNodeShape.StartState : MermaidNodeShape.EndState;
-            UpsertNode(id, string.Empty, shape, subgraphId, null, subgraphStack, nodesById, nodeOrder);
-            return id;
-        }
-
-        MermaidNodeShape? defaultShape = nodesById.ContainsKey(raw) ? null : MermaidNodeShape.RoundedRectangle;
-        UpsertNode(raw, null, defaultShape, subgraphId, null, subgraphStack, nodesById, nodeOrder);
-        return raw;
     }
 
     private static void UpsertNode(

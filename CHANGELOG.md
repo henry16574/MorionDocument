@@ -4,6 +4,30 @@
 
 All notable package additions, architectural upgrades, and release changes across the **Morion Document** ecosystem are documented in this file.
 
+## `v1.1.0` (2026-12-31) — Memory Optimization, `Morion.Graphics 1.1.1` Sync & 3-Cycle Deep Audit
+
+`v1.1.0` is a backward-compatible maintenance, memory-efficiency, security, and correctness release across the **10-package modular pure-managed `.NET 10` NativeAOT architecture** (**7.58 MB** / `7,767.0 KB` / `7,953,408 bytes` total pure-managed Release DLLs across `566` `.cs` files, `34` namespaces, `988` public types, and `9,444` public members), keeping `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`, `<IsAotCompatible>true</IsAotCompatible>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and **`0` external NuGet dependencies across `9 / 10` packages**.
+
+### 1. Memory & Allocation Optimization (`PDF`, `Graphics`, `Word`)
+- **PDF Layout & Writer**: Substantially reduced managed heap allocations via lean layout extras, single-line plain-text fast paths, and pooled Latin-1/deflate stream buffers — `Pdf_Report_500Rows` **`12.57 MB → 2.23 MB` (`-82.3%`)**, `Pdf_Invoice_1Page` **`814.9 KB → 228.1 KB` (`-72.0%`)**, and `PDF Invoice × 400` batch **`329.8 MB → 96.6 MB` (1T) / `319.0 MB → 90.5 MB` (16T)**.
+- **`GraphicsRenderWorkspacePool` & Additive Release API**: Replaced unbounded `[ThreadStatic]` buffers with a `System.Threading.Lock`-protected `BoundedWorkspacePool` featuring versioned lease handles, `IsFaulted` discard, and the new public **`PdfGraphics.ReleasePooledWorkspaces()`** helper.
+- **Core & Word Read Models**: Added a 64-entry lock-free `#RRGGBB` normalization cache in `DocumentColor` and compacted bit-packed `WordReadRun` / `WordReadParagraph` read models.
+
+### 2. `Morion.Graphics 1.1.1` Upgrade & Release Packaging Hygiene
+- **Ecosystem Upgrade (`1.1.0 → 1.1.1`)**: Synced all `Morion.Graphics` references to **`1.1.1`** across `Directory.Packages.props`, package READMEs, root READMEs, and `docs/`.
+- **Default `PackageReference` + Opt-In Local Source Switch**: Switched `Morion.Document.Graphics` and referencing test projects to default `<PackageReference Include="Morion.Graphics" />` (`1.1.1`), with opt-in `-p:UseLocalMorionGraphics=true` for sibling checkout builds.
+- **Release Configuration Propagation Fix**: Added `<ShouldUnsetParentConfigurationAndPlatform Condition="'$(ShouldUnsetParentConfigurationAndPlatform)' == ''">false</ShouldUnsetParentConfigurationAndPlatform>` in `Directory.Build.props` so solution-level `-c Release` builds propagate `Release` to external `ProjectReference`s (`Morion.Graphics` and `Morion.Graphics.SourceGen`) instead of falling back to `Debug`.
+
+### 3. 3-Cycle Rotated-Eyes Deep Audit (`350+` Confirmed Defects Fixed Across All 10 Packages)
+- **Security Hardening**: Closed CMS detached `eContent` signature bypass and untrusted `SigningTimeUtc` revocation fallback (`PAdES`); fixed ZipSlip trailing-slash bypass and `FlateBomb` limit swallowing; blocked Windows trailing-dot `.docm.` and Excel 4.0 XLM `xl/macrosheets/` macro bypasses; added recursion/cycle caps on SVG `<pattern>` and CSS `@media`; hardened Markdown URL XSS allowlist and single-quoted sheet `"` formula blocklist bypass.
+- **Core, PDF, HTML5, BiDi, PDF/UA, AcroForm, XFA & Redaction**: Fixed `0x7F` DEL infinite loop/OOM, `RenderFlowTable` infinite loop, internal `/GoTo` multi-signature/B-LTA false rejections, `IsDryRun` section/font-subset leaks, `BlockDecoration` per-page `After` reserves, `PdfObjectSerializer` `< 0.0005` real precision, SVG nested `<tspan>` & `<style>` CSS cascade, CSS descendant backtracking & cascade overrides, Arabic-Indic/Persian digit BiDi direction, and added **`PdfLayoutTextRun.OriginXPt`**.
+- **OOXML (`OoxmlCommon`, `Wordprocessing`, `Spreadsheet`, `Presentation`, `Morion.Document`)**: Fixed `PooledUtf8XmlWriter` growth-safe rewind; `WordTrackChangesService` preservation of `instrText`/non-text runs, `w14:paraId` dedup, and depth-aware multi-row template loops; `WorkbookMerger.RichData` SPB/array/style merging and structured-table `[1]` protection; **`FormulaEvaluationOptions.Use1904DateSystem`** propagation and `*IF/*IFS`/`FORECAST.ETS`/`TEXT`/`GETPIVOTDATA`/`BESSELK`/`A1FormulaReferenceRewriter` fixes; PPTX `AddSlide`/`DuplicateSlide` SmartArt/chart/comment-GUID preservation, placeholder `idx`/`type` inheritance, WCAG gradient contrast, and control-char parity.
+- **Markdown & Mermaid (`Markdown.Core` & `Markdown`)**: Replaced $O(N^2)$ emphasis/math/bracket scans and recursive graph/mindmap layouts with linear/iterative equivalents; fixed space-less and apostrophe Mermaid flowchart edges, 2-column PDF reading order, XXE-safe Flat OPC detection, and `AssetsDirectoryName` destination escaping.
+
+### 4. Verified Quality Gate (`v1.1.0`)
+- **`2,279 / 2,279`** MSTest PASS across **9 suites** (`1,459` Document + `168` Markdown.Core + `167` Presentation.Standalone + `163` Pdf.Standalone + `98` Graphics [incl. 4-tier Cross-ISA fallback matrix] + `90` Markdown + `72` Spreadsheet.Standalone + `57` Wordprocessing.Standalone + `5` Graphics.Standalone; **`+619`** regression tests vs `v1.0.0`, `0` warnings, `0` failed, `0` skipped).
+- **`86 / 86`** `--verify`, **`24 / 24`** `--fidelity` (`18/18` parity/PSNR/SSIM + `6/6` conformance suites, `12/12` `OpenXmlValidator` `schemaErrors=0`), real `win-x64` `PublishAot=true` smoke (`0` `IL2xxx`/`IL3xxx`), and `Pack-And-Test.ps1` across all 10 `1.1.0` `.nupkg`/`.snupkg`.
+
 ## `v1.0.0` (2026-12-27) — Initial General Availability Release
 
 `v1.0.0` is the initial general availability release of the **Morion Document** ecosystem structured as a **10-package modular pure-managed `.NET 10` NativeAOT architecture** (**7.35 MB** / `7,529.5 KB` / `7,710,208 bytes` total pure-managed Release DLLs across `544` `.cs` files, `34` namespaces, `988` public types, and `9,439` public members), enforcing `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`, `<IsAotCompatible>true</IsAotCompatible>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and **`0` external NuGet dependencies across `9 / 10` packages**.

@@ -27,7 +27,7 @@ public sealed partial class WordTemplateEditor
         TextAlignment alignment = TextAlignment.Center)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
+        ValidatePositiveFiniteImageDimension(maxWidthInches, nameof(maxWidthInches));
         var options = BuildWordImageBuilder(maxWidthInches, effects, altText, alignment);
         return AppendImageInternal(imageBytes, options);
     }
@@ -136,7 +136,7 @@ public sealed partial class WordTemplateEditor
         bool insertBefore = false)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
+        ValidatePositiveFiniteImageDimension(maxWidthInches, nameof(maxWidthInches));
 
         List<XElement> paragraphs = GetBodyElement().Elements(W + "p").ToList();
         if ((uint)paragraphIndex0Based >= (uint)paragraphs.Count)
@@ -190,7 +190,7 @@ public sealed partial class WordTemplateEditor
         TextAlignment alignment = TextAlignment.Center)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
+        ValidatePositiveFiniteImageDimension(maxWidthInches, nameof(maxWidthInches));
 
         var options = BuildWordImageBuilder(maxWidthInches, effects, altText, alignment);
         (string imgRid, string? svgRid, OoxmlImageInfo info, DocumentImageEffectOptions? eff, bool rasterProcessed) =
@@ -237,7 +237,7 @@ public sealed partial class WordTemplateEditor
     {
         ArgumentException.ThrowIfNullOrEmpty(anchorText);
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
+        ValidatePositiveFiniteImageDimension(maxWidthInches, nameof(maxWidthInches));
 
         List<XElement> matches = GetBodyElement().Descendants(W + "p")
             .Where(p => string.Concat(p.Descendants(W + "t").Select(t => t.Value)).Contains(anchorText, StringComparison.Ordinal))
@@ -419,6 +419,14 @@ public sealed partial class WordTemplateEditor
                 new XElement(W + "spacing", new XAttribute(W + "before", "80"), new XAttribute(W + "after", "80")),
                 new XElement(W + "jc", new XAttribute(W + "val", jc))),
             new XElement(W + "r", drawing));
+    }
+
+    private static void ValidatePositiveFiniteImageDimension(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || !(value > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Max width must be a positive finite number.");
+        }
     }
 
     private static WordImageBuilder BuildWordImageBuilder(

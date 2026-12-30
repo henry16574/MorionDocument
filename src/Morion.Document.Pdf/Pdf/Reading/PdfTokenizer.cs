@@ -282,54 +282,58 @@ internal sealed partial class PdfTokenizer
     {
         operand = null;
         op = null;
-        SkipWhitespaceAndComments();
-        if (_pos >= _data.Length) return false;
 
-        byte b = _data[_pos];
-        if (b is (byte)'/' or (byte)'(' or (byte)'[' or (byte)'<')
+        while (true)
         {
-            operand = ReadObject(null, 0, 0, null, 0);
-            return operand is not null;
-        }
+            SkipWhitespaceAndComments();
+            if (_pos >= _data.Length) return false;
 
-        if (b is (byte)'+' or (byte)'-' or (byte)'.' or (>= (byte)'0' and <= (byte)'9'))
-        {
-            int saved = _pos;
-            PdfObject? num = ReadNumberOnly();
-            if (num is not null)
+            byte b = _data[_pos];
+            if (b is (byte)'/' or (byte)'(' or (byte)'[' or (byte)'<')
             {
-                operand = num;
+                operand = ReadObject(null, 0, 0, null, 0);
+                return operand is not null;
+            }
+
+            if (b is (byte)'+' or (byte)'-' or (byte)'.' or (>= (byte)'0' and <= (byte)'9'))
+            {
+                int saved = _pos;
+                PdfObject? num = ReadNumberOnly();
+                if (num is not null)
+                {
+                    operand = num;
+                    return true;
+                }
+                _pos = saved;
+            }
+
+            string? token = ReadKeyword();
+            if (token is null)
+            {
+                _pos++; // Skip stray delimiter such as unmatched ')' or '>'
+                continue;
+            }
+
+            if (token is "true" or "false" or "null")
+            {
+                operand = token switch
+                {
+                    "true" => PdfBool.True,
+                    "false" => PdfBool.False,
+                    _ => PdfNull.Instance
+                };
                 return true;
             }
-            _pos = saved;
-        }
 
-        string? token = ReadKeyword();
-        if (token is null)
-        {
-            _pos++; // Skip stray delimiter such as unmatched ')' or '>'
-            return ReadNextContentToken(out operand, out op);
-        }
-
-        if (token is "true" or "false" or "null")
-        {
-            operand = token switch
+            if (string.Equals(token, "BI", StringComparison.Ordinal))
             {
-                "true" => PdfBool.True,
-                "false" => PdfBool.False,
-                _ => PdfNull.Instance
-            };
+                SkipInlineImage();
+                continue;
+            }
+
+            op = token;
             return true;
         }
-
-        if (string.Equals(token, "BI", StringComparison.Ordinal))
-        {
-            SkipInlineImage();
-            return ReadNextContentToken(out operand, out op);
-        }
-
-        op = token;
-        return true;
     }
 
     /// <summary>
@@ -718,11 +722,14 @@ internal sealed partial class PdfTokenizer
                 break;
 
             int valOffset = _pos;
-            // ISO 32000-1 §7.6.1: Never decrypt trailer/xref /ID or inline /Encrypt subtrees
+            bool isDeferredSensitiveKey =
+                stringDecryptor is not null &&
+                key.Name is "U" or "O" or "UE" or "OE" or "Perms" or "Contents";
+            // ISO 32000-1 §7.6.1: Never decrypt trailer/xref /ID or inline /Encrypt subtrees, and defer
+            // potentially unencrypted /Encrypt or /Sig (/Contents) entries until after the dict closes.
             Func<byte[], int, int, byte[]>? valDecryptor =
-                key.Name is "Encrypt" or "ID" ? null : stringDecryptor;
-            if (stringDecryptor is not null &&
-                key.Name is "U" or "O" or "UE" or "OE" or "Perms" or "Contents")
+                key.Name is "Encrypt" or "ID" || isDeferredSensitiveKey ? null : stringDecryptor;
+            if (isDeferredSensitiveKey)
             {
                 (sensitivePositions ??= []).Add((key.Name, valOffset));
             }
@@ -732,7 +739,7 @@ internal sealed partial class PdfTokenizer
                 entries[key.Name] = val;
         }
 
-        if (sensitivePositions is not null)
+        if (sensitivePositions is not null && stringDecryptor is not null)
         {
             int savedAfterClose = _pos;
             bool isEncryptDict =
@@ -745,20 +752,17 @@ internal sealed partial class PdfTokenizer
                  tn.Name is "Sig" or "DocTimeStamp") ||
                 (entries.ContainsKey("ByteRange") && entries.ContainsKey("Contents"));
 
-            if (isEncryptDict || isSigDict)
+            foreach ((string sKey, int vOff) in sensitivePositions)
             {
-                foreach ((string sKey, int vOff) in sensitivePositions)
-                {
-                    bool restoreRaw = (isEncryptDict && sKey is "U" or "O" or "UE" or "OE" or "Perms") ||
-                                      (isSigDict && sKey == "Contents");
-                    if (!restoreRaw) continue;
-                    _pos = vOff;
-                    PdfObject? rawVal = ReadObject(resolveRef, objectNumber, generationNumber, stringDecryptor: null, depth);
-                    if (rawVal is not null && rawVal is not PdfNull)
-                        entries[sKey] = rawVal;
-                }
-                _pos = savedAfterClose;
+                bool keepRaw = (isEncryptDict && sKey is "U" or "O" or "UE" or "OE" or "Perms") ||
+                               (isSigDict && sKey == "Contents");
+                if (keepRaw) continue;
+                _pos = vOff;
+                PdfObject? decryptedVal = ReadObject(resolveRef, objectNumber, generationNumber, stringDecryptor, depth);
+                if (decryptedVal is not null && decryptedVal is not PdfNull)
+                    entries[sKey] = decryptedVal;
             }
+            _pos = savedAfterClose;
         }
 
         var dict = new PdfDict(entries);

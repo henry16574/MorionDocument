@@ -156,6 +156,7 @@ public sealed partial class WordTemplateEditor
         configure(p);
 
         WordBuildContext ctx = CreateTemplateBuildContext(MainPartPath);
+        ctx.ReserveExplicitCommentIdsFromParagraph(p);
         XElement pElem = WordXmlWriter.BuildParagraphElement(p, ctx.Document, ctx: ctx);
         WordAdvancedXmlWriter.FlushToTemplatePackage(ctx);
         XElement body = GetBodyElement();

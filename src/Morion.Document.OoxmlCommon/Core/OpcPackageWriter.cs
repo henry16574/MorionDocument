@@ -84,6 +84,7 @@ internal sealed class OpcPackageWriter
     {
         string normalized = NormalizePartPath(partPath);
         RemoveUtf8Part(normalized);
+        _binaryParts?.Remove(normalized);
         (_xmlParts ??= new Dictionary<string, XDocument>(4, StringComparer.OrdinalIgnoreCase))[normalized] = document;
         if (!string.IsNullOrEmpty(contentType))
         {
@@ -95,6 +96,7 @@ internal sealed class OpcPackageWriter
     {
         string normalized = NormalizePartPath(partPath);
         _xmlParts?.Remove(normalized);
+        _binaryParts?.Remove(normalized);
         string? slashUri = string.IsNullOrEmpty(contentType) ? null : "/" + normalized;
         UpsertUtf8Part(normalized, utf8XmlBytes, slashUri, contentType);
     }
@@ -106,6 +108,7 @@ internal sealed class OpcPackageWriter
         string? contentType = null)
     {
         _xmlParts?.Remove(normalizedPartPath);
+        _binaryParts?.Remove(normalizedPartPath);
         string? slashUri = string.IsNullOrEmpty(contentType)
             ? null
             : (slashPrefixedPartUri ?? ("/" + normalizedPartPath));
@@ -115,6 +118,8 @@ internal sealed class OpcPackageWriter
     public void AddBinaryPart(string partPath, byte[] bytes, string? defaultExtension = null, string? contentType = null)
     {
         string normalized = NormalizePartPath(partPath);
+        _xmlParts?.Remove(normalized);
+        RemoveUtf8Part(normalized);
         (_binaryParts ??= new Dictionary<string, byte[]>(4, StringComparer.OrdinalIgnoreCase))[normalized] = bytes;
         if (!string.IsNullOrEmpty(defaultExtension) && !string.IsNullOrEmpty(contentType))
         {

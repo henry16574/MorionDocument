@@ -262,20 +262,21 @@ public static partial class ChartXmlWriter
 
     private static XElement BuildSeriesTx(ChartSeriesModel series)
     {
+        string safeName = OoxmlXmlSecurity.StripInvalidXmlChars(series.Name);
         if (series.NameFormulaRef is not null)
         {
             return new XElement(C + "tx",
                 new XElement(C + "strRef",
-                    new XElement(C + "f", series.NameFormulaRef),
+                    new XElement(C + "f", OoxmlXmlSecurity.StripInvalidXmlChars(series.NameFormulaRef)),
                     new XElement(C + "strCache",
                         new XElement(C + "ptCount", new XAttribute("val", "1")),
                         new XElement(C + "pt",
                             new XAttribute("idx", "0"),
-                            new XElement(C + "v", series.Name)))));
+                            new XElement(C + "v", safeName)))));
         }
 
         return new XElement(C + "tx",
-            new XElement(C + "v", series.Name));
+            new XElement(C + "v", safeName));
     }
 
     private static XElement? BuildCategoriesElement(OoxmlChartModel model)
@@ -289,7 +290,7 @@ public static partial class ChartXmlWriter
         if (model.CategoryFormulaRef is not null)
         {
             var strRef = new XElement(C + "strRef",
-                new XElement(C + "f", model.CategoryFormulaRef));
+                new XElement(C + "f", OoxmlXmlSecurity.StripInvalidXmlChars(model.CategoryFormulaRef)));
 
             if (items.Count > 0)
             {
@@ -362,7 +363,7 @@ public static partial class ChartXmlWriter
         if (formulaRef is not null)
         {
             var numRef = new XElement(C + "numRef",
-                new XElement(C + "f", formulaRef));
+                new XElement(C + "f", OoxmlXmlSecurity.StripInvalidXmlChars(formulaRef)));
 
             if (values.Count > 0)
             {
@@ -384,7 +385,7 @@ public static partial class ChartXmlWriter
         {
             container.Add(new XElement(C + "pt",
                 new XAttribute("idx", i.ToString(CultureInfo.InvariantCulture)),
-                new XElement(C + "v", items[i])));
+                new XElement(C + "v", OoxmlXmlSecurity.StripInvalidXmlChars(items[i]))));
         }
 
         return container;
@@ -415,7 +416,8 @@ public static partial class ChartXmlWriter
             new XElement(A + "bodyPr"),
             new XElement(A + "lstStyle"));
 
-        string[] lines = titleText.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        string safeTitle = OoxmlXmlSecurity.StripInvalidXmlChars(titleText);
+        string[] lines = safeTitle.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         foreach (string line in lines)
         {
             var rPr = new XElement(A + "rPr",

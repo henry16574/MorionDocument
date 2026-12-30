@@ -627,10 +627,34 @@ public sealed class WordDocumentSettingsOptions
     public bool TrackRevisions { get; set; }
 
     /// <summary>Gets or sets the default tab stop interval in points (<c>w:defaultTabStop</c>).</summary>
-    public double? DefaultTabStopPt { get; set; }
+    public double? DefaultTabStopPt
+    {
+        get;
+        set
+        {
+            if (value.HasValue && (!double.IsFinite(value.Value) || value.Value < 0.0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Default tab stop must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the hyphenation zone width in points (<c>w:hyphenationZone</c>).</summary>
-    public double? HyphenationZonePt { get; set; }
+    public double? HyphenationZonePt
+    {
+        get;
+        set
+        {
+            if (value.HasValue && (!double.IsFinite(value.Value) || value.Value < 0.0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Hyphenation zone must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the East Asian character spacing control mode (<c>w:characterSpacingControl</c>).</summary>
     public WordCharacterSpacingControl? CharacterSpacingControl { get; set; }

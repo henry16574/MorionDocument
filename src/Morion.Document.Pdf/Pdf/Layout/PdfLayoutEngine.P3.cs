@@ -33,9 +33,9 @@ internal static partial class PdfLayoutEngine
             }
             case PdfDefaultTextStyleNode dts:
             {
-                ctx.DefaultTextStyleStack.Add(dts.Configure);
+                ctx.PushDefaultTextStyle(dts.Configure);
                 try { return MeasureHeight(dts.Child, availWidthPt, ctx, pageIndex); }
-                finally { ctx.DefaultTextStyleStack.RemoveAt(ctx.DefaultTextStyleStack.Count - 1); }
+                finally { ctx.PopDefaultTextStyle(); }
             }
             case PdfLazyNode lazy:
                 return MeasureHeight(MaterializeLazyNode(lazy), availWidthPt, ctx, pageIndex);
@@ -57,9 +57,21 @@ internal static partial class PdfLayoutEngine
             case PdfSemanticTagNode sem:
                 if (sem.TagSpec.IsArtifact || ctx.StructTree is null || ctx.IsDryRun)
                 {
-                    if (sem.TagSpec.IsArtifact) ctx.ArtifactDepth++;
+                    string? prevArtifactType = ctx.ActiveArtifactType;
+                    if (sem.TagSpec.IsArtifact)
+                    {
+                        ctx.ArtifactDepth++;
+                        ctx.ActiveArtifactType = sem.TagSpec.ArtifactType ?? prevArtifactType;
+                    }
                     try { RenderFlow(sem.Child, xPt, availWidthPt, ctx); }
-                    finally { if (sem.TagSpec.IsArtifact) ctx.ArtifactDepth--; }
+                    finally
+                    {
+                        if (sem.TagSpec.IsArtifact)
+                        {
+                            ctx.ArtifactDepth--;
+                            ctx.ActiveArtifactType = prevArtifactType;
+                        }
+                    }
                 }
                 else
                 {
@@ -84,9 +96,9 @@ internal static partial class PdfLayoutEngine
             }
 
             case PdfDefaultTextStyleNode dts:
-                ctx.DefaultTextStyleStack.Add(dts.Configure);
+                ctx.PushDefaultTextStyle(dts.Configure);
                 try { RenderFlow(dts.Child, xPt, availWidthPt, ctx); }
-                finally { ctx.DefaultTextStyleStack.RemoveAt(ctx.DefaultTextStyleStack.Count - 1); }
+                finally { ctx.PopDefaultTextStyle(); }
                 return true;
 
             case PdfLazyNode lazy:
@@ -139,9 +151,21 @@ internal static partial class PdfLayoutEngine
             case PdfSemanticTagNode sem:
                 if (sem.TagSpec.IsArtifact || ctx.StructTree is null || ctx.IsDryRun)
                 {
-                    if (sem.TagSpec.IsArtifact) ctx.ArtifactDepth++;
+                    string? prevArtifactType = ctx.ActiveArtifactType;
+                    if (sem.TagSpec.IsArtifact)
+                    {
+                        ctx.ArtifactDepth++;
+                        ctx.ActiveArtifactType = sem.TagSpec.ArtifactType ?? prevArtifactType;
+                    }
                     try { RenderAtomic(sem.Child, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex); }
-                    finally { if (sem.TagSpec.IsArtifact) ctx.ArtifactDepth--; }
+                    finally
+                    {
+                        if (sem.TagSpec.IsArtifact)
+                        {
+                            ctx.ArtifactDepth--;
+                            ctx.ActiveArtifactType = prevArtifactType;
+                        }
+                    }
                 }
                 else
                 {
@@ -166,9 +190,9 @@ internal static partial class PdfLayoutEngine
             }
 
             case PdfDefaultTextStyleNode dts:
-                ctx.DefaultTextStyleStack.Add(dts.Configure);
+                ctx.PushDefaultTextStyle(dts.Configure);
                 try { RenderAtomic(dts.Child, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex); }
-                finally { ctx.DefaultTextStyleStack.RemoveAt(ctx.DefaultTextStyleStack.Count - 1); }
+                finally { ctx.PopDefaultTextStyle(); }
                 return true;
 
             case PdfOptionalLayerNode ocl:
@@ -192,7 +216,16 @@ internal static partial class PdfLayoutEngine
                         xPt, yTopPt, drawW, vc.HeightPt, canvas.HeightPt,
                         canvas.RegisterOpacity, ctx.FontRegistry);
                     vc.Draw(vectorCanvas);
-                    canvas.Stream.Append(vectorCanvas.FinalizeStream());
+                    string finalized = vectorCanvas.FinalizeStream();
+                    BeginImageTaggedScopeIfNeeded(ctx, pageIndex, "Vector graphic");
+                    try
+                    {
+                        canvas.Stream.Append(finalized);
+                    }
+                    finally
+                    {
+                        EndMarkedContentIfNeeded(ctx);
+                    }
                 }
                 return true;
 
@@ -263,15 +296,26 @@ internal static partial class PdfLayoutEngine
         double startY = ctx.CursorY;
         int furthestPageIndex = startPageIndex;
         double furthestBottomY = startY;
+        bool layersOpenOnCurrent = true;
 
         ctx.MultiPageRowDepth++;
         try
         {
             for (int i = 0; i < row.Items.Count; i++)
             {
-                ctx.CurrentCanvas = ctx.Canvases[startPageIndex];
-                ctx.CursorY = startY;
+                if (i > 0)
+                {
+                    if (layersOpenOnCurrent)
+                    {
+                        ctx.CloseActiveOptionalLayers();
+                        layersOpenOnCurrent = false;
+                    }
+                    ctx.CurrentCanvas = ctx.Canvases[startPageIndex];
+                    ctx.OpenActiveOptionalLayers();
+                    layersOpenOnCurrent = true;
+                }
 
+                ctx.CursorY = startY;
                 RenderFlow(row.Items[i].Child, xs[i], widths[i], ctx);
 
                 if (ctx.CurrentPageIndex > furthestPageIndex)
@@ -288,16 +332,28 @@ internal static partial class PdfLayoutEngine
         finally
         {
             ctx.MultiPageRowDepth--;
+            if (ctx.CurrentPageIndex != furthestPageIndex)
+            {
+                if (layersOpenOnCurrent)
+                {
+                    ctx.CloseActiveOptionalLayers();
+                    layersOpenOnCurrent = false;
+                }
+                ctx.CurrentCanvas = ctx.Canvases[furthestPageIndex];
+            }
+            if (!layersOpenOnCurrent)
+            {
+                ctx.OpenActiveOptionalLayers();
+            }
         }
 
-        ctx.CurrentCanvas = ctx.Canvases[furthestPageIndex];
         ctx.CursorY = furthestBottomY;
         ctx.TrackCursorY(ctx.CursorY);
     }
 
     internal static void RenderRowWithRtlAtomic(PdfRowNode row, double xPt, double yTopPt, double availWidthPt, double boxHeightPt, LayoutContext ctx, int pageIndex)
     {
-        if (row.Items.Count == 0 || ctx.IsDryRun) return;
+        if (row.Items.Count == 0) return;
         double[] widths = ComputeRowItemWidthsWithAuto(row, availWidthPt, ctx);
         double[] xs = ComputeRowItemPositions(row, widths, xPt, availWidthPt, ctx.IsRightToLeft);
         RenderRowPositionedAtomic(row, xs, widths, yTopPt, boxHeightPt, ctx, pageIndex);
@@ -341,7 +397,7 @@ internal static partial class PdfLayoutEngine
         PdfPageCanvas canvas = ctx.CurrentCanvas;
         if (ctx.ArtifactDepth > 0)
         {
-            PdfStructureTreeBuilder.BeginArtifact(canvas.Stream);
+            PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, ctx.ActiveArtifactType);
         }
         else
         {
@@ -360,7 +416,7 @@ internal static partial class PdfLayoutEngine
         if (ctx.StructTree is null || ctx.IsDryRun) return;
         PdfPageCanvas canvas = ctx.CurrentCanvas;
         if (ctx.ArtifactDepth > 0)
-            PdfStructureTreeBuilder.BeginArtifact(canvas.Stream);
+            PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, ctx.ActiveArtifactType);
         else
             ctx.StructTree.BeginLeafMcid(canvas.Stream, pageIndex, "Figure", altText: altText ?? "Embedded visual figure");
     }
@@ -368,7 +424,6 @@ internal static partial class PdfLayoutEngine
     private static void RenderRowPositionedAtomic(
         PdfRowNode row, double[] xs, double[] widths, double yTopPt, double boxHeightPt, LayoutContext ctx, int pageIndex)
     {
-        if (ctx.IsDryRun) return;
         for (int i = 0; i < row.Items.Count; i++)
             RenderAtomic(row.Items[i].Child, xs[i], yTopPt, widths[i], boxHeightPt, ctx, pageIndex);
     }

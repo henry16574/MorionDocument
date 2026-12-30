@@ -57,7 +57,7 @@ public static partial class ChartXmlWriter
         if (!string.IsNullOrWhiteSpace(model.EmbeddedWorkbookRelId))
         {
             root.Add(new XElement(C + "externalData",
-                new XAttribute(R + "id", model.EmbeddedWorkbookRelId),
+                new XAttribute(R + "id", OoxmlXmlSecurity.StripInvalidXmlChars(model.EmbeddedWorkbookRelId).Trim()),
                 new XElement(C + "autoUpdate", new XAttribute("val", model.EmbeddedWorkbookAutoUpdate ? "1" : "0"))));
         }
 
@@ -77,9 +77,20 @@ public static partial class ChartXmlWriter
             throw new ArgumentOutOfRangeException(nameof(model), model.ChartType, "Unsupported chart type.");
         }
 
-        if (model.SecondarySeries.Count > 0 && IsRadialOrOfPieChart(model.ChartType))
+        if (model.SecondarySeries.Count > 0)
         {
-            throw new InvalidOperationException("Pie, doughnut, and of-pie charts cannot contain secondary-axis series.");
+            if (IsRadialOrOfPieChart(model.ChartType))
+            {
+                throw new InvalidOperationException("Pie, doughnut, and of-pie charts cannot contain secondary-axis series.");
+            }
+
+            if (model.SecondaryChartType is not (ChartType.Line or ChartType.Column or ChartType.StackedColumn or ChartType.StackedColumn100 or ChartType.Area))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(model),
+                    model.SecondaryChartType,
+                    "Secondary combo chart type must be Line, Column, StackedColumn, StackedColumn100, or Area.");
+            }
         }
 
         if (model.OfPieSplitPosition.HasValue && (!double.IsFinite(model.OfPieSplitPosition.Value) || model.OfPieSplitPosition.Value <= 0.0))
@@ -101,10 +112,46 @@ public static partial class ChartXmlWriter
         ValidateAxisBounds(model.CategoryAxis, nameof(model.CategoryAxis));
         ValidateAxisBounds(model.ValueAxis, nameof(model.ValueAxis));
         ValidateAxisBounds(model.SecondaryValueAxis, nameof(model.SecondaryValueAxis));
+        ValidateSeriesCollection(model.Series);
+        ValidateSeriesCollection(model.SecondarySeries);
+    }
+
+    private static void ValidateSeriesCollection(IReadOnlyList<ChartSeriesModel> seriesList)
+    {
+        for (int i = 0; i < seriesList.Count; i++)
+        {
+            ChartSeriesModel s = seriesList[i];
+            ValidateFiniteValues(s.Values, nameof(ChartSeriesModel.Values));
+            if (s.XValues is not null) ValidateFiniteValues(s.XValues, nameof(ChartSeriesModel.XValues));
+            if (s.BubbleSizes is not null) ValidateFiniteValues(s.BubbleSizes, nameof(ChartSeriesModel.BubbleSizes));
+            if (s.ErrorBars?.CustomPlusValues is not null) ValidateFiniteValues(s.ErrorBars.CustomPlusValues, nameof(ChartErrorBarsOptions.CustomPlusValues));
+            if (s.ErrorBars?.CustomMinusValues is not null) ValidateFiniteValues(s.ErrorBars.CustomMinusValues, nameof(ChartErrorBarsOptions.CustomMinusValues));
+        }
+    }
+
+    private static void ValidateFiniteValues(IReadOnlyList<double> values, string paramName)
+    {
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (!double.IsFinite(values[i]))
+            {
+                throw new ArgumentOutOfRangeException(paramName, values[i], "Chart numeric values must be finite.");
+            }
+        }
     }
 
     private static void ValidateAxisBounds(ChartAxisOptions axis, string axisName)
     {
+        if (axis.AxisMin.HasValue && !double.IsFinite(axis.AxisMin.Value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(axis), axis.AxisMin, $"{axisName} minimum must be finite.");
+        }
+
+        if (axis.AxisMax.HasValue && !double.IsFinite(axis.AxisMax.Value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(axis), axis.AxisMax, $"{axisName} maximum must be finite.");
+        }
+
         if (axis.AxisMin.HasValue && axis.AxisMax.HasValue && axis.AxisMin.Value >= axis.AxisMax.Value)
         {
             throw new ArgumentException(
@@ -219,6 +266,24 @@ public static partial class ChartXmlWriter
                 includeGridlines: true,
                 defaultFormatCode: "General",
                 crosses: null));
+            if (hasSecondary)
+            {
+                bool secondaryPercent = model.SecondaryChartType == ChartType.StackedColumn100;
+                plotArea.Add(BuildCategoryOrDateAxis(
+                    SecondaryCategoryAxisId,
+                    SecondaryValueAxisId,
+                    axPos: "t",
+                    model.CategoryAxis,
+                    deleted: true));
+                plotArea.Add(BuildValueAxis(
+                    SecondaryValueAxisId,
+                    SecondaryCategoryAxisId,
+                    axPos: "r",
+                    model.SecondaryValueAxis,
+                    includeGridlines: false,
+                    defaultFormatCode: secondaryPercent ? "0%" : "General",
+                    crosses: "max"));
+            }
             return plotArea;
         }
 
@@ -522,10 +587,10 @@ public static partial class ChartXmlWriter
     {
         if (!string.IsNullOrWhiteSpace(overrideHex))
         {
-            return overrideHex;
+            return DocumentColor.NormalizeHex(overrideHex);
         }
 
         IReadOnlyList<string> colors = palette.Count > 0 ? palette : ChartBuilder.DefaultPaletteColors;
-        return colors[index % colors.Count];
+        return DocumentColor.NormalizeHex(colors[index % colors.Count]);
     }
 }

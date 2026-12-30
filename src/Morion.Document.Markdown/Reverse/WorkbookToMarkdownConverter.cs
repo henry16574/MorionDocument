@@ -221,7 +221,9 @@ internal static class WorkbookToMarkdownConverter
 
         if (sheetHyperlinks.TryGetValue(address, out string? linkUrl))
         {
-            escaped = $"[{escaped}]({WordToMarkdownConverter.FormatMarkdownLinkDestination(linkUrl)})";
+            string safeDest = WordToMarkdownConverter.FormatMarkdownLinkDestination(linkUrl)
+                .Replace("|", "%7C", StringComparison.Ordinal);
+            escaped = $"[{escaped}]({safeDest})";
         }
 
         cellValues[(row1Based, col1Based)] = escaped;
@@ -233,7 +235,7 @@ internal static class WorkbookToMarkdownConverter
 
     private static string FormatCellAddress(int row1Based, int col1Based)
     {
-        Span<char> colChars = stackalloc char[4];
+        Span<char> colChars = stackalloc char[8];
         int idx = colChars.Length;
         int col = col1Based;
         while (col > 0)

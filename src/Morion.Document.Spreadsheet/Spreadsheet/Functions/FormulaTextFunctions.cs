@@ -252,17 +252,20 @@ internal static class FormulaTextFunctions
         {
             if (t.IsError) return t;
             if (nVal.IsError) return nVal;
-            if (!nVal.TryAsNumber(out double d) || d < 0) return FormulaValue.FromError(FormulaValue.ValueError);
-            int count = (int)Math.Truncate(d);
+            if (!nVal.TryAsNumber(out double d) || d < 0 || !double.IsFinite(d)) return FormulaValue.FromError(FormulaValue.ValueError);
+            double dt = Math.Truncate(d);
+            if (dt == 0.0) return FormulaValue.FromText(string.Empty);
             string s = t.AsString();
-            if (count == 0) return FormulaValue.FromText(string.Empty);
             if (!isBytes)
             {
-                return FormulaValue.FromText(count >= s.Length ? s : (isLeft ? s[..count] : s[^count..]));
+                if (dt >= s.Length) return FormulaValue.FromText(s);
+                int count = (int)dt;
+                return FormulaValue.FromText(isLeft ? s[..count] : s[^count..]);
             }
+            int byteCount = dt >= int.MaxValue ? int.MaxValue : (int)dt;
             return FormulaValue.FromText(isLeft
-                ? FormulaTextSplitAndDbcsHelpers.LeftBytes(s, count)
-                : FormulaTextSplitAndDbcsHelpers.RightBytes(s, count));
+                ? FormulaTextSplitAndDbcsHelpers.LeftBytes(s, byteCount)
+                : FormulaTextSplitAndDbcsHelpers.RightBytes(s, byteCount));
         }, ctx.Options.MaxArrayElements);
     }
 
@@ -278,20 +281,27 @@ internal static class FormulaTextFunctions
             if (t.IsError) return t;
             if (sVal.IsError) return sVal;
             if (cVal.IsError) return cVal;
-            if (!sVal.TryAsNumber(out double sd) || !cVal.TryAsNumber(out double cd) || sd < 1 || cd < 0)
+            if (!sVal.TryAsNumber(out double sd) || !cVal.TryAsNumber(out double cd) ||
+                sd < 1 || cd < 0 || !double.IsFinite(sd) || !double.IsFinite(cd))
                 return FormulaValue.FromError(FormulaValue.ValueError);
 
             string s = t.AsString();
-            int start1 = (int)Math.Truncate(sd);
-            int count = (int)Math.Truncate(cd);
-            if (count == 0) return FormulaValue.FromText(string.Empty);
+            double st = Math.Truncate(sd);
+            double ct = Math.Truncate(cd);
+            if (ct == 0.0) return FormulaValue.FromText(string.Empty);
             if (!isBytes)
             {
-                int start0 = start1 - 1;
-                if (start0 >= s.Length) return FormulaValue.FromText(string.Empty);
-                return FormulaValue.FromText(s.Substring(start0, Math.Min(count, s.Length - start0)));
+                if (st > s.Length) return FormulaValue.FromText(string.Empty);
+                int start0 = (int)st - 1;
+                int avail = s.Length - start0;
+                int count = ct >= avail ? avail : (int)ct;
+                return FormulaValue.FromText(s.Substring(start0, count));
             }
-            return FormulaValue.FromText(FormulaTextSplitAndDbcsHelpers.MidBytes(s, start1, count));
+            int totalBytes = FormulaTextSplitAndDbcsHelpers.GetDbcsStringByteLength(s);
+            if (st > totalBytes) return FormulaValue.FromText(string.Empty);
+            int start1 = (int)st;
+            int byteCount = ct >= totalBytes ? totalBytes : (int)ct;
+            return FormulaValue.FromText(FormulaTextSplitAndDbcsHelpers.MidBytes(s, start1, byteCount));
         }, ctx.Options.MaxArrayElements);
     }
 
@@ -424,23 +434,23 @@ internal static class FormulaTextFunctions
             if (f.IsError) return f;
             if (w.IsError) return w;
             if (sVal.IsError) return sVal;
-            if (!sVal.TryAsNumber(out double sd) || sd < 1) return FormulaValue.FromError(FormulaValue.ValueError);
+            if (!sVal.TryAsNumber(out double sd) || sd < 1 || !double.IsFinite(sd)) return FormulaValue.FromError(FormulaValue.ValueError);
 
             string findText = f.AsString();
             string withinText = w.AsString();
-            int start1 = (int)Math.Truncate(sd);
+            double st = Math.Truncate(sd);
 
             int charStart0;
             if (isBytes)
             {
                 int totalBytes = FormulaTextSplitAndDbcsHelpers.GetDbcsStringByteLength(withinText);
-                if (start1 > totalBytes + 1) return FormulaValue.FromError(FormulaValue.ValueError);
-                charStart0 = FormulaTextSplitAndDbcsHelpers.BytePosToCharIndex(withinText, start1);
+                if (st > totalBytes + 1) return FormulaValue.FromError(FormulaValue.ValueError);
+                charStart0 = FormulaTextSplitAndDbcsHelpers.BytePosToCharIndex(withinText, (int)st);
             }
             else
             {
-                if (start1 > withinText.Length + 1) return FormulaValue.FromError(FormulaValue.ValueError);
-                charStart0 = start1 - 1;
+                if (st > withinText.Length + 1) return FormulaValue.FromError(FormulaValue.ValueError);
+                charStart0 = (int)st - 1;
             }
 
             int foundChar0 = isSearch
@@ -477,8 +487,10 @@ internal static class FormulaTextFunctions
             {
                 FormulaValue inst = iv.AsScalar();
                 if (inst.IsError) return inst;
-                if (!inst.TryAsNumber(out double id) || id < 1) return FormulaValue.FromError(FormulaValue.ValueError);
-                instanceNum = (int)Math.Truncate(id);
+                if (!inst.TryAsNumber(out double id) || id < 1 || !double.IsFinite(id)) return FormulaValue.FromError(FormulaValue.ValueError);
+                double it = Math.Truncate(id);
+                if (it > int.MaxValue) return FormulaValue.FromText(t.AsString());
+                instanceNum = (int)it;
             }
 
             string text = t.AsString();
@@ -525,23 +537,28 @@ internal static class FormulaTextFunctions
         if (sv.IsError) return sv;
         if (cv.IsError) return cv;
         if (nv.IsError) return nv;
-        if (!sv.TryAsNumber(out double sd) || !cv.TryAsNumber(out double cd) || sd < 1 || cd < 0)
+        if (!sv.TryAsNumber(out double sd) || !cv.TryAsNumber(out double cd) ||
+            sd < 1 || cd < 0 || !double.IsFinite(sd) || !double.IsFinite(cd))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
         string oldText = ov.AsString();
         string newText = nv.AsString();
-        int start1 = (int)Math.Truncate(sd);
-        int count = (int)Math.Truncate(cd);
+        double st = Math.Truncate(sd);
+        double ct = Math.Truncate(cd);
 
         string result;
         if (!isBytes)
         {
-            int start0 = Math.Min(start1 - 1, oldText.Length);
-            int removeLen = Math.Min(count, oldText.Length - start0);
+            int start0 = st > oldText.Length + 1 ? oldText.Length : (int)st - 1;
+            int avail = oldText.Length - start0;
+            int removeLen = ct >= avail ? avail : (int)ct;
             result = string.Concat(oldText.AsSpan(0, start0), newText, oldText.AsSpan(start0 + removeLen));
         }
         else
         {
+            int totalBytes = FormulaTextSplitAndDbcsHelpers.GetDbcsStringByteLength(oldText);
+            int start1 = st > totalBytes + 1 ? totalBytes + 1 : (int)st;
+            int count = ct >= totalBytes ? totalBytes : (int)ct;
             result = FormulaTextSplitAndDbcsHelpers.ReplaceBytes(oldText, start1, count, newText);
         }
 
@@ -559,11 +576,12 @@ internal static class FormulaTextFunctions
         {
             if (t.IsError) return t;
             if (nVal.IsError) return nVal;
-            if (!nVal.TryAsNumber(out double d) || d < 0) return FormulaValue.FromError(FormulaValue.ValueError);
-            int times = (int)Math.Truncate(d);
+            if (!nVal.TryAsNumber(out double d) || d < 0 || !double.IsFinite(d)) return FormulaValue.FromError(FormulaValue.ValueError);
+            double dt = Math.Truncate(d);
             string s = t.AsString();
-            if (times == 0 || s.Length == 0) return FormulaValue.FromText(string.Empty);
-            if ((long)s.Length * times > MaxExcelTextLength) return FormulaValue.FromError(FormulaValue.ValueError);
+            if (dt == 0.0 || s.Length == 0) return FormulaValue.FromText(string.Empty);
+            if (dt > MaxExcelTextLength || dt * s.Length > MaxExcelTextLength) return FormulaValue.FromError(FormulaValue.ValueError);
+            int times = (int)dt;
             var sb = new StringBuilder(s.Length * times);
             for (int i = 0; i < times; i++) sb.Append(s);
             return FormulaValue.FromText(sb.ToString());
@@ -586,9 +604,10 @@ internal static class FormulaTextFunctions
         return SpreadsheetFormulaEvaluator.BroadcastUnary(ctx.Eval(args[0], sheet), static item =>
         {
             if (item.IsError) return item;
-            if (!item.TryAsNumber(out double d)) return FormulaValue.FromError(FormulaValue.ValueError);
-            int code = (int)Math.Truncate(d);
-            if (code is < 1 or > 255) return FormulaValue.FromError(FormulaValue.ValueError);
+            if (!item.TryAsNumber(out double d) || !double.IsFinite(d)) return FormulaValue.FromError(FormulaValue.ValueError);
+            double dt = Math.Truncate(d);
+            if (dt is < 1.0 or > 255.0) return FormulaValue.FromError(FormulaValue.ValueError);
+            int code = (int)dt;
             char c = code is >= 0x80 and <= 0x9F ? Win1252HighChars[code - 0x80] : (char)code;
             return FormulaValue.FromText(new string(c, 1));
         }, ctx.Options.MaxArrayElements);
@@ -618,9 +637,10 @@ internal static class FormulaTextFunctions
         return SpreadsheetFormulaEvaluator.BroadcastUnary(ctx.Eval(args[0], sheet), static item =>
         {
             if (item.IsError) return item;
-            if (!item.TryAsNumber(out double d)) return FormulaValue.FromError(FormulaValue.ValueError);
-            int cp = (int)Math.Truncate(d);
-            if (cp is < 1 or > 0x10FFFF) return FormulaValue.FromError(FormulaValue.ValueError);
+            if (!item.TryAsNumber(out double d) || !double.IsFinite(d)) return FormulaValue.FromError(FormulaValue.ValueError);
+            double dt = Math.Truncate(d);
+            if (dt is < 1.0 or > 0x10FFFF) return FormulaValue.FromError(FormulaValue.ValueError);
+            int cp = (int)dt;
             if (cp is >= 0xD800 and <= 0xDFFF) return FormulaValue.FromError(FormulaValue.NotAvailableError);
             return FormulaValue.FromText(char.ConvertFromUtf32(cp));
         }, ctx.Options.MaxArrayElements);

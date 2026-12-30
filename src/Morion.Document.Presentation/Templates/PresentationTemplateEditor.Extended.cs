@@ -7,6 +7,7 @@ using System.Xml.Linq;
 using Morion.Document.Core;
 using Morion.Document.Diagrams;
 using Morion.Document.Presentation;
+using Morion.Document.Styling;
 
 namespace Morion.Document.Templates;
 
@@ -63,15 +64,74 @@ public sealed partial class PresentationTemplateEditor
         XDocument dataDoc = _package.GetRequiredXml(dataPart);
 
         XDocument? drawingDoc = null;
-        List<string> drawingParts = relsDoc.Root.Elements()
-            .Where(e => e.Name.LocalName == "Relationship" &&
-                        string.Equals((string?)e.Attribute("Type"), SmartArtXmlCodec.DrawingRelType, StringComparison.Ordinal) &&
-                        !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
-            .Select(e => OoxmlPackageValidator.ResolveTargetPath(slideDir, (string?)e.Attribute("Target") ?? string.Empty))
-            .ToList();
-        if (diagramIndex < drawingParts.Count && _package.XmlParts.TryGetValue(drawingParts[diagramIndex], out XDocument? dDoc))
+        string? drawingPart = null;
+
+        XElement? dataModelExtWithRelId = dataDoc.Root?.Descendants()
+            .FirstOrDefault(e => e.Name.LocalName == "dataModelExt" && e.Attribute("relId") is not null);
+        if (dataModelExtWithRelId is not null)
         {
-            drawingDoc = dDoc;
+            string? dspDrawingRid = (string?)dataModelExtWithRelId.Attribute("relId");
+            if (!string.IsNullOrEmpty(dspDrawingRid))
+            {
+                string? drawingTarget = (string?)relsDoc.Root.Elements()
+                    .FirstOrDefault(e => e.Name.LocalName == "Relationship" &&
+                                         string.Equals((string?)e.Attribute("Id"), dspDrawingRid, StringComparison.Ordinal) &&
+                                         !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
+                    ?.Attribute("Target");
+                if (!string.IsNullOrEmpty(drawingTarget))
+                {
+                    string resolvedDrawing = OoxmlPackageValidator.ResolveTargetPath(slideDir, drawingTarget);
+                    if (_package.XmlParts.TryGetValue(resolvedDrawing, out XDocument? dDoc))
+                    {
+                        drawingDoc = dDoc;
+                        drawingPart = resolvedDrawing;
+                    }
+                }
+            }
+        }
+        else
+        {
+            var claimedDrawingParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (XElement otherRelIds in relIdsList)
+            {
+                string? otherDmRid = (string?)otherRelIds.Attribute(R + "dm");
+                if (string.IsNullOrEmpty(otherDmRid)) continue;
+                string? otherDmTarget = (string?)relsDoc.Root.Elements()
+                    .FirstOrDefault(e => e.Name.LocalName == "Relationship" &&
+                                         string.Equals((string?)e.Attribute("Id"), otherDmRid, StringComparison.Ordinal) &&
+                                         !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
+                    ?.Attribute("Target");
+                if (string.IsNullOrEmpty(otherDmTarget)) continue;
+                string otherDataPart = OoxmlPackageValidator.ResolveTargetPath(slideDir, otherDmTarget);
+                if (!_package.XmlParts.TryGetValue(otherDataPart, out XDocument? otherDataDoc)) continue;
+                string? otherDspRid = (string?)otherDataDoc.Root?.Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "dataModelExt")
+                    ?.Attribute("relId");
+                if (string.IsNullOrEmpty(otherDspRid)) continue;
+                string? otherDrawingTarget = (string?)relsDoc.Root.Elements()
+                    .FirstOrDefault(e => e.Name.LocalName == "Relationship" &&
+                                         string.Equals((string?)e.Attribute("Id"), otherDspRid, StringComparison.Ordinal) &&
+                                         !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
+                    ?.Attribute("Target");
+                if (!string.IsNullOrEmpty(otherDrawingTarget))
+                {
+                    claimedDrawingParts.Add(OoxmlPackageValidator.ResolveTargetPath(slideDir, otherDrawingTarget));
+                }
+            }
+
+            List<string> drawingParts = relsDoc.Root.Elements()
+                .Where(e => e.Name.LocalName == "Relationship" &&
+                            string.Equals((string?)e.Attribute("Type"), SmartArtXmlCodec.DrawingRelType, StringComparison.Ordinal) &&
+                            !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
+                .Select(e => OoxmlPackageValidator.ResolveTargetPath(slideDir, (string?)e.Attribute("Target") ?? string.Empty))
+                .ToList();
+            if (diagramIndex < drawingParts.Count &&
+                !claimedDrawingParts.Contains(drawingParts[diagramIndex]) &&
+                _package.XmlParts.TryGetValue(drawingParts[diagramIndex], out XDocument? dDoc))
+            {
+                drawingDoc = dDoc;
+                drawingPart = drawingParts[diagramIndex];
+            }
         }
 
         bool updated = SmartArtXmlCodec.UpdateNodeText(dataDoc, drawingDoc, nodeIndex, newText);
@@ -81,9 +141,9 @@ public sealed partial class PresentationTemplateEditor
         }
 
         _package.MarkDirty(dataPart);
-        if (drawingDoc is not null && diagramIndex < drawingParts.Count)
+        if (drawingPart is not null)
         {
-            _package.MarkDirty(drawingParts[diagramIndex]);
+            _package.MarkDirty(drawingPart);
         }
 
         return this;
@@ -100,7 +160,22 @@ public sealed partial class PresentationTemplateEditor
         configure(ovr);
 
         var baseTheme = new PresentationThemeBuilder();
-        ApplyDeckThemeToBuilder(baseTheme);
+        OoxmlTheme? deckTheme = TryExtractDeckTheme();
+        if (deckTheme is not null)
+        {
+            baseTheme.SourceTheme = deckTheme;
+            baseTheme.PrimaryColor(deckTheme.Colors.Primary)
+                .AccentColor(deckTheme.Colors.Accent)
+                .BackgroundColor(deckTheme.Colors.Canvas)
+                .HeadingFont(deckTheme.Typography.HeadingFont)
+                .BodyFont(deckTheme.Typography.BodyFont)
+                .EastAsiaFont(deckTheme.Typography.EastAsiaFont);
+        }
+        else
+        {
+            ApplyDeckThemeToBuilder(baseTheme);
+        }
+
         XDocument ovrDoc = PresentationExtendedXmlWriter.BuildThemeOverrideXml(ovr, baseTheme);
 
         string? existing = PresentationPlaceholderResolver.ResolveRelatedPart(_package.XmlParts, slidePart, PresentationExtendedXmlWriter.RelThemeOverride);
@@ -228,12 +303,18 @@ public sealed partial class PresentationTemplateEditor
         if (existingRel is not null)
         {
             string? oldTarget = (string?)existingRel.Attribute("Target");
-            if (!string.IsNullOrEmpty(oldTarget) && !string.Equals(oldTarget, thumbPath, StringComparison.OrdinalIgnoreCase))
+            string normThumb = TemplatePackage.NormalizePartPath(thumbPath);
+            if (!string.IsNullOrEmpty(oldTarget))
             {
-                _package.BinaryParts.Remove(oldTarget.TrimStart('/'));
+                string normOld = TemplatePackage.NormalizePartPath(oldTarget);
+                if (!string.Equals(normOld, normThumb, StringComparison.OrdinalIgnoreCase))
+                {
+                    _package.BinaryParts.Remove(normOld);
+                    _package.RemoveOverrideContentType(normOld);
+                }
             }
 
-            existingRel.SetAttributeValue("Target", thumbPath);
+            existingRel.SetAttributeValue("Target", normThumb);
             _package.MarkDirty("_rels/.rels");
         }
         else
@@ -253,6 +334,7 @@ public sealed partial class PresentationTemplateEditor
         const string viewPropsPath = "ppt/viewProps.xml";
         _package.XmlParts[viewPropsPath] = PresentationCompletenessXmlWriter.BuildViewPropertiesXml(vp);
         _package.SetOverrideContentType(viewPropsPath, "application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml");
+        EnsurePresRelExists("http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps", "viewProps.xml");
         _package.MarkDirty(viewPropsPath);
         return this;
     }

@@ -48,7 +48,7 @@ public sealed class SlideTableCellBuilder
     public SlideTableCellBuilder TextColor(string hex) { TextColorHex = DocumentColor.NormalizeHex(hex); return this; }
 
     /// <summary>Sets the font size in points for this cell.</summary>
-    public SlideTableCellBuilder FontSize(double pt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt); FontSizePtValue = pt; return this; }
+    public SlideTableCellBuilder FontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); FontSizePtValue = pt; return this; }
 
     /// <summary>Sets bold styling for this cell.</summary>
     public SlideTableCellBuilder Bold(bool bold = true) { BoldOverride = bold; return this; }
@@ -65,6 +65,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Sets all four borders of this cell uniformly.</summary>
     public SlideTableCellBuilder Borders(string colorHex, double widthPt = 1.0, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         var border = new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex), Math.Max(0.25, widthPt), false, dash);
         LeftBorder = RightBorder = TopBorder = BottomBorder = border;
         return this;
@@ -73,6 +74,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the left border of this cell.</summary>
     public SlideTableCellBuilder BorderLeft(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         LeftBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -82,6 +84,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the right border of this cell.</summary>
     public SlideTableCellBuilder BorderRight(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         RightBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -91,6 +94,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the top border of this cell.</summary>
     public SlideTableCellBuilder BorderTop(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         TopBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -100,6 +104,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the bottom border of this cell.</summary>
     public SlideTableCellBuilder BorderBottom(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         BottomBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -109,6 +114,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the top-left to bottom-right diagonal cell border (<c>a:lnTlToBr</c>).</summary>
     public SlideTableCellBuilder BorderDiagonalDown(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         DiagonalDownBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -118,6 +124,7 @@ public sealed class SlideTableCellBuilder
     /// <summary>Configures the bottom-left to top-right diagonal cell border (<c>a:lnBlToTr</c>).</summary>
     public SlideTableCellBuilder BorderDiagonalUp(string? colorHex, double widthPt = 1.0, bool none = false, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(widthPt);
         DiagonalUpBorder = none
             ? new SlideTableCellBorder(null, 0.0, IsNone: true)
             : new SlideTableCellBorder(DocumentColor.NormalizeHex(colorHex, DocumentFluentPalette.StrokeSubtle), Math.Max(0.25, widthPt), false, dash);
@@ -167,6 +174,10 @@ public sealed class SlideImageOptions
     /// <summary>Crops the image by percentage insets on each edge (<c>a:srcRect</c>, 0..95).</summary>
     public SlideImageOptions Crop(double leftPercent, double topPercent, double rightPercent, double bottomPercent)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(leftPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(topPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(rightPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(bottomPercent);
         CropLeftPercent = Math.Clamp(leftPercent, 0.0, 95.0);
         CropTopPercent = Math.Clamp(topPercent, 0.0, 95.0);
         CropRightPercent = Math.Clamp(rightPercent, 0.0, 95.0);
@@ -175,7 +186,7 @@ public sealed class SlideImageOptions
     }
 
     /// <summary>Sets clockwise rotation in degrees (<c>a:xfrm/@rot</c>).</summary>
-    public SlideImageOptions Rotation(double degrees) { RotationDegrees = degrees; return this; }
+    public SlideImageOptions Rotation(double degrees) { PresentationTypographyHelper.ThrowIfNotFinite(degrees); RotationDegrees = degrees; return this; }
 
     /// <summary>Sets horizontal mirroring (<c>a:xfrm/@flipH</c>).</summary>
     public SlideImageOptions FlipHorizontal(bool flip = true) { FlipHorizontalValue = flip; return this; }
@@ -186,7 +197,7 @@ public sealed class SlideImageOptions
     /// <summary>Adds a stroke border around the picture (<c>a:ln</c>).</summary>
     public SlideImageOptions Border(string colorHex, double widthPt = 1.0, DrawingLineDashStyle dash = DrawingLineDashStyle.Solid)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(widthPt);
         BorderColorHex = DocumentColor.NormalizeHex(colorHex);
         BorderWidthPtValue = widthPt;
         BorderDashStyle = dash;
@@ -290,7 +301,7 @@ public sealed class SlideConnectorBuilder
     public SlideConnectorBuilder Color(string hex) { ColorHex = DocumentColor.NormalizeHex(hex); return this; }
 
     /// <summary>Sets the connector line width in points.</summary>
-    public SlideConnectorBuilder WidthPt(double pt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt); WidthPtValue = pt; return this; }
+    public SlideConnectorBuilder WidthPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); WidthPtValue = pt; return this; }
 
     /// <summary>Sets the connector dash style (<c>a:prstDash</c>).</summary>
     public SlideConnectorBuilder DashStyle(DrawingLineDashStyle dash) { DashStyleValue = dash; return this; }

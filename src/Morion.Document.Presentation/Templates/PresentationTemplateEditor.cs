@@ -68,9 +68,7 @@ public sealed partial class PresentationTemplateEditor
     public static PresentationTemplateEditor Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return Open(copy.ToArray());
+        return Open(FlatOpcXmlConverter.ReadStreamBytes(stream));
     }
 
     /// <summary>Performs the replace text operation.</summary>

@@ -23,7 +23,8 @@ internal sealed record RenderedPdfPage(
     IReadOnlyList<(string Name, double Opacity)> ExtGStates,
     IReadOnlyList<PdfFormFieldDefinition> FormFields,
     IReadOnlyList<PdfLinkAnnotation> LinkAnnotations,
-    IReadOnlyList<(string Name, string DictionaryBody)>? Shadings = null);
+    IReadOnlyList<(string Name, string DictionaryBody)>? Shadings = null,
+    StringBuilder? ContentStreamBuilder = null);
 
 /// <summary>
 /// Pure managed PDF 1.7 / 2.0 binary writer supporting Cross-Reference Streams (/Type /XRef),
@@ -96,6 +97,10 @@ internal static partial class PdfWriterEngine
             pages.Add(new RenderedPdfPage(document.DefaultPageSize.WidthPt, document.DefaultPageSize.HeightPt, string.Empty, [], [], [], []));
         }
 
+        var pageBuilders = new StringBuilder?[pages.Count];
+        for (int p = 0; p < pages.Count; p++)
+            pageBuilders[p] = pages[p].ContentStreamBuilder;
+
         const int catalogId = 1, pagesId = 2, infoId = 3, metadataId = 4;
         const int f1Id = 5, f2Id = 6, f3Id = 7, f4Id = 8, cidFontId = 9, fontDescId = 10, f4ToUnicodeId = 11;
         var objects = new SortedDictionary<int, byte[]>();
@@ -104,6 +109,11 @@ internal static partial class PdfWriterEngine
         bool isPdfA1 = document.PdfAConformanceLevel is PdfAConformanceLevel.PdfA1b or PdfAConformanceLevel.PdfA1a;
         bool isPdfA4 = document.PdfAConformanceLevel is PdfAConformanceLevel.PdfA4 or PdfAConformanceLevel.PdfA4f or PdfAConformanceLevel.PdfA4e;
         int effectiveInfoId = isPdfA4 ? 0 : infoId;
+        List<int> pageObjectIds;
+        int? ocPropertiesId;
+        PdfAcroFormWriter.AcroFormEmitResult? acroResult;
+        try
+        {
         if (!isPdfA4)
             objects[infoId] = BuildInfoObjectBytes(document.Metadata);
         bool emitRichXmp = document.PdfAConformanceEnabled || document.PdfUaConformanceEnabled || document.FacturXMetadata is not null;
@@ -163,13 +173,13 @@ internal static partial class PdfWriterEngine
             extraFonts.Add((slot.ResourceName, cId));
         }
 
-        var pageObjectIds = new List<int>(pages.Count);
+        pageObjectIds = new List<int>(pages.Count);
         for (int i = 0; i < pages.Count; i++) pageObjectIds.Add(nextId++);
 
-        (int? ocPropertiesId, Dictionary<string, (string ResourceName, int OcgObjId)> ocLayerResources) =
+        Dictionary<string, (string ResourceName, int OcgObjId)> ocLayerResources;
+        (ocPropertiesId, ocLayerResources) =
             PdfOptionalContentOperations.EmitOcProperties(document.OptionalLayers, objects, ref nextId);
 
-        PdfAcroFormWriter.AcroFormEmitResult? acroResult;
         using (UseActiveFontManager(fontMgr, requireEmbeddedFonts: requireEmbeddedFonts))
         {
             acroResult = PdfAcroFormWriter.EmitAcroForm(pages, pageObjectIds, f1Id, f2Id, f3Id, f4Id, f5Id, objects, ref nextId, requireEmbeddedFonts);
@@ -200,6 +210,7 @@ internal static partial class PdfWriterEngine
         }
 
         var imageCache = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool pruneStdFonts = document.PdfAConformanceEnabled || document.PdfUaConformanceEnabled;
         for (int pageIdx = 0; pageIdx < pages.Count; pageIdx++)
         {
             RenderedPdfPage page = pages[pageIdx];
@@ -215,7 +226,35 @@ internal static partial class PdfWriterEngine
                 pageImages.Add((img.ResourceName, imgObjId));
             }
 
-            byte[] contentCompressed = CompressLatin1Zlib(page.ContentStream);
+            byte[] contentCompressed;
+            bool usedF1 = !pruneStdFonts, usedF2 = !pruneStdFonts, usedF3 = !pruneStdFonts, usedF4 = !pruneStdFonts;
+            StringBuilder? contentSb = pageBuilders[pageIdx];
+            if (contentSb is not null)
+            {
+                pageBuilders[pageIdx] = null;
+                try
+                {
+                    contentCompressed = CompressLatin1BuilderZlib(
+                        contentSb, pruneStdFonts,
+                        ref usedF1, ref usedF2, ref usedF3, ref usedF4);
+                }
+                finally
+                {
+                    PdfStreamBuilderPool.Return(contentSb);
+                }
+            }
+            else
+            {
+                if (pruneStdFonts && page.ContentStream.Length > 0)
+                {
+                    usedF1 = page.ContentStream.Contains("/F1 ", StringComparison.Ordinal);
+                    usedF2 = page.ContentStream.Contains("/F2 ", StringComparison.Ordinal);
+                    usedF3 = page.ContentStream.Contains("/F3 ", StringComparison.Ordinal);
+                    usedF4 = page.ContentStream.Contains("/F4 ", StringComparison.Ordinal);
+                }
+                contentCompressed = CompressLatin1Zlib(page.ContentStream);
+            }
+
             int contentId = nextId++;
             objects[contentId] = BuildStreamObject(
                 string.Create(CultureInfo.InvariantCulture, $"<< /Filter /FlateDecode /Length {contentCompressed.Length} >>"),
@@ -241,9 +280,22 @@ internal static partial class PdfWriterEngine
                 page.ExtGStates, pageImages, pageAnnots, page.Shadings, objects, ref nextId,
                 structParentsIndex: structTree is not null ? pageIdx : null,
                 optionalLayerResources: ocLayerResources,
-                pruneUnusedStandardFonts: document.PdfAConformanceEnabled || document.PdfUaConformanceEnabled,
-                contentStreamForFontPruning: page.ContentStream,
+                pruneUnusedStandardFonts: pruneStdFonts,
+                usedF1: usedF1, usedF2: usedF2, usedF3: usedF3, usedF4: usedF4,
                 prohibitTransparency: isPdfA1);
+        }
+        }
+        finally
+        {
+            for (int p = 0; p < pageBuilders.Length; p++)
+            {
+                StringBuilder? leftover = pageBuilders[p];
+                if (leftover is not null)
+                {
+                    pageBuilders[p] = null;
+                    PdfStreamBuilderPool.Return(leftover);
+                }
+            }
         }
 
         var kidsSb = new StringBuilder();
@@ -332,7 +384,7 @@ internal static partial class PdfWriterEngine
         int estimatedBytes = 1024;
         foreach (byte[] val in objects.Values)
             estimatedBytes += val.Length + 24;
-        using var ms = new MemoryStream(Math.Max(8192, estimatedBytes));
+        using var ms = new PooledPdfByteStream(Math.Max(8192, estimatedBytes));
         WriteHeader(ms, version);
 
         string fileIdHex = ComputeDeterministicFileIdHex(objects, version);
@@ -379,7 +431,7 @@ internal static partial class PdfWriterEngine
 
             WriteAscii(ms, string.Create(CultureInfo.InvariantCulture,
                 $"trailer\n<< /Size {maxObjId + 1} /Root {catalogId} 0 R{infoRefPart}{encRefPart} /ID [ <{fileIdHex}> <{fileIdHex}> ] >>\nstartxref\n{xrefPos}\n%%EOF\n"));
-            return ms.ToArray();
+            return ms.ToArrayExact();
         }
 
         var xrefEntries = new Dictionary<int, (byte Type, uint Field2, ushort Field3)>();
@@ -409,14 +461,13 @@ internal static partial class PdfWriterEngine
             int count = Math.Min(chunkSize, packable.Count - start);
             int objStmId = nextId++;
             var headerSb = new StringBuilder(count * 12);
-            using var bodyMs = new MemoryStream(count * 64);
+            using var bodyMs = new PooledPdfByteStream(count * 64);
 
             for (int i = 0; i < count; i++)
             {
                 (int id, byte[] body) = packable[start + i];
                 if (i > 0) headerSb.Append(' ');
-                headerSb.Append(id.ToString(CultureInfo.InvariantCulture)).Append(' ')
-                        .Append(bodyMs.Position.ToString(CultureInfo.InvariantCulture));
+                headerSb.Append(CultureInfo.InvariantCulture, $"{id} {bodyMs.Position}");
                 bodyMs.Write(body);
                 bodyMs.WriteByte((byte)'\n');
                 xrefEntries[id] = (2, (uint)objStmId, (ushort)i);
@@ -430,9 +481,10 @@ internal static partial class PdfWriterEngine
             byte[] compressedStm;
             try
             {
-                string headerStr = headerSb.ToString();
-                Encoding.ASCII.GetBytes(headerStr.AsSpan(), rentedStm.AsSpan(0, headerLen));
-                Buffer.BlockCopy(bodyMs.GetBuffer(), 0, rentedStm, headerLen, bodyLen);
+                int hdrOffset = 0;
+                foreach (ReadOnlyMemory<char> chunk in headerSb.GetChunks())
+                    hdrOffset += Encoding.ASCII.GetBytes(chunk.Span, rentedStm.AsSpan(hdrOffset));
+                bodyMs.WrittenSpan.CopyTo(rentedStm.AsSpan(headerLen));
                 compressedStm = CompressZlib(rentedStm.AsSpan(0, rawStmLen));
             }
             finally
@@ -490,7 +542,7 @@ internal static partial class PdfWriterEngine
             $"<< /Type /XRef /Size {totalSize} /W [ 1 4 2 ] /Index [ 0 {totalSize} ] /Root {catalogId} 0 R{infoRefPart}{encRefPart} /ID [ <{fileIdHex}> <{fileIdHex}> ] /Filter /FlateDecode /Length {compressedXref.Length} >>");
         WriteIndirectObject(ms, xrefObjId, BuildStreamObject(xrefDict, compressedXref));
         WriteAscii(ms, string.Create(CultureInfo.InvariantCulture, $"startxref\n{xrefStreamPos}\n%%EOF\n"));
-        return ms.ToArray();
+        return ms.ToArrayExact();
     }
 
     private static int EmitLinkAnnotationObject(
@@ -668,7 +720,9 @@ internal static partial class PdfWriterEngine
         }
 
         if ((info.Format is OoxmlImageFormat.Png or OoxmlImageFormat.Bmp or OoxmlImageFormat.WebP) &&
-            PureManagedImageCodec.TryDecodePngOrBmp(bytes, out DecodedRgbaImage? decoded))
+            PureManagedImageCodec.TryDecodePngOrBmp(bytes, out DecodedRgbaImage? decoded) &&
+            decoded.Width > 0 && decoded.Height > 0 &&
+            (long)decoded.Width * decoded.Height * 4L <= decoded.RgbaPixels.Length)
         {
             int pixelCount = decoded.Width * decoded.Height;
             byte[] rgb = new byte[pixelCount * 3], rgba = decoded.RgbaPixels;
@@ -773,14 +827,17 @@ internal static partial class PdfWriterEngine
         int? structParentsIndex = null,
         IReadOnlyDictionary<string, (string ResourceName, int OcgObjId)>? optionalLayerResources = null,
         bool pruneUnusedStandardFonts = false,
-        string? contentStreamForFontPruning = null,
+        bool usedF1 = true,
+        bool usedF2 = true,
+        bool usedF3 = true,
+        bool usedF4 = true,
         bool prohibitTransparency = false)
     {
         bool keepAllStd = !pruneUnusedStandardFonts;
-        bool keepF1 = keepAllStd || (contentStreamForFontPruning?.Contains("/F1 ", StringComparison.Ordinal) ?? false);
-        bool keepF2 = keepAllStd || (contentStreamForFontPruning?.Contains("/F2 ", StringComparison.Ordinal) ?? false);
-        bool keepF3 = keepAllStd || (contentStreamForFontPruning?.Contains("/F3 ", StringComparison.Ordinal) ?? false);
-        bool keepF4 = keepAllStd || (contentStreamForFontPruning?.Contains("/F4 ", StringComparison.Ordinal) ?? false);
+        bool keepF1 = keepAllStd || usedF1;
+        bool keepF2 = keepAllStd || usedF2;
+        bool keepF3 = keepAllStd || usedF3;
+        bool keepF4 = keepAllStd || usedF4;
         if (!keepF1 && !keepF2 && !keepF3 && !keepF4 && !f5Id.HasValue && extraFonts.Count == 0 && !pruneUnusedStandardFonts)
             keepF1 = true;
 
@@ -868,12 +925,50 @@ internal static partial class PdfWriterEngine
 
     internal static byte[] CompressZlib(ReadOnlySpan<byte> raw)
     {
-        using var outStream = new MemoryStream(Math.Max(128, raw.Length / 2));
+        using var outStream = new PooledPdfByteStream(Math.Max(256, raw.Length / 2));
         using (var zlib = new ZLibStream(outStream, CompressionLevel.Optimal, leaveOpen: true))
         {
             zlib.Write(raw);
         }
-        return outStream.ToArray();
+        return outStream.ToArrayExact();
+    }
+
+    private static byte[] CompressLatin1BuilderZlib(
+        StringBuilder sb,
+        bool scanFontUsage,
+        ref bool usedF1,
+        ref bool usedF2,
+        ref bool usedF3,
+        ref bool usedF4)
+    {
+        int totalChars = sb.Length;
+        if (totalChars == 0)
+            return CompressZlib(ReadOnlySpan<byte>.Empty);
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(totalChars);
+        try
+        {
+            int offset = 0;
+            foreach (ReadOnlyMemory<char> chunk in sb.GetChunks())
+            {
+                offset += Encoding.Latin1.GetBytes(chunk.Span, rented.AsSpan(offset));
+            }
+
+            ReadOnlySpan<byte> written = rented.AsSpan(0, offset);
+            if (scanFontUsage)
+            {
+                usedF1 = written.IndexOf("/F1 "u8) >= 0;
+                usedF2 = written.IndexOf("/F2 "u8) >= 0;
+                usedF3 = written.IndexOf("/F3 "u8) >= 0;
+                usedF4 = written.IndexOf("/F4 "u8) >= 0;
+            }
+
+            return CompressZlib(written);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     private static byte[] CompressLatin1Zlib(string latin1Text)

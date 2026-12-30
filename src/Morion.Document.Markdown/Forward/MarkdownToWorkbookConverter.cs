@@ -293,49 +293,430 @@ internal static class MarkdownToWorkbookConverter
         }
 
         char first = body[0];
-        if (first is '(' or '+' or '-' || char.IsAsciiDigit(first))
+        if (!(first is '(' or '+' or '-' or '\'' or '_' or '$' || char.IsAsciiLetterOrDigit(first)))
         {
-            return body.Length >= 2 || char.IsAsciiDigit(first);
+            return false;
         }
 
-        if (char.IsAsciiLetter(first) || first is '_' or '$')
+        return AreParenthesesBalanced(body)
+            && !ContainsDangerousExternalFormulaFunction(body)
+            && IsValidSpreadsheetFormulaExpression(body);
+    }
+
+    private static bool TrySkipSingleQuotedSheetLiteral(ReadOnlySpan<char> expr, int start, out int closingQuoteIndex)
+    {
+        int j = start + 1;
+        while (j < expr.Length)
         {
-            // Must look like a function call FUNC(...) or cell/sheet reference (e.g. A1, $B$2, Sheet1!A1).
-            if (body.Contains('(') && body.EndsWith(")", StringComparison.Ordinal))
+            if (expr[j] == '\'')
             {
-                return true;
+                if (j + 1 < expr.Length && expr[j + 1] == '\'')
+                {
+                    j += 2;
+                    continue;
+                }
+
+                closingQuoteIndex = j;
+                return j > start + 1;
             }
 
-            if (body.Contains('!'))
+            j++;
+        }
+
+        closingQuoteIndex = start;
+        return false;
+    }
+
+    private static bool ContainsDangerousExternalFormulaFunction(ReadOnlySpan<char> expr)
+    {
+        bool inQuotes = false;
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '"')
             {
-                return true;
+                if (inQuotes && i + 1 < expr.Length && expr[i + 1] == '"')
+                {
+                    i++;
+                    continue;
+                }
+
+                inQuotes = !inQuotes;
+                continue;
             }
 
-            int idx = 0;
-            if (body[idx] == '$') idx++;
-            int letterCount = 0;
-            while (idx < body.Length && char.IsAsciiLetter(body[idx]))
+            if (!inQuotes && c == '\'')
             {
-                letterCount++;
-                idx++;
+                if (TrySkipSingleQuotedSheetLiteral(expr, i, out int closeIdx))
+                {
+                    i = closeIdx;
+                }
+
+                continue;
             }
-            if (letterCount is >= 1 and <= 3 && idx < body.Length)
+
+            if (inQuotes || !(char.IsAsciiLetter(c) || c == '_'))
             {
-                if (body[idx] == '$') idx++;
-                int digitCount = 0;
-                while (idx < body.Length && char.IsAsciiDigit(body[idx]))
+                continue;
+            }
+
+            int start = i;
+            while (i < expr.Length && (char.IsAsciiLetterOrDigit(expr[i]) || expr[i] is '_' or '.'))
+            {
+                i++;
+            }
+
+            int afterIdent = i;
+            while (afterIdent < expr.Length && char.IsWhiteSpace(expr[afterIdent]))
+            {
+                afterIdent++;
+            }
+
+            if (afterIdent < expr.Length && expr[afterIdent] == '(')
+            {
+                ReadOnlySpan<char> ident = expr[start..i];
+                while (true)
                 {
-                    digitCount++;
-                    idx++;
+                    if (ident.StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ||
+                        ident.StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ident = ident[6..];
+                    }
+                    else if (ident.StartsWith("_xludf.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ident = ident[7..];
+                    }
+                    else if (ident.StartsWith("_xll.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ident = ident[5..];
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
-                if (digitCount >= 1)
+
+                if (IsDangerousExternalFormulaFunction(ident))
                 {
-                    return idx == body.Length || body[idx] is '+' or '-' or '*' or '/' or '^' or '&' or ':' or '<' or '>' or '=';
+                    return true;
                 }
             }
+
+            i--;
         }
 
         return false;
+    }
+
+    private static bool AreParenthesesBalanced(ReadOnlySpan<char> expr)
+    {
+        int depth = 0;
+        bool inQuotes = false;
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '"')
+            {
+                if (inQuotes && i + 1 < expr.Length && expr[i + 1] == '"')
+                {
+                    i++;
+                    continue;
+                }
+
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (inQuotes) continue;
+            if (c == '\'')
+            {
+                if (!TrySkipSingleQuotedSheetLiteral(expr, i, out int closeIdx))
+                {
+                    return false;
+                }
+
+                i = closeIdx;
+                continue;
+            }
+
+            if (c == '(') depth++;
+            else if (c == ')')
+            {
+                depth--;
+                if (depth < 0) return false;
+            }
+        }
+
+        return !inQuotes && depth == 0;
+    }
+
+    private static bool IsDangerousExternalFormulaFunction(ReadOnlySpan<char> name) =>
+        name.Equals("WEBSERVICE", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("EXEC", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("CALL", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("REGISTER", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("REGISTER.ID", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("RTD", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("SQL.REQUEST", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsValidSpreadsheetFormulaExpression(ReadOnlySpan<char> expr)
+    {
+        bool expectOperand = true;
+        int operandCount = 0;
+        int parenDepth = 0;
+        int i = 0;
+
+        while (i < expr.Length)
+        {
+            while (i < expr.Length && char.IsWhiteSpace(expr[i])) i++;
+            if (i >= expr.Length) break;
+
+            char c = expr[i];
+            if (expectOperand)
+            {
+                if (c is '+' or '-')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (c == '(')
+                {
+                    parenDepth++;
+                    i++;
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    i++;
+                    bool closedQuote = false;
+                    while (i < expr.Length)
+                    {
+                        if (expr[i] == '"')
+                        {
+                            i++;
+                            if (i < expr.Length && expr[i] == '"') { i++; continue; }
+                            closedQuote = true;
+                            break;
+                        }
+                        i++;
+                    }
+                    if (!closedQuote) return false;
+                    expectOperand = false;
+                    operandCount++;
+                    continue;
+                }
+
+                if (char.IsAsciiDigit(c) || (c == '.' && i + 1 < expr.Length && char.IsAsciiDigit(expr[i + 1])))
+                {
+                    bool hasDot = false;
+                    while (i < expr.Length && (char.IsAsciiDigit(expr[i]) || (!hasDot && expr[i] == '.')))
+                    {
+                        if (expr[i] == '.') hasDot = true;
+                        i++;
+                    }
+
+                    if (i < expr.Length && expr[i] is 'e' or 'E')
+                    {
+                        i++;
+                        if (i < expr.Length && expr[i] is '+' or '-') i++;
+                        int expStart = i;
+                        while (i < expr.Length && char.IsAsciiDigit(expr[i])) i++;
+                        if (i == expStart) return false;
+                    }
+
+                    if (i < expr.Length && (char.IsAsciiLetter(expr[i]) || expr[i] is '_' or '.'))
+                    {
+                        return false;
+                    }
+
+                    expectOperand = false;
+                    operandCount++;
+                    continue;
+                }
+
+                if (c == '\'')
+                {
+                    if (!TrySkipSingleQuotedSheetLiteral(expr, i, out int closeIdx)) return false;
+                    i = closeIdx + 1;
+                    if (i >= expr.Length || expr[i] != '!') return false;
+                    i++;
+                    if (!TryConsumeCellOrColumnRef(expr, i, out int afterSheetRef)) return false;
+                    i = afterSheetRef;
+                    expectOperand = false;
+                    operandCount++;
+                    continue;
+                }
+
+                if (c == '$')
+                {
+                    if (!TryConsumeCellOrColumnRef(expr, i, out int afterAbsRef)) return false;
+                    i = afterAbsRef;
+                    expectOperand = false;
+                    operandCount++;
+                    continue;
+                }
+
+                if (char.IsAsciiLetter(c) || c == '_')
+                {
+                    int start = i;
+                    while (i < expr.Length && (char.IsAsciiLetterOrDigit(expr[i]) || expr[i] is '_' or '.')) i++;
+                    ReadOnlySpan<char> ident = expr[start..i];
+
+                    if (i < expr.Length && expr[i] == '(')
+                    {
+                        i++;
+                        while (i < expr.Length && char.IsWhiteSpace(expr[i])) i++;
+                        if (i < expr.Length && expr[i] == ')')
+                        {
+                            i++;
+                            expectOperand = false;
+                            operandCount++;
+                        }
+                        else
+                        {
+                            parenDepth++;
+                        }
+                        continue;
+                    }
+
+                    if (i < expr.Length && expr[i] == '!')
+                    {
+                        i++;
+                        if (!TryConsumeCellOrColumnRef(expr, i, out int afterRef)) return false;
+                        i = afterRef;
+                        expectOperand = false;
+                        operandCount++;
+                        continue;
+                    }
+
+                    if (ident.Equals("TRUE", StringComparison.OrdinalIgnoreCase) ||
+                        ident.Equals("FALSE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        expectOperand = false;
+                        operandCount++;
+                        continue;
+                    }
+
+                    if (TryConsumeCellOrColumnRef(expr, start, out int cellEnd) && cellEnd == i)
+                    {
+                        expectOperand = false;
+                        operandCount++;
+                        continue;
+                    }
+
+                    return false;
+                }
+
+                return false;
+            }
+
+            if (c == ')')
+            {
+                if (parenDepth == 0) return false;
+                parenDepth--;
+                i++;
+                continue;
+            }
+
+            if (c == '%')
+            {
+                i++;
+                continue;
+            }
+
+            if (c is ',' or ';')
+            {
+                if (parenDepth == 0) return false;
+                i++;
+                expectOperand = true;
+                continue;
+            }
+
+            if (c is '+' or '-' or '*' or '/' or '^' or '&' or ':')
+            {
+                i++;
+                expectOperand = true;
+                continue;
+            }
+
+            if (c is '<' or '>' or '=')
+            {
+                i++;
+                if (i < expr.Length && ((c == '<' && expr[i] is '=' or '>') || (c == '>' && expr[i] == '=')))
+                {
+                    i++;
+                }
+                expectOperand = true;
+                continue;
+            }
+
+            return false;
+        }
+
+        return !expectOperand && operandCount > 0 && parenDepth == 0;
+    }
+
+    private static bool TryConsumeCellOrColumnRef(ReadOnlySpan<char> body, int start, out int end)
+    {
+        if (TryConsumeCellReference(body, start, out end))
+        {
+            return true;
+        }
+
+        int idx = start;
+        if (idx < body.Length && body[idx] == '$') idx++;
+        int letters = 0;
+        while (idx < body.Length && char.IsAsciiLetter(body[idx]))
+        {
+            letters++;
+            idx++;
+        }
+
+        bool isColumnRangeBound = (idx < body.Length && body[idx] == ':') || (start > 0 && body[start - 1] == ':');
+        if (letters is >= 1 and <= 3 && isColumnRangeBound)
+        {
+            end = idx;
+            return true;
+        }
+
+        end = start;
+        return false;
+    }
+
+    private static bool TryConsumeCellReference(ReadOnlySpan<char> body, int start, out int end)
+    {
+        end = start;
+        int idx = start;
+        if (idx < body.Length && body[idx] == '$') idx++;
+        int letterCount = 0;
+        while (idx < body.Length && char.IsAsciiLetter(body[idx]))
+        {
+            letterCount++;
+            idx++;
+        }
+
+        if (letterCount is < 1 or > 3 || idx >= body.Length)
+        {
+            return false;
+        }
+
+        if (body[idx] == '$') idx++;
+        int digitCount = 0;
+        while (idx < body.Length && char.IsAsciiDigit(body[idx]))
+        {
+            digitCount++;
+            idx++;
+        }
+
+        if (digitCount < 1)
+        {
+            return false;
+        }
+
+        end = idx;
+        return true;
     }
 
     private static string MakeUniqueSheetName(string candidate, HashSet<string> used)
@@ -343,6 +724,11 @@ internal static class MarkdownToWorkbookConverter
         var sb = new StringBuilder(31);
         foreach (char ch in candidate)
         {
+            if (ch < 0x20)
+            {
+                continue;
+            }
+
             if (ch is '\\' or '/' or '?' or '*' or '[' or ']' or ':')
             {
                 sb.Append('_');
@@ -354,14 +740,14 @@ internal static class MarkdownToWorkbookConverter
         }
 
         string cleaned = sb.ToString().Trim('\'', ' ');
+        if (cleaned.Length > 31)
+        {
+            cleaned = cleaned[..31].Trim('\'', ' ');
+        }
+
         if (string.IsNullOrWhiteSpace(cleaned))
         {
             cleaned = "Sheet";
-        }
-
-        if (cleaned.Length > 31)
-        {
-            cleaned = cleaned[..31].TrimEnd();
         }
 
         string unique = cleaned;
@@ -370,7 +756,13 @@ internal static class MarkdownToWorkbookConverter
         {
             string tag = $"_{suffix++}";
             int maxPrefix = Math.Max(1, 31 - tag.Length);
-            unique = (cleaned.Length > maxPrefix ? cleaned[..maxPrefix] : cleaned) + tag;
+            string prefix = (cleaned.Length > maxPrefix ? cleaned[..maxPrefix] : cleaned).TrimEnd('\'', ' ');
+            if (string.IsNullOrEmpty(prefix))
+            {
+                prefix = "Sheet";
+            }
+
+            unique = prefix + tag;
         }
 
         return unique;

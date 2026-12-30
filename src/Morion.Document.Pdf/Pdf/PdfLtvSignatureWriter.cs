@@ -135,7 +135,7 @@ internal static class PdfLtvSignatureWriter
         int crlCount = 0;
         var vriHashes = new List<string>();
 
-        if (!doc.IsEncrypted && doc.Catalog is not null &&
+        if (doc.Catalog is not null &&
             doc.Catalog.TryGet("DSS", out PdfObject? rawDss) && doc.ResolveDict(rawDss) is { } dss)
         {
             hasDss = true;
@@ -150,7 +150,6 @@ internal static class PdfLtvSignatureWriter
         }
 
         int docTimestampCount = 0;
-        if (!doc.IsEncrypted)
         {
             IReadOnlyList<PdfSignaturePipeline.PdfParsedSignatureEntry> allEntries =
                 PdfSignaturePipeline.ReadAllSignatureEntries(pdfBytes, readOptions);
@@ -169,7 +168,7 @@ internal static class PdfLtvSignatureWriter
     internal static long? GetDssMaxObjectByteOffset(byte[] pdfBytes, PdfReadOptions? readOptions)
     {
         using PdfReaderDocument doc = PdfReaderDocument.Open(pdfBytes, readOptions);
-        if (doc.IsEncrypted || doc.Catalog is null) return null;
+        if (doc.Catalog is null) return null;
         if (!doc.Catalog.TryGet("DSS", out PdfObject? rawDss)) return null;
 
         long? maxOff = rawDss is PdfIndirectRef dssRef && dssRef.ObjectNumber > 0
@@ -191,6 +190,11 @@ internal static class PdfLtvSignatureWriter
                         UpdateMaxRefOffset(doc, vriVal, ref maxOff);
                         if (doc.ResolveDict(vriVal) is { } vriEntry)
                         {
+                            // ISO 32000-2 Table 257: VRI dictionary uses singular keys /Cert, /OCSP, /CRL
+                            UpdateMaxArrayOffset(doc, vriEntry, "Cert", ref maxOff);
+                            UpdateMaxArrayOffset(doc, vriEntry, "OCSP", ref maxOff);
+                            UpdateMaxArrayOffset(doc, vriEntry, "CRL", ref maxOff);
+                            // Tolerance fallback for non-compliant producers using plural keys
                             UpdateMaxArrayOffset(doc, vriEntry, "Certs", ref maxOff);
                             UpdateMaxArrayOffset(doc, vriEntry, "OCSPs", ref maxOff);
                             UpdateMaxArrayOffset(doc, vriEntry, "CRLs", ref maxOff);

@@ -52,8 +52,16 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
         (int widthPx, int heightPx, double scale) = opts.ComputeTargetPixelSize(scene.WidthPt, scene.HeightPt);
 
         using WorkspaceLease lease = RenderToWorkspace(scene, opts, widthPx, heightPx, scale);
-        byte[] rgba = CopyRgbaPixelsUninitialized(lease.Backend, widthPx, heightPx);
-        return (rgba, new PdfPixelRect(0, 0, widthPx, heightPx));
+        try
+        {
+            byte[] rgba = CopyRgbaPixelsUninitialized(lease.Backend, widthPx, heightPx);
+            return (rgba, new PdfPixelRect(0, 0, widthPx, heightPx));
+        }
+        catch
+        {
+            lease.MarkFaulted();
+            throw;
+        }
     }
 
     /// <summary>
@@ -83,6 +91,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
         }
         catch
         {
+            lease.MarkFaulted();
             ArrayPool<byte>.Shared.Return(rentedRgba);
             rentedRgba = [];
             throw;
@@ -102,20 +111,36 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.Scene);
         ArgumentNullException.ThrowIfNull(options);
+        if (!Enum.IsDefined(options.Format))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), options.Format, "Unsupported PDF raster image format.");
+        }
+
         ct.ThrowIfCancellationRequested();
 
         (int widthPx, int heightPx, double scale) = options.ComputeTargetPixelSize(input.Scene.WidthPt, input.Scene.HeightPt);
         using WorkspaceLease lease = RenderToWorkspace(input.Scene, options, widthPx, heightPx, scale);
         int quality = Math.Clamp(options.Quality, 1, 100);
 
-        byte[] outputBytes = options.Format switch
+        byte[] outputBytes;
+        try
         {
-            PdfRasterImageFormat.RawRgba32 => CopyRgbaPixelsUninitialized(lease.Backend, widthPx, heightPx),
-            PdfRasterImageFormat.Jpeg => EncodeJpegPooled(lease.Backend, widthPx, heightPx, quality),
-            PdfRasterImageFormat.Webp => EncodeWebpPooled(lease.Backend, widthPx, heightPx, quality),
-            _ => EncodePngPooled(lease.Backend, lease.PngWriter)
-        };
+            outputBytes = options.Format switch
+            {
+                PdfRasterImageFormat.Png => EncodePngPooled(lease.Backend, lease.PngWriter),
+                PdfRasterImageFormat.RawRgba32 => CopyRgbaPixelsUninitialized(lease.Backend, widthPx, heightPx),
+                PdfRasterImageFormat.Jpeg => EncodeJpegPooled(lease.Backend, widthPx, heightPx, quality),
+                PdfRasterImageFormat.Webp => EncodeWebpPooled(lease.Backend, widthPx, heightPx, quality),
+                _ => throw new ArgumentOutOfRangeException(nameof(options), options.Format, "Unsupported PDF raster image format.")
+            };
+        }
+        catch
+        {
+            lease.MarkFaulted();
+            throw;
+        }
 
         return Task.FromResult(new PdfRasterizedPage(
             input.PageNumber,
@@ -143,6 +168,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
         }
         catch
         {
+            lease.MarkFaulted();
             lease.Dispose();
             throw;
         }
@@ -229,6 +255,14 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             string endColorHex,
             double angleDegrees)
         {
+            if (!double.IsFinite(xPt) || !double.IsFinite(yPt) ||
+                !double.IsFinite(widthPt) || !(widthPt >= 0.0) ||
+                !double.IsFinite(heightPt) || !(heightPt >= 0.0))
+            {
+                return;
+            }
+
+            double safeAngle = double.IsFinite(angleDegrees) ? angleDegrees : 0.0;
             Color c0 = ParseColor(startColorHex, Color.White, 1.0);
             Color c1 = ParseColor(endColorHex, c0, 1.0);
             var rect = new RectF(
@@ -240,7 +274,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             using var canvas = new FrameCanvas(buffer);
             canvas.FillLinearGradient(
                 rect,
-                (float)angleDegrees,
+                (float)safeAngle,
                 0f,
                 new GradientStop(0f, c0),
                 new GradientStop(1f, c1));
@@ -257,12 +291,22 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             double strokeWidthPt,
             double opacity)
         {
+            if (!double.IsFinite(xPt) || !double.IsFinite(yPt) ||
+                !double.IsFinite(widthPt) || !(widthPt >= 0.0) ||
+                !double.IsFinite(heightPt) || !(heightPt >= 0.0) ||
+                !double.IsFinite(opacity) || !(opacity > 0.0))
+            {
+                return;
+            }
+
             var rect = new RectF(
                 (float)(xPt * scale),
                 (float)(yPt * scale),
                 MathF.Max(0.5f, (float)(widthPt * scale)),
                 MathF.Max(0.5f, (float)(heightPt * scale)));
-            float radius = MathF.Max(0f, (float)(cornerRadiusPt * scale));
+            float radius = double.IsFinite(cornerRadiusPt) && cornerRadiusPt > 0.0
+                ? (float)(cornerRadiusPt * scale)
+                : 0f;
 
             using var canvas = new FrameCanvas(buffer);
 
@@ -278,7 +322,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(strokeColorHex) && strokeWidthPt > 0.05)
+            if (!string.IsNullOrWhiteSpace(strokeColorHex) && double.IsFinite(strokeWidthPt) && strokeWidthPt > 0.05)
             {
                 Color strokeColor = ParseColor(strokeColorHex, Color.Black, opacity);
                 if (strokeColor.A > 0)
@@ -301,6 +345,13 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             double widthPt,
             bool hasArrowHead)
         {
+            if (!double.IsFinite(x1Pt) || !double.IsFinite(y1Pt) ||
+                !double.IsFinite(x2Pt) || !double.IsFinite(y2Pt) ||
+                !double.IsFinite(widthPt) || !(widthPt >= 0.0))
+            {
+                return;
+            }
+
             Color color = ParseColor(colorHex, Color.Black, 1.0);
             if (color.A == 0) return;
 
@@ -344,9 +395,17 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             double heightPt,
             double opacity)
         {
-            if (encodedImageBytes.IsEmpty) return;
+            if (encodedImageBytes.IsEmpty ||
+                !double.IsFinite(opacity) ||
+                !double.IsFinite(xPt) || !double.IsFinite(yPt) ||
+                !double.IsFinite(widthPt) || !(widthPt > 0.0) ||
+                !double.IsFinite(heightPt) || !(heightPt > 0.0))
+            {
+                return;
+            }
+
             float clampedOpacity = (float)Math.Clamp(opacity, 0.0, 1.0);
-            if (clampedOpacity <= 0.001f) return;
+            if (!(clampedOpacity > 0.001f)) return;
 
             var dest = new RectF(
                 (float)xPt,
@@ -387,7 +446,8 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                     svgDoc.Root,
                     inheritedFontSize: 16f,
                     inheritedFontFamily: defaultFontFamily,
-                    inheritedWeight: 400);
+                    inheritedWeight: 400,
+                    cssRules: svgDoc.CssRules);
                 var canvas = new FrameCanvas(buffer);
                 try
                 {
@@ -408,7 +468,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
 
         public void DrawPath(PdfRenderPath path)
         {
-            if (path.Segments.Count < 2) return;
+            if (path?.Segments is null || path.Segments.Count < 2) return;
 
             var vp = new VectorPath
             {
@@ -420,12 +480,17 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                 switch (seg.Verb)
                 {
                     case PdfPathVerb.MoveTo:
+                        if (!double.IsFinite(seg.X1Pt) || !double.IsFinite(seg.Y1Pt)) return;
                         vp.MoveTo((float)seg.X1Pt, (float)seg.Y1Pt);
                         break;
                     case PdfPathVerb.LineTo:
+                        if (!double.IsFinite(seg.X1Pt) || !double.IsFinite(seg.Y1Pt)) return;
                         vp.LineTo((float)seg.X1Pt, (float)seg.Y1Pt);
                         break;
                     case PdfPathVerb.CubicTo:
+                        if (!double.IsFinite(seg.X1Pt) || !double.IsFinite(seg.Y1Pt) ||
+                            !double.IsFinite(seg.X2Pt) || !double.IsFinite(seg.Y2Pt) ||
+                            !double.IsFinite(seg.X3Pt) || !double.IsFinite(seg.Y3Pt)) return;
                         vp.CubicTo(
                             (float)seg.X1Pt, (float)seg.Y1Pt,
                             (float)seg.X2Pt, (float)seg.Y2Pt,
@@ -456,7 +521,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(path.StrokeColorHex) && path.StrokeWidthPt > 0.05)
+            if (!string.IsNullOrWhiteSpace(path.StrokeColorHex) && double.IsFinite(path.StrokeWidthPt) && path.StrokeWidthPt > 0.05)
             {
                 Color stroke = ParseColor(path.StrokeColorHex, Color.Black, path.StrokeOpacity);
                 if (stroke.A > 0)
@@ -476,7 +541,12 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
 
         public void DrawText(PdfRenderTextRun run)
         {
-            if (string.IsNullOrEmpty(run.Text)) return;
+            if (string.IsNullOrEmpty(run.Text) ||
+                !double.IsFinite(run.FontSizePt) || !(run.FontSizePt > 0.0) ||
+                !double.IsFinite(run.LeftPt))
+            {
+                return;
+            }
 
             Color color = ParseColor(run.ColorHex, Color.Black, run.Opacity);
             if (color.A == 0) return;
@@ -488,14 +558,21 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
 
             string resolvedFamily = ResolveFontFamily(run.FontName, run.IsMonospace, cleanText.AsSpan(), defaultFontFamily);
             int weight = run.IsBold ? 700 : 400;
-            double originYPt = (run.BaselineTopDownPt > 0.0 || run.TopPt <= 0.0)
+            double originYPt = (double.IsFinite(run.BaselineTopDownPt) && (run.BaselineTopDownPt > 0.0 || run.TopPt <= 0.0))
                 ? run.BaselineTopDownPt
                 : run.TopPt + (run.FontSizePt * 0.85);
+            if (!double.IsFinite(originYPt))
+            {
+                return;
+            }
+
+            double safeRightPt = double.IsFinite(run.RightPt) ? run.RightPt : run.LeftPt;
+            double rotationDeg = double.IsFinite(run.RotationDegrees) ? run.RotationDegrees : 0.0;
 
             using var canvas = new FrameCanvas(buffer);
-            if (Math.Abs(run.RotationDegrees) > 0.05)
+            if (Math.Abs(rotationDeg) > 0.05)
             {
-                double rad = run.RotationDegrees * (Math.PI / 180.0);
+                double rad = rotationDeg * (Math.PI / 180.0);
                 double sinT = Math.Sin(rad);
                 double cosT = Math.Cos(rad);
                 double ascPt = Math.Max(1.0, run.FontSizePt) * 0.85;
@@ -509,13 +586,13 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                 else
                 {
                     double maxDx = Math.Max(0.0, Math.Max(-ascPt * sinT, descPt * sinT));
-                    double anchorRight = run.RightPt > run.LeftPt ? run.RightPt : run.LeftPt;
+                    double anchorRight = safeRightPt > run.LeftPt ? safeRightPt : run.LeftPt;
                     originXPt = anchorRight - maxDx;
                 }
 
-                if (run.RightPt > run.LeftPt)
+                if (safeRightPt > run.LeftPt)
                 {
-                    originXPt = Math.Clamp(originXPt, run.LeftPt, run.RightPt);
+                    originXPt = Math.Clamp(originXPt, run.LeftPt, safeRightPt);
                 }
 
                 float fontSizePt = Math.Clamp((float)run.FontSizePt, 4f, 400f);
@@ -527,20 +604,25 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
 
                 using var sc = canvas.Scale(scale, scale);
                 using var tr = canvas.Translate((float)originXPt, (float)originYPt);
-                using var rot = canvas.RotateDegrees(-(float)run.RotationDegrees);
+                using var rot = canvas.RotateDegrees(-(float)rotationDeg);
                 using var extraSc = MathF.Abs(sizeRatio - 1f) > 1e-3f ? canvas.Scale(sizeRatio, sizeRatio) : default;
                 canvas.DrawText(cleanText, boundsPt, in rotatedStyle);
             }
             else
             {
                 float rawFontSizePx = MathF.Max(0.5f, (float)(run.FontSizePt * scale));
+                if (!float.IsFinite(rawFontSizePx))
+                {
+                    return;
+                }
+
                 if (rawFontSizePx is >= 4f and <= 400f)
                 {
                     var style = new TextStyle(resolvedFamily, rawFontSizePx, color, weight, run.IsItalic);
                     float lineHeightPx = rawFontSizePx * 1.3f;
                     float baselineOffsetPx = MathF.Round(MathF.Max(1f, lineHeightPx) * 0.78f);
                     float targetBaselinePx = (float)(originYPt * scale);
-                    float boxWidthPx = MathF.Max(16384f, (float)((run.RightPt - run.LeftPt) * scale) + (rawFontSizePx * 4f));
+                    float boxWidthPx = MathF.Max(16384f, (float)((safeRightPt - run.LeftPt) * scale) + (rawFontSizePx * 4f));
                     var boundsPx = new RectF((float)(run.LeftPt * scale), targetBaselinePx - baselineOffsetPx, boxWidthPx, lineHeightPx);
 
                     canvas.DrawText(cleanText, boundsPx, in style);
@@ -649,7 +731,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                 return "Microsoft YaHei";
             }
 
-            int dashIdx = span.IndexOf('-');
+            int dashIdx = span.LastIndexOf('-');
             if (dashIdx > 0)
             {
                 ReadOnlySpan<char> suffix = span[(dashIdx + 1)..];
@@ -721,6 +803,11 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
 
         private static Color ParseColor(string? hex, Color fallback, double opacity)
         {
+            if (!double.IsFinite(opacity) || !(opacity > 0.0))
+            {
+                return Color.Transparent;
+            }
+
             float alphaScale = (float)Math.Clamp(opacity, 0.0, 1.0);
             if (string.IsNullOrWhiteSpace(hex))
                 return fallback.ScaleAlpha(alphaScale);

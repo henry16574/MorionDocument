@@ -848,6 +848,9 @@ internal static class ExcelDateHelper
 {
     private const double MinValidSerial = 0.0;
     private const double MaxValidSerial = 2958466.0;
+    private const double MaxValidSerial1904 = 2957004.0;
+    private const double MaxSafeOADateSerial = 2958465.9999999;
+    private const double MaxSafe1904Serial = 2957003.9999999;
     private static readonly DateTime Epoch1904 = new(1904, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
     public static bool TryFromExcelSerial(double serial, bool isDate1904, out DateTime result)
@@ -856,12 +859,20 @@ internal static class ExcelDateHelper
 
         if (isDate1904)
         {
-            if (serial < -657435.0 || serial >= MaxValidSerial) { result = default; return false; }
+            if (serial < -657435.0 || serial >= MaxValidSerial1904 || serial >= MaxSafe1904Serial)
+            {
+                result = default;
+                return false;
+            }
             result = Epoch1904.AddDays(serial);
             return true;
         }
 
-        if (serial < MinValidSerial || serial >= MaxValidSerial) { result = default; return false; }
+        if (serial < MinValidSerial || serial >= MaxValidSerial || serial >= MaxSafeOADateSerial)
+        {
+            result = default;
+            return false;
+        }
 
         // Excel 1900 date system inherits Lotus 1-2-3's fictional 1900-02-29 (serial 60):
         // serial 1..59 map to 1900-01-01..1900-02-28 (OA Date serial + 1),

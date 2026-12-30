@@ -177,6 +177,17 @@ public sealed class WordPageSetup
         }
 
         ValidateMargin(spaceInches, nameof(spaceInches));
+        if (columnWidthsInches is not null)
+        {
+            for (int i = 0; i < columnWidthsInches.Length; i++)
+            {
+                if (!double.IsFinite(columnWidthsInches[i]) || columnWidthsInches[i] <= 0.0)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(columnWidthsInches), columnWidthsInches[i], "Column width must be a positive finite number.");
+                }
+            }
+        }
+
         ColumnsOptions = new WordColumnsOptions
         {
             Count = count,

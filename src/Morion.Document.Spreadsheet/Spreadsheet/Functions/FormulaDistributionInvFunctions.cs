@@ -78,7 +78,7 @@ internal static class FormulaDistributionInvFunctions
         double df = Math.Truncate(dfD);
         if (p <= 0.0 || p > 1.0 || df < 1.0) return FormulaValue.FromError(FormulaValue.NumError);
         if (p == 1.0) return FormulaValue.FromNumber(0.0);
-        return FormulaValue.FromNumber(FormulaSpecialMath.StudentTInv(1.0 - 0.5 * p, df));
+        return FormulaValue.FromNumber(-FormulaSpecialMath.StudentTInv(0.5 * p, df));
     }
 
     private static FormulaValue FnChiSqInv(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -137,16 +137,21 @@ internal static class FormulaDistributionInvFunctions
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[0], out double nd, out FormulaValue? err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[1], out double p, out err)) return err!.Value;
         if (!FormulaMathFunctions.TryEvalNumber(ctx, sheet, args[2], out double alpha, out err)) return err!.Value;
-        int n = (int)Math.Truncate(nd);
-        if (n < 0 || p < 0.0 || p > 1.0 || alpha <= 0.0 || alpha >= 1.0) return FormulaValue.FromError(FormulaValue.NumError);
+        double ndT = Math.Truncate(nd);
+        if (!double.IsFinite(ndT) || ndT < 0.0 || ndT >= FormulaSpecialMath.MaxExactBinomTrials ||
+            p < 0.0 || p > 1.0 || alpha <= 0.0 || alpha >= 1.0)
+        {
+            return FormulaValue.FromError(FormulaValue.NumError);
+        }
+        long n = (long)ndT;
         if (n == 0 || p == 0.0) return FormulaValue.FromNumber(0.0);
         if (p == 1.0) return FormulaValue.FromNumber(n);
 
-        int lo = 0;
-        int hi = n;
+        long lo = 0;
+        long hi = n;
         while (lo < hi)
         {
-            int mid = lo + ((hi - lo) / 2);
+            long mid = lo + ((hi - lo) / 2);
             if (FormulaSpecialMath.BinomCdf(mid, n, p) >= alpha * (1.0 - 1e-13)) hi = mid;
             else lo = mid + 1;
         }

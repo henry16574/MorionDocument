@@ -92,10 +92,36 @@ internal static class HtmlExportShared
 
     public static string? BuildImageDataUri(TemplatePackage pkg, string partPath)
     {
-        string norm = TemplatePackage.NormalizePartPath(partPath);
-        if (!pkg.BinaryParts.TryGetValue(norm, out byte[]? bytes) || bytes.Length == 0)
+        string norm;
+        try
+        {
+            norm = TemplatePackage.NormalizePartPath(partPath);
+        }
+        catch (InvalidDataException)
         {
             return null;
+        }
+
+        if (!pkg.BinaryParts.TryGetValue(norm, out byte[]? bytes) || bytes.Length == 0)
+        {
+            string unescaped;
+            try
+            {
+                unescaped = TemplatePackage.NormalizePartPath(Uri.UnescapeDataString(partPath));
+            }
+            catch (InvalidDataException)
+            {
+                return null;
+            }
+
+            if (string.Equals(unescaped, norm, StringComparison.OrdinalIgnoreCase) ||
+                !pkg.BinaryParts.TryGetValue(unescaped, out bytes) ||
+                bytes.Length == 0)
+            {
+                return null;
+            }
+
+            norm = unescaped;
         }
 
         string contentType;
@@ -149,7 +175,8 @@ internal static class HtmlExportShared
                 double pct = 8.0;
                 if (!string.IsNullOrWhiteSpace(fmla) &&
                     fmla.StartsWith("val ", StringComparison.OrdinalIgnoreCase) &&
-                    double.TryParse(fmla.AsSpan(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double adj))
+                    double.TryParse(fmla.AsSpan(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double adj) &&
+                    double.IsFinite(adj))
                 {
                     pct = Math.Clamp(adj / 1000.0, 0.0, 50.0);
                 }
@@ -160,7 +187,7 @@ internal static class HtmlExportShared
             if (effectLst is not null)
             {
                 XElement? blur = effectLst.Elements().FirstOrDefault(e => e.Name.LocalName == "blur");
-                if (double.TryParse((string?)blur?.Attribute("rad"), NumberStyles.Float, CultureInfo.InvariantCulture, out double blurEmu) && blurEmu > 0)
+                if (double.TryParse((string?)blur?.Attribute("rad"), NumberStyles.Float, CultureInfo.InvariantCulture, out double blurEmu) && double.IsFinite(blurEmu) && blurEmu > 0)
                 {
                     double blurPx = Math.Clamp(blurEmu / 9525.0, 0.5, 40.0);
                     css.Append(CultureInfo.InvariantCulture, $"filter:blur({blurPx:0.##}px);");
@@ -169,12 +196,12 @@ internal static class HtmlExportShared
                 XElement? outerShdw = effectLst.Elements().FirstOrDefault(e => e.Name.LocalName == "outerShdw");
                 if (outerShdw is not null)
                 {
-                    double shBlurPx = double.TryParse((string?)outerShdw.Attribute("blurRad"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bEmu) ? bEmu / 9525.0 : 6.0;
-                    double distPx = double.TryParse((string?)outerShdw.Attribute("dist"), NumberStyles.Float, CultureInfo.InvariantCulture, out double dEmu) ? dEmu / 9525.0 : 4.0;
-                    double deg = double.TryParse((string?)outerShdw.Attribute("dir"), NumberStyles.Float, CultureInfo.InvariantCulture, out double dirRaw) ? dirRaw / 60000.0 : 90.0;
+                    double shBlurPx = double.TryParse((string?)outerShdw.Attribute("blurRad"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bEmu) && double.IsFinite(bEmu) ? Math.Clamp(bEmu / 9525.0, 0.0, 200.0) : 6.0;
+                    double distPx = double.TryParse((string?)outerShdw.Attribute("dist"), NumberStyles.Float, CultureInfo.InvariantCulture, out double dEmu) && double.IsFinite(dEmu) ? Math.Clamp(dEmu / 9525.0, 0.0, 200.0) : 4.0;
+                    double deg = double.TryParse((string?)outerShdw.Attribute("dir"), NumberStyles.Float, CultureInfo.InvariantCulture, out double dirRaw) && double.IsFinite(dirRaw) ? dirRaw / 60000.0 : 90.0;
                     double ox = Math.Cos(deg * Math.PI / 180.0) * distPx;
                     double oy = Math.Sin(deg * Math.PI / 180.0) * distPx;
-                    double shAlpha = double.TryParse((string?)outerShdw.Descendants().FirstOrDefault(e => e.Name.LocalName == "alpha")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double aVal)
+                    double shAlpha = double.TryParse((string?)outerShdw.Descendants().FirstOrDefault(e => e.Name.LocalName == "alpha")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double aVal) && double.IsFinite(aVal)
                         ? Math.Clamp(aVal / 100000.0, 0.0, 1.0)
                         : 0.25;
                     css.Append(CultureInfo.InvariantCulture, $"box-shadow:{ox:0.##}px {oy:0.##}px {shBlurPx:0.##}px rgba(0,0,0,{shAlpha:0.##});");

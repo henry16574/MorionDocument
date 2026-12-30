@@ -129,7 +129,7 @@ public sealed partial class PresentationBuilder
     public PresentationBuilder AddCustomDataXml(string xmlContent)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(xmlContent);
-        _ = XDocument.Parse(xmlContent);
+        _ = OoxmlXmlSecurity.ParseSecureXDocument(xmlContent);
         (CustomDataParts ??= []).Add(new PresentationCustomDataPart(xmlContent));
         return this;
     }

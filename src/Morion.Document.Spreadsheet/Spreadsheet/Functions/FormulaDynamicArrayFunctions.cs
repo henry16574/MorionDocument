@@ -161,8 +161,9 @@ internal static class FormulaDynamicArrayFunctions
                 FormulaValue ov = ctx.Eval(args[i + 1], sheet);
                 if (ov.IsError) return ov;
                 if (!ov.TryAsNumber(out double od)) return FormulaValue.FromError(FormulaValue.ValueError);
-                dir = (int)Math.Truncate(od);
-                if (dir is not (1 or -1)) return FormulaValue.FromError(FormulaValue.ValueError);
+                double odT = Math.Truncate(od);
+                if (odT is not (1.0 or -1.0)) return FormulaValue.FromError(FormulaValue.ValueError);
+                dir = (int)odT;
             }
 
             keys.Add((vec, dir));
@@ -377,8 +378,10 @@ internal static class FormulaDynamicArrayFunctions
         FormulaValue wcVal = ctx.Eval(args[1], sheet);
         if (wcVal.IsError) return wcVal;
         if (!wcVal.TryAsNumber(out double wcd)) return FormulaValue.FromError(FormulaValue.ValueError);
-        int wrapCount = (int)Math.Truncate(wcd);
-        if (wrapCount < 1) return FormulaValue.FromError(FormulaValue.NumError);
+        double wcdT = Math.Truncate(wcd);
+        if (wcdT < 1.0) return FormulaValue.FromError(FormulaValue.NumError);
+        if (wcdT > ctx.Options.MaxArrayElements) return FormulaValue.FromError(FormulaValue.CalcError);
+        int wrapCount = (int)wcdT;
 
         FormulaValue pad = args.Count == 3 && args[2] is not FormulaOmittedArgumentExpression
             ? ctx.Eval(args[2], sheet).AsScalar()
@@ -442,15 +445,17 @@ internal static class FormulaDynamicArrayFunctions
     private static (int Start, int Count) ComputeTakeSlice(int total, int? n)
     {
         if (!n.HasValue) return (0, total);
-        int count = Math.Min(total, Math.Abs(n.Value));
+        long abs = Math.Abs((long)n.Value);
+        int count = (int)Math.Min(total, abs);
         return n.Value > 0 ? (0, count) : (total - count, count);
     }
 
     private static (int Start, int Count) ComputeDropSlice(int total, int n)
     {
-        int abs = Math.Abs(n);
+        long abs = Math.Abs((long)n);
         if (abs >= total) return (0, 0);
-        return n >= 0 ? (abs, total - abs) : (0, total - abs);
+        int drop = (int)abs;
+        return n >= 0 ? (drop, total - drop) : (0, total - drop);
     }
 
     private static FormulaValue FnExpand(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -500,8 +505,9 @@ internal static class FormulaDynamicArrayFunctions
                     FormulaValue v = idxMat[r, c];
                     if (v.IsError) return v;
                     if (!v.TryAsNumber(out double d)) return FormulaValue.FromError(FormulaValue.ValueError);
-                    int idx = (int)Math.Truncate(d);
-                    if (idx == 0) return FormulaValue.FromError(FormulaValue.ValueError);
+                    double dt = Math.Truncate(d);
+                    if (dt == 0.0 || dt < -limit || dt > limit) return FormulaValue.FromError(FormulaValue.ValueError);
+                    int idx = (int)dt;
                     int zeroBased = idx > 0 ? idx - 1 : limit + idx;
                     if (zeroBased < 0 || zeroBased >= limit) return FormulaValue.FromError(FormulaValue.ValueError);
                     indices.Add(zeroBased);
@@ -511,12 +517,16 @@ internal static class FormulaDynamicArrayFunctions
 
         if (chooseCols)
         {
+            if ((long)rows * indices.Count > ctx.Options.MaxArrayElements)
+                return FormulaValue.FromError(FormulaValue.CalcError);
             var res = new FormulaValue[rows, indices.Count];
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < indices.Count; c++) res[r, c] = mat[r, indices[c]];
             return UnwrapIfSingle(res);
         }
 
+        if ((long)indices.Count * cols > ctx.Options.MaxArrayElements)
+            return FormulaValue.FromError(FormulaValue.CalcError);
         var rowRes = new FormulaValue[indices.Count, cols];
         for (int r = 0; r < indices.Count; r++)
             for (int c = 0; c < cols; c++) rowRes[r, c] = mat[indices[r], c];
@@ -645,8 +655,16 @@ internal static class FormulaDynamicArrayFunctions
         FormulaValue v = ctx.Eval(args[index], sheet);
         if (v.IsError) { error = v; return false; }
         if (!v.TryAsNumber(out double d)) { error = FormulaValue.FromError(FormulaValue.ValueError); return false; }
-        value = (int)Math.Truncate(d);
+        value = SaturateToSafeInt32(d);
         return true;
+    }
+
+    private static int SaturateToSafeInt32(double d)
+    {
+        double dt = Math.Truncate(d);
+        if (dt >= int.MaxValue) return int.MaxValue;
+        if (dt <= -int.MaxValue) return -int.MaxValue;
+        return (int)dt;
     }
 
     private static bool TryReadIntList(
@@ -676,7 +694,7 @@ internal static class FormulaDynamicArrayFunctions
             {
                 if (mat[r, c].IsError) { error = mat[r, c]; return false; }
                 if (!mat[r, c].TryAsNumber(out double d)) { error = FormulaValue.FromError(FormulaValue.ValueError); return false; }
-                result.Add((int)Math.Truncate(d));
+                result.Add(SaturateToSafeInt32(d));
             }
         }
         return true;

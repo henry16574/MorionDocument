@@ -72,8 +72,8 @@ public readonly record struct A1Range : ISpanFormattable, ISpanParsable<A1Range>
         Kind = kind;
         Start = new A1CellAddress(r1, c1, startAbsRow, startAbsCol);
         End = new A1CellAddress(r2, c2, endAbsRow, endAbsCol);
-        SheetName = string.IsNullOrWhiteSpace(sheetName) ? null : sheetName.Trim();
-        EndSheetName = string.IsNullOrWhiteSpace(endSheetName) ? null : endSheetName.Trim();
+        SheetName = string.IsNullOrWhiteSpace(sheetName) ? null : sheetName;
+        EndSheetName = string.IsNullOrWhiteSpace(endSheetName) ? null : endSheetName;
     }
 
     /// <summary>Gets the structural kind of this range.</summary>
@@ -602,16 +602,27 @@ public readonly record struct A1Range : ISpanFormattable, ISpanParsable<A1Range>
 
         if (prefix[0] == '\'')
         {
-            int colon = singleOrCombined.IndexOf(':');
+            int searchStart = 0;
+            int openBracket = singleOrCombined.IndexOf('[');
+            if (openBracket >= 0)
+            {
+                int closeBracket = singleOrCombined.IndexOf(']', openBracket + 1);
+                if (closeBracket > openBracket)
+                {
+                    searchStart = closeBracket + 1;
+                }
+            }
+
+            int colon = singleOrCombined.IndexOf(':', searchStart);
             if (colon >= 0)
             {
-                if (colon == 0 || colon == singleOrCombined.Length - 1 || singleOrCombined.LastIndexOf(':') != colon)
+                if (colon == searchStart || colon == singleOrCombined.Length - 1 || singleOrCombined.IndexOf(':', colon + 1) >= 0)
                 {
                     return false;
                 }
 
-                string s1 = singleOrCombined[..colon].Trim();
-                string s2 = singleOrCombined[(colon + 1)..].Trim();
+                string s1 = singleOrCombined[..colon];
+                string s2 = singleOrCombined[(colon + 1)..];
                 if (s1.Length == 0 || s2.Length == 0)
                 {
                     return false;
@@ -660,7 +671,7 @@ public readonly record struct A1Range : ISpanFormattable, ISpanParsable<A1Range>
                 }
             }
 
-            string unquoted = UnquoteSheetToken(inner).Trim();
+            string unquoted = UnquoteSheetToken(inner);
             if (unquoted.Length == 0)
             {
                 return false;

@@ -218,7 +218,16 @@ public static class OoxmlPackageValidator
                     continue;
                 }
 
-                string resolved = ResolveTargetPath(sourceDir, target);
+                if (!TryResolveTargetPath(sourceDir, target, out string resolved))
+                {
+                    issues.Add(new OoxmlValidationIssue(
+                        OoxmlValidationSeverity.Error,
+                        kvp.Key,
+                        "REL_PATH_TRAVERSAL",
+                        $"Relationship target '{target}' escapes the package root."));
+                    continue;
+                }
+
                 bool exists = entryMap.ContainsKey(resolved);
                 if (!exists && resolved.Contains('%', StringComparison.Ordinal))
                 {
@@ -594,6 +603,12 @@ public static class OoxmlPackageValidator
             }
 
             XElement? root = kvp.Value.Root;
+            if (root is { Name.LocalName: "chartStyle" or "colorStyle", Name.NamespaceName: Morion.Document.Charts.ChartStyleXmlWriter.ChartStyleNamespace } ||
+                root is { Name.LocalName: "userShapes", Name.NamespaceName: "http://schemas.openxmlformats.org/drawingml/2006/chart" })
+            {
+                continue;
+            }
+
             if (root is null || root.Name.LocalName != "chartSpace" ||
                 !root.Descendants().Any(e => e.Name.LocalName == "plotArea"))
             {
@@ -639,6 +654,12 @@ public static class OoxmlPackageValidator
 
     internal static string ResolveTargetPath(string sourceDir, string target)
     {
+        TryResolveTargetPath(sourceDir, target, out string resolved);
+        return resolved;
+    }
+
+    internal static bool TryResolveTargetPath(string sourceDir, string target, out string resolved)
+    {
         string normalizedTarget = target.Replace('\\', '/');
         int hashIndex = normalizedTarget.IndexOf('#', StringComparison.Ordinal);
         if (hashIndex >= 0)
@@ -648,20 +669,35 @@ public static class OoxmlPackageValidator
 
         if (string.IsNullOrEmpty(normalizedTarget))
         {
-            return string.Empty;
+            resolved = string.Empty;
+            return true;
         }
 
-        if (normalizedTarget.StartsWith('/')) return normalizedTarget.TrimStart('/');
-
-        string combined = string.IsNullOrEmpty(sourceDir) ? normalizedTarget : $"{sourceDir}/{normalizedTarget}";
+        bool escapedRoot = false;
+        string combined = normalizedTarget.StartsWith('/')
+            ? normalizedTarget.TrimStart('/')
+            : (string.IsNullOrEmpty(sourceDir) ? normalizedTarget : $"{sourceDir}/{normalizedTarget}");
         string[] segments = combined.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var stack = new List<string>(segments.Length);
         foreach (string seg in segments)
         {
             if (seg == ".") continue;
-            if (seg == "..") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); continue; }
+            if (seg == "..")
+            {
+                if (stack.Count > 0)
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+                else
+                {
+                    escapedRoot = true;
+                }
+                continue;
+            }
             stack.Add(seg);
         }
-        return string.Join('/', stack);
+
+        resolved = string.Join('/', stack);
+        return !escapedRoot;
     }
 }

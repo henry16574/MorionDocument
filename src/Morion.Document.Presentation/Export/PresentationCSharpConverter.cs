@@ -15,6 +15,7 @@ internal static class PresentationCSharpConverter
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/presentationml/2006/main";
     private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
     private const double EmuPerInch = 914400.0;
     private const double EmuPerPoint = 12700.0;
 
@@ -39,8 +40,8 @@ internal static class PresentationCSharpConverter
         XElement presRoot = presDoc.Root ?? throw new InvalidDataException("ppt/presentation.xml has no root.");
 
         XElement? sldSz = presRoot.Element(P + "sldSz");
-        double slideCx = double.TryParse((string?)sldSz?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cx) && cx > 0 ? cx : 12192000.0;
-        double slideCy = double.TryParse((string?)sldSz?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cy) && cy > 0 ? cy : 6858000.0;
+        double slideCx = double.TryParse((string?)sldSz?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cx) && double.IsFinite(cx) && cx > 0 ? cx : 12192000.0;
+        double slideCy = double.TryParse((string?)sldSz?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cy) && double.IsFinite(cy) && cy > 0 ? cy : 6858000.0;
         double slideWIn = slideCx / EmuPerInch;
         double slideHIn = slideCy / EmuPerInch;
 
@@ -166,7 +167,7 @@ internal static class PresentationCSharpConverter
             sb.AppendLine("    slide.WithHidden(true);");
         }
 
-        EmitSlideTransition(sb, slideDoc.Root);
+        EmitSlideTransition(sb, slideDoc.Root, extraUsings);
         (XElement? bgEl, _) = PresentationPlaceholderResolver.ResolveBackgroundElement(pkg.XmlParts, normSlidePart);
         EmitSlideBackground(sb, bgEl, schemeColors);
 
@@ -174,7 +175,7 @@ internal static class PresentationCSharpConverter
         if (spTree is not null)
         {
             EmitShapeTree(
-                sb, "slide", "    ", spTree, GroupEmuTransform.Identity, pkg, slideRels, schemeColors,
+                sb, "slide", "    ", spTree, GroupEmuTransform.Identity, pkg, normSlidePart, slideRels, schemeColors,
                 options, assets, warnings, extraUsings, ref usesFileIo,
                 ref textBoxCount, ref shapeCount, ref tableCount, ref imageCount, ref chartCount, ref connectorCount);
         }
@@ -191,11 +192,12 @@ internal static class PresentationCSharpConverter
         sb.AppendLine("});");
     }
 
-    private static void EmitSlideTransition(StringBuilder sb, XElement slideRoot)
+    private static void EmitSlideTransition(StringBuilder sb, XElement slideRoot, SortedSet<string> extraUsings)
     {
         PresentationReadTransition? tr = PresentationTransitionsWriter.ReadTransition(slideRoot);
         if (tr is null || tr.Kind == SlideTransitionKind.None) return;
 
+        extraUsings.Add("Morion.Document.Presentation");
         string advArg = tr.AdvanceAfterMs.HasValue
             ? tr.AdvanceAfterMs.Value.ToString(CultureInfo.InvariantCulture)
             : "null";
@@ -227,7 +229,7 @@ internal static class PresentationCSharpConverter
                 string c1 = ResolveHex(stops[0], schemeColors) ?? "#0F6CBD";
                 string c2 = ResolveHex(stops[^1], schemeColors) ?? "#115EA3";
                 double ang = double.TryParse((string?)grad.Element(A + "lin")?.Attribute("ang"),
-                    NumberStyles.Float, CultureInfo.InvariantCulture, out double rawAng)
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out double rawAng) && double.IsFinite(rawAng)
                     ? (rawAng / 60000.0) % 360.0
                     : 135.0;
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    slide.BackgroundGradient({CSharpCodeFormattingHelper.EscapeString(c1)}, {CSharpCodeFormattingHelper.EscapeString(c2)}, {CSharpCodeFormattingHelper.FormatDouble(ang, 1)});");
@@ -249,6 +251,7 @@ internal static class PresentationCSharpConverter
         XElement container,
         GroupEmuTransform transform,
         TemplatePackage pkg,
+        string slidePart,
         Dictionary<string, HtmlRelEntry> slideRels,
         IReadOnlyDictionary<string, string> schemeColors,
         DocumentCSharpExportOptions options,
@@ -267,14 +270,15 @@ internal static class PresentationCSharpConverter
         {
             if (child.Name == P + "sp")
             {
-                EmitShapeOrTextBox(sb, targetVar, indent, child, transform, schemeColors, ref textBoxCount, ref shapeCount);
+                EmitShapeOrTextBox(sb, targetVar, indent, child, transform, pkg, slidePart, schemeColors, ref textBoxCount, ref shapeCount);
             }
             else if (child.Name == P + "grpSp")
             {
                 XElement? grpXfrm = child.Element(P + "grpSpPr")?.Element(A + "xfrm");
                 (double gx, double gy, double gw, double gh) = ReadBoxInches(grpXfrm, transform);
                 GroupEmuTransform nextTransform = ComposeGroupTransform(child, transform);
-                string grpName = (string?)child.Element(P + "nvGrpSpPr")?.Element(P + "cNvPr")?.Attribute("name") ?? "Group";
+                string? rawGrpName = (string?)child.Element(P + "nvGrpSpPr")?.Element(P + "cNvPr")?.Attribute("name");
+                string grpName = string.IsNullOrWhiteSpace(rawGrpName) ? "Group" : rawGrpName;
                 if (gw > 0.05 && gh > 0.05)
                 {
                     string childVar = targetVar == "slide" ? "grp" : targetVar + "Child";
@@ -282,7 +286,7 @@ internal static class PresentationCSharpConverter
                         $"{indent}{targetVar}.AddGroup({CSharpCodeFormattingHelper.EscapeString(grpName)}, {CSharpCodeFormattingHelper.FormatDouble(gx)}, {CSharpCodeFormattingHelper.FormatDouble(gy)}, {CSharpCodeFormattingHelper.FormatDouble(gw)}, {CSharpCodeFormattingHelper.FormatDouble(gh)}, {childVar} =>");
                     sb.AppendLine(CultureInfo.InvariantCulture, $"{indent}{{");
                     EmitShapeTree(
-                        sb, childVar, indent + "    ", child, nextTransform, pkg, slideRels, schemeColors,
+                        sb, childVar, indent + "    ", child, nextTransform, pkg, slidePart, slideRels, schemeColors,
                         options, assets, warnings, extraUsings, ref usesFileIo,
                         ref textBoxCount, ref shapeCount, ref tableCount, ref imageCount, ref chartCount, ref connectorCount);
                     sb.AppendLine(CultureInfo.InvariantCulture, $"{indent}}});");
@@ -290,24 +294,76 @@ internal static class PresentationCSharpConverter
                 else
                 {
                     EmitShapeTree(
-                        sb, targetVar, indent, child, nextTransform, pkg, slideRels, schemeColors,
+                        sb, targetVar, indent, child, nextTransform, pkg, slidePart, slideRels, schemeColors,
                         options, assets, warnings, extraUsings, ref usesFileIo,
                         ref textBoxCount, ref shapeCount, ref tableCount, ref imageCount, ref chartCount, ref connectorCount);
                 }
             }
             else if (child.Name == P + "cxnSp")
             {
-                EmitConnector(sb, targetVar, indent, child, transform, schemeColors, ref connectorCount);
+                EmitConnector(sb, targetVar, indent, child, transform, schemeColors, extraUsings, ref connectorCount);
             }
             else if (child.Name == P + "pic")
             {
-                EmitPicture(sb, targetVar, indent, child, transform, pkg, slideRels, options, assets, warnings, ref usesFileIo, ref imageCount);
+                EmitPicture(sb, targetVar, indent, child, transform, pkg, slidePart, slideRels, options, assets, warnings, ref usesFileIo, ref imageCount);
             }
             else if (child.Name == P + "graphicFrame")
             {
-                EmitGraphicFrame(sb, targetVar, indent, child, transform, pkg, slideRels, schemeColors, extraUsings, ref tableCount, ref chartCount);
+                EmitGraphicFrame(sb, targetVar, indent, child, transform, pkg, slidePart, slideRels, schemeColors, extraUsings, ref tableCount, ref chartCount);
+            }
+            else if (child.Name.LocalName == "AlternateContent")
+            {
+                XElement? branch = SelectSupportedCSharpAlternateContentBranch(child);
+                if (branch is not null)
+                {
+                    EmitShapeTree(
+                        sb, targetVar, indent, branch, transform, pkg, slidePart, slideRels, schemeColors,
+                        options, assets, warnings, extraUsings, ref usesFileIo,
+                        ref textBoxCount, ref shapeCount, ref tableCount, ref imageCount, ref chartCount, ref connectorCount);
+                }
             }
         }
+    }
+
+    private static XElement? SelectSupportedCSharpAlternateContentBranch(XElement altContent)
+    {
+        foreach (XElement choice in altContent.Elements().Where(e => e.Name.LocalName == "Choice"))
+        {
+            if (HasSupportedCSharpSlideChild(choice))
+            {
+                return choice;
+            }
+        }
+
+        return altContent.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback");
+    }
+
+    private static bool HasSupportedCSharpSlideChild(XElement container)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name == P + "sp" || child.Name == P + "grpSp" || child.Name == P + "cxnSp" || child.Name == P + "pic")
+            {
+                return true;
+            }
+
+            if (child.Name == P + "graphicFrame")
+            {
+                if (child.Descendants(C + "chart").Any() || child.Descendants(A + "tbl").Any())
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (child.Name.LocalName == "AlternateContent" && SelectSupportedCSharpAlternateContentBranch(child) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void EmitConnector(
@@ -317,6 +373,7 @@ internal static class PresentationCSharpConverter
         XElement cxnSp,
         GroupEmuTransform transform,
         IReadOnlyDictionary<string, string> schemeColors,
+        SortedSet<string> extraUsings,
         ref int connectorCount)
     {
         XElement? spPr = cxnSp.Element(P + "spPr");
@@ -331,13 +388,14 @@ internal static class PresentationCSharpConverter
 
         XElement? ln = spPr?.Element(A + "ln");
         string color = ResolveHex(ln?.Element(A + "solidFill"), schemeColors) ?? "#0F6CBD";
-        double widthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnEmu) && lnEmu > 0
+        double widthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnEmu) && double.IsFinite(lnEmu) && lnEmu > 0
             ? Math.Clamp(lnEmu / EmuPerPoint, 0.5, 8.0) : 1.5;
         string prst = (string?)spPr?.Element(A + "prstGeom")?.Attribute("prst") ?? "straightConnector1";
         SlideConnectorPreset preset = prst.StartsWith("bent", StringComparison.OrdinalIgnoreCase) ? SlideConnectorPreset.Bent
             : prst.StartsWith("curved", StringComparison.OrdinalIgnoreCase) ? SlideConnectorPreset.Curved
             : SlideConnectorPreset.Straight;
 
+        extraUsings.Add("Morion.Document.Presentation");
         sb.AppendLine(CultureInfo.InvariantCulture,
             $"{indent}{targetVar}.AddConnector({CSharpCodeFormattingHelper.FormatDouble(x1)}, {CSharpCodeFormattingHelper.FormatDouble(y1)}, {CSharpCodeFormattingHelper.FormatDouble(x2)}, {CSharpCodeFormattingHelper.FormatDouble(y2)}, c => c.Preset(SlideConnectorPreset.{preset}).Color({CSharpCodeFormattingHelper.EscapeString(color)}).WidthPt({CSharpCodeFormattingHelper.FormatDouble(widthPt)}));");
         connectorCount++;
@@ -349,12 +407,14 @@ internal static class PresentationCSharpConverter
         string indent,
         XElement sp,
         GroupEmuTransform transform,
+        TemplatePackage pkg,
+        string slidePart,
         IReadOnlyDictionary<string, string> schemeColors,
         ref int textBoxCount,
         ref int shapeCount)
     {
         XElement? spPr = sp.Element(P + "spPr");
-        (double xIn, double yIn, double wIn, double hIn) = ReadBoxInches(spPr?.Element(A + "xfrm"), transform);
+        (double xIn, double yIn, double wIn, double hIn) = ReadElementBoxInches(sp, spPr?.Element(A + "xfrm"), transform, pkg, slidePart);
         if (wIn <= 0.01 && hIn <= 0.01) return;
 
         XElement? cNvPr = sp.Element(P + "nvSpPr")?.Element(P + "cNvPr");
@@ -374,7 +434,7 @@ internal static class PresentationCSharpConverter
         string? fillHex = ResolveHex(spPr?.Element(A + "solidFill"), schemeColors);
         XElement? ln = spPr?.Element(A + "ln");
         string? borderHex = ResolveHex(ln?.Element(A + "solidFill"), schemeColors);
-        double borderPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnEmu) && lnEmu > 0
+        double borderPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnEmu) && double.IsFinite(lnEmu) && lnEmu > 0
             ? Math.Clamp(lnEmu / EmuPerPoint, 0.5, 8.0)
             : 1.0;
 
@@ -428,6 +488,7 @@ internal static class PresentationCSharpConverter
         XElement pic,
         GroupEmuTransform transform,
         TemplatePackage pkg,
+        string slidePart,
         Dictionary<string, HtmlRelEntry> slideRels,
         DocumentCSharpExportOptions options,
         List<DocumentCSharpAsset> assets,
@@ -445,7 +506,7 @@ internal static class PresentationCSharpConverter
         string partPath = TemplatePackage.NormalizePartPath(rel.Target);
         if (!pkg.BinaryParts.TryGetValue(partPath, out byte[]? imgBytes) || imgBytes.Length == 0) return;
 
-        (double xIn, double yIn, double wIn, double hIn) = ReadBoxInches(pic.Element(P + "spPr")?.Element(A + "xfrm"), transform);
+        (double xIn, double yIn, double wIn, double hIn) = ReadElementBoxInches(pic, pic.Element(P + "spPr")?.Element(A + "xfrm"), transform, pkg, slidePart);
 
         imageCount++;
         bool registered = CSharpCodeFormattingHelper.RegisterImageAsset(
@@ -469,15 +530,16 @@ internal static class PresentationCSharpConverter
         XElement frame,
         GroupEmuTransform transform,
         TemplatePackage pkg,
+        string slidePart,
         Dictionary<string, HtmlRelEntry> slideRels,
         IReadOnlyDictionary<string, string> schemeColors,
         SortedSet<string> extraUsings,
         ref int tableCount,
         ref int chartCount)
     {
-        (double xIn, double yIn, double wIn, double hIn) = ReadBoxInches(frame.Element(P + "xfrm"), transform);
+        (double xIn, double yIn, double wIn, double hIn) = ReadElementBoxInches(frame, frame.Element(P + "xfrm"), transform, pkg, slidePart);
 
-        XElement? chartEl = frame.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart" && e.Name.NamespaceName == "http://schemas.openxmlformats.org/drawingml/2006/chart");
+        XElement? chartEl = frame.Descendants(C + "chart").FirstOrDefault();
         if (chartEl is not null)
         {
             string? rid = (string?)chartEl.Attribute(R + "id");
@@ -569,18 +631,18 @@ internal static class PresentationCSharpConverter
         XElement? chOff = xfrm.Element(A + "chOff");
         XElement? chExt = xfrm.Element(A + "chExt");
 
-        if (!double.TryParse((string?)off?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double offX) ||
-            !double.TryParse((string?)off?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double offY) ||
-            !double.TryParse((string?)ext?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double extW) ||
-            !double.TryParse((string?)ext?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double extH))
+        if (!double.TryParse((string?)off?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double offX) || !double.IsFinite(offX) ||
+            !double.TryParse((string?)off?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double offY) || !double.IsFinite(offY) ||
+            !double.TryParse((string?)ext?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double extW) || !double.IsFinite(extW) ||
+            !double.TryParse((string?)ext?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double extH) || !double.IsFinite(extH))
         {
             return parent;
         }
 
-        double chOffX = double.TryParse((string?)chOff?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cox) ? cox : offX;
-        double chOffY = double.TryParse((string?)chOff?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double coy) ? coy : offY;
-        double chExtW = double.TryParse((string?)chExt?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cew) ? cew : extW;
-        double chExtH = double.TryParse((string?)chExt?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ceh) ? ceh : extH;
+        double chOffX = double.TryParse((string?)chOff?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cox) && double.IsFinite(cox) ? cox : offX;
+        double chOffY = double.TryParse((string?)chOff?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double coy) && double.IsFinite(coy) ? coy : offY;
+        double chExtW = double.TryParse((string?)chExt?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double cew) && double.IsFinite(cew) ? cew : extW;
+        double chExtH = double.TryParse((string?)chExt?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ceh) && double.IsFinite(ceh) ? ceh : extH;
 
         double absOffX = parent.MapX(offX);
         double absOffY = parent.MapY(offY);
@@ -596,15 +658,45 @@ internal static class PresentationCSharpConverter
             chOffY);
     }
 
+    private static (double XIn, double YIn, double WIn, double HIn) ReadElementBoxInches(
+        XElement element,
+        XElement? xfrm,
+        GroupEmuTransform transform,
+        TemplatePackage pkg,
+        string slidePart)
+    {
+        if (xfrm is not null)
+        {
+            (double x, double y, double w, double h) = ReadBoxInches(xfrm, transform);
+            if (w > 0.01 || h > 0.01)
+            {
+                return (x, y, w, h);
+            }
+        }
+
+        ResolvedPlaceholderTransform resolved = PresentationPlaceholderResolver.ResolveShapeTransform(
+            pkg.XmlParts, slidePart, element, allowZeroExtent: true);
+        if (!resolved.Found)
+        {
+            return (0, 0, 0, 0);
+        }
+
+        return (
+            Math.Max(0.0, transform.MapX(resolved.X) / EmuPerInch),
+            Math.Max(0.0, transform.MapY(resolved.Y) / EmuPerInch),
+            Math.Max(0.0, transform.MapW(resolved.Cx) / EmuPerInch),
+            Math.Max(0.0, transform.MapH(resolved.Cy) / EmuPerInch));
+    }
+
     private static (double XIn, double YIn, double WIn, double HIn) ReadBoxInches(XElement? xfrm, GroupEmuTransform transform)
     {
         if (xfrm is null) return (0, 0, 0, 0);
         XElement? off = xfrm.Element(A + "off");
         XElement? ext = xfrm.Element(A + "ext");
-        double rawX = double.TryParse((string?)off?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ox) ? ox : 0.0;
-        double rawY = double.TryParse((string?)off?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double oy) ? oy : 0.0;
-        double rawW = double.TryParse((string?)ext?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double wx) ? wx : 0.0;
-        double rawH = double.TryParse((string?)ext?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double hy) ? hy : 0.0;
+        double rawX = double.TryParse((string?)off?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ox) && double.IsFinite(ox) ? ox : 0.0;
+        double rawY = double.TryParse((string?)off?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double oy) && double.IsFinite(oy) ? oy : 0.0;
+        double rawW = double.TryParse((string?)ext?.Attribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out double wx) && double.IsFinite(wx) ? wx : 0.0;
+        double rawH = double.TryParse((string?)ext?.Attribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out double hy) && double.IsFinite(hy) ? hy : 0.0;
 
         return (
             Math.Max(0.0, transform.MapX(rawX) / EmuPerInch),
@@ -707,7 +799,7 @@ internal static class PresentationCSharpConverter
         XElement? firstRPr = firstP?.Elements(A + "r").FirstOrDefault()?.Element(A + "rPr");
         if (firstRPr is null) return;
 
-        if (double.TryParse((string?)firstRPr.Attribute("sz"), NumberStyles.Float, CultureInfo.InvariantCulture, out double szHun) && szHun > 0)
+        if (double.TryParse((string?)firstRPr.Attribute("sz"), NumberStyles.Float, CultureInfo.InvariantCulture, out double szHun) && double.IsFinite(szHun) && szHun > 0)
         {
             fontSizePt = szHun / 100.0;
         }
@@ -721,6 +813,7 @@ internal static class PresentationCSharpConverter
         Dictionary<string, HtmlRelEntry> rels = HtmlExportShared.GetRelationships(pkg, slidePart);
         foreach (HtmlRelEntry rel in rels.Values)
         {
+            if (rel.IsExternal) continue;
             string norm = TemplatePackage.NormalizePartPath(rel.Target);
             if (!norm.Contains("notesSlide", StringComparison.OrdinalIgnoreCase)) continue;
             if (!pkg.XmlParts.TryGetValue(norm, out XDocument? notesDoc) || notesDoc.Root is null) continue;
@@ -729,8 +822,12 @@ internal static class PresentationCSharpConverter
             foreach (XElement sp in notesDoc.Descendants(P + "sp"))
             {
                 string? phType = (string?)sp.Element(P + "nvSpPr")?.Element(P + "nvPr")?.Element(P + "ph")?.Attribute("type");
-                if (string.Equals(phType, "sldImg", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(phType, "sldNum", StringComparison.OrdinalIgnoreCase))
+                if (phType is not null &&
+                    (phType.Equals("sldImg", StringComparison.OrdinalIgnoreCase) ||
+                     phType.Equals("sldNum", StringComparison.OrdinalIgnoreCase) ||
+                     phType.Equals("hdr", StringComparison.OrdinalIgnoreCase) ||
+                     phType.Equals("ftr", StringComparison.OrdinalIgnoreCase) ||
+                     phType.Equals("dt", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }

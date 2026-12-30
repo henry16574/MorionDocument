@@ -557,7 +557,8 @@ public static partial class PdfConformanceAuditor
         }
 
         var files = new List<(string Name, PdfDict Spec)>();
-        CollectEmbeddedFiles(doc, efDict, files);
+        var visitedNodes = new HashSet<PdfDict>(ReferenceEqualityComparer.Instance);
+        CollectEmbeddedFiles(doc, efDict, files, visitedNodes, depth: 0);
         if (files.Count == 0) return;
 
         if (isPdfA1)
@@ -616,8 +617,15 @@ public static partial class PdfConformanceAuditor
         }
     }
 
-    private static void CollectEmbeddedFiles(PdfReaderDocument doc, PdfDict treeNode, List<(string Name, PdfDict Spec)> output)
+    private static void CollectEmbeddedFiles(
+        PdfReaderDocument doc,
+        PdfDict treeNode,
+        List<(string Name, PdfDict Spec)> output,
+        HashSet<PdfDict> visitedNodes,
+        int depth)
     {
+        if (depth > 32 || !visitedNodes.Add(treeNode))
+            return;
         if (treeNode.TryGet("Names", out PdfObject? rawNames) && doc.ResolveArray(rawNames) is { } namesArr)
         {
             for (int i = 0; i + 1 < namesArr.Count; i += 2)
@@ -630,7 +638,7 @@ public static partial class PdfConformanceAuditor
         if (treeNode.TryGet("Kids", out PdfObject? rawKids) && doc.ResolveArray(rawKids) is { } kids)
         {
             foreach (PdfObject kid in kids.Items)
-                if (doc.ResolveDict(kid) is { } kDict) CollectEmbeddedFiles(doc, kDict, output);
+                if (doc.ResolveDict(kid) is { } kDict) CollectEmbeddedFiles(doc, kDict, output, visitedNodes, depth + 1);
         }
     }
 

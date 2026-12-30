@@ -90,7 +90,11 @@ internal static partial class SpreadsheetXmlWriter
         return built;
     }
 
-    private static byte[] BuildRichOpcPackage(WorkbookBuilder workbook, string mainContentType)
+    private static byte[] BuildRichOpcPackage(
+        WorkbookBuilder workbook,
+        string mainContentType,
+        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? preEvaluatedFormulas = null,
+        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaArea>? preSpillOrigins = null)
     {
         var pkg = new OpcPackageWriter(workbook.Metadata.ModifiedUtcValue);
 
@@ -141,8 +145,17 @@ internal static partial class SpreadsheetXmlWriter
         var workbookSlicerCaches = new List<WorkbookSlicerCacheRef>();
         var workbookTimelineCaches = new List<string>();
         (Dictionary<string, (int CacheId, int TabId)> pivotLookup, Dictionary<string, int> tableIdLookup) = BuildSlicerTargetLookups(workbook);
-        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas =
-            EvaluateBuilderFormulas(workbook, out IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaArea>? spillOrigins);
+        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaArea>? spillOrigins;
+        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas;
+        if (preEvaluatedFormulas is not null || preSpillOrigins is not null)
+        {
+            evaluatedFormulas = preEvaluatedFormulas;
+            spillOrigins = preSpillOrigins;
+        }
+        else
+        {
+            evaluatedFormulas = EvaluateBuilderFormulas(workbook, out spillOrigins);
+        }
 
         for (int i = 0; i < workbook.Sheets.Count; i++)
         {
@@ -910,7 +923,10 @@ internal static partial class SpreadsheetXmlWriter
         }
 
         IReadOnlyList<ExcelExternalLinkReadInfo>? inMemoryExternalLinks = BuildInMemoryExternalLinks(workbook);
+        FormulaEvaluationOptions? evalOptions = workbook.UseDate1904System
+            ? new FormulaEvaluationOptions(Use1904DateSystem: true)
+            : null;
         return SpreadsheetFormulaEvaluator.EvaluateAllFormulas(
-            inMemorySheets, definedNames, tables, out spillOrigins, options: null, externalLinks: inMemoryExternalLinks);
+            inMemorySheets, definedNames, tables, out spillOrigins, options: evalOptions, externalLinks: inMemoryExternalLinks);
     }
 }

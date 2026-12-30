@@ -173,7 +173,7 @@ public static partial class OoxmlPdfExporter
         {
             if (inner.Name.LocalName == "p")
             {
-                if (El(El(inner, "pPr"), "numPr") is not null)
+                if (HasActiveWordListNumbering(inner))
                 {
                     string bt = ExtractWordParagraphText(inner);
                     if (!string.IsNullOrWhiteSpace(bt)) bullets.Add(bt);
@@ -412,13 +412,15 @@ public static partial class OoxmlPdfExporter
         }
 
         string s = rawOpacity.Trim();
-        if (s.EndsWith('f') &&
-            double.TryParse(s[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double fixedVal))
+        if ((s.EndsWith('f') || s.EndsWith('F')) &&
+            double.TryParse(s[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double fixedVal) &&
+            double.IsFinite(fixedVal))
         {
             return Math.Clamp(fixedVal / 65536.0, 0.05, 1.0);
         }
 
-        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double decVal))
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double decVal) &&
+            double.IsFinite(decVal))
         {
             return Math.Clamp(decVal, 0.05, 1.0);
         }
@@ -434,7 +436,9 @@ public static partial class OoxmlPdfExporter
         }
 
         Match m = VmlRotationRegex().Match(style);
-        if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double deg))
+        if (m.Success &&
+            double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double deg) &&
+            double.IsFinite(deg))
         {
             return deg;
         }
@@ -450,7 +454,10 @@ public static partial class OoxmlPdfExporter
         }
 
         Match m = VmlFontSizeRegex().Match(style);
-        if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pt))
+        if (m.Success &&
+            double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pt) &&
+            double.IsFinite(pt) &&
+            pt > 0)
         {
             return pt;
         }

@@ -16,6 +16,7 @@ namespace Morion.Document;
 public static class PresentationSlideInspector
 {
     private const string RelNotesSlideType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+    private static readonly XNamespace PNs = PresentationSupportXmlWriter.P;
     private static readonly XNamespace RNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
     /// <summary>
@@ -93,11 +94,27 @@ public static class PresentationSlideInspector
             }
         }
 
-        string? themeName = xmlDocs.TryGetValue("ppt/theme/theme1.xml", out XDocument? themeDoc)
+        else if (SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs) is { } sldxPart &&
+                 xmlDocs.TryGetValue(sldxPart, out XDocument? sldxDoc) &&
+                 SingleSlidePackageCodec.TryReadSldxSlideSize(sldxDoc.Root, out long sldxCx, out long sldxCy, out _))
+        {
+            slideW = sldxCx / (double)OoxmlUnits.EmusPerInch;
+            slideH = sldxCy / (double)OoxmlUnits.EmusPerInch;
+        }
+
+        string primaryThemePart = PresentationReader.ResolvePrimaryThemePartPath(xmlDocs);
+        string? themeName = xmlDocs.TryGetValue(primaryThemePart, out XDocument? themeDoc)
             ? (string?)themeDoc.Root?.Attribute("name")
             : null;
 
         List<string> orderedSlideParts = OoxmlPackageInspector.GetOrderedSlidePartPaths(xmlDocs);
+        if (orderedSlideParts.Count == 0 &&
+            SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs) is { } sldxFallbackPart &&
+            xmlDocs.ContainsKey(sldxFallbackPart))
+        {
+            orderedSlideParts.Add(sldxFallbackPart);
+        }
+
         var slides = new List<PresentationSlideInfo>(orderedSlideParts.Count);
 
         for (int i = 0; i < orderedSlideParts.Count; i++)
@@ -225,6 +242,20 @@ public static class PresentationSlideInspector
             string local = el.Name.LocalName;
             if (local is "nvGrpSpPr" or "grpSpPr" or "extLst") continue;
 
+            if (local == "AlternateContent")
+            {
+                XElement? branch = SelectSupportedAlternateContentBranch(el);
+                if (branch is not null)
+                {
+                    InspectShapeContainer(
+                        branch, transform, slidePart, xmlDocs,
+                        ref shapeCount, ref tableCount, ref chartCount, ref imageCount, ref connectorCount,
+                        textLines, bounds, ref explicitTitle, ref headerZoneCandidate, ref headerZoneFontPt,
+                        ref largestFontCandidate, ref largestFontPt);
+                }
+                continue;
+            }
+
             if (local == "grpSp")
             {
                 GroupTransform childTransform = ComposeGroupTransform(el, transform);
@@ -331,7 +362,7 @@ public static class PresentationSlideInspector
                     foreach (XElement tr in el.Descendants().Where(e => e.Name.LocalName == "tr"))
                     {
                         string rowText = string.Join(" | ", tr.Elements().Where(e => e.Name.LocalName == "tc")
-                            .Select(tc => string.Concat(tc.Descendants().Where(t => t.Name.LocalName == "t").Select(t => t.Value)).Trim()));
+                            .Select(ExtractTableCellText));
                         if (!string.IsNullOrWhiteSpace(rowText)) textLines.Add(rowText);
                     }
                 }
@@ -418,7 +449,8 @@ public static class PresentationSlideInspector
         string dir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(relsPath);
         string? notesTarget = relsDoc.Root.Elements()
             .Where(e => e.Name.LocalName == "Relationship" &&
-                        string.Equals((string?)e.Attribute("Type"), RelNotesSlideType, StringComparison.Ordinal))
+                        string.Equals((string?)e.Attribute("Type"), RelNotesSlideType, StringComparison.Ordinal) &&
+                        !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
             .Select(e => (string?)e.Attribute("Target"))
             .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
 
@@ -437,7 +469,15 @@ public static class PresentationSlideInspector
         foreach (XElement sp in notesDoc.Descendants().Where(e => e.Name.LocalName == "sp"))
         {
             string? phType = (string?)sp.Descendants().FirstOrDefault(e => e.Name.LocalName == "ph")?.Attribute("type");
-            if (string.Equals(phType, "sldNum", StringComparison.OrdinalIgnoreCase)) continue;
+            if (phType is not null &&
+                (phType.Equals("sldImg", StringComparison.OrdinalIgnoreCase) ||
+                 phType.Equals("sldNum", StringComparison.OrdinalIgnoreCase) ||
+                 phType.Equals("hdr", StringComparison.OrdinalIgnoreCase) ||
+                 phType.Equals("ftr", StringComparison.OrdinalIgnoreCase) ||
+                 phType.Equals("dt", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
             foreach (XElement p in sp.Descendants().Where(e => e.Name.LocalName == "p"))
             {
                 string line = OoxmlPackageInspector.ExtractDirectParagraphText(p).Trim();
@@ -446,6 +486,57 @@ public static class PresentationSlideInspector
         }
 
         return lines.Count > 0 ? string.Join("\n", lines) : null;
+    }
+
+    private static XElement? SelectSupportedAlternateContentBranch(XElement altContent)
+    {
+        foreach (XElement choice in altContent.Elements().Where(e => e.Name.LocalName == "Choice"))
+        {
+            if (HasSupportedSlideChild(choice))
+            {
+                return choice;
+            }
+        }
+
+        return altContent.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback");
+    }
+
+    private static bool HasSupportedSlideChild(XElement container)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name == PNs + "sp" || child.Name == PNs + "pic" || child.Name == PNs + "cxnSp" || child.Name == PNs + "grpSp")
+            {
+                return true;
+            }
+
+            if (child.Name == PNs + "graphicFrame")
+            {
+                if (child.Descendants().Any(e => e.Name.LocalName is "tbl" or "chart" or "relIds" or "oleObj"))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (child.Name.LocalName == "AlternateContent" && SelectSupportedAlternateContentBranch(child) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string ExtractTableCellText(XElement tc)
+    {
+        IEnumerable<XElement> paragraphs = tc.Elements().FirstOrDefault(e => e.Name.LocalName == "txBody")
+            ?.Elements().Where(e => e.Name.LocalName == "p")
+            ?? tc.Descendants().Where(e => e.Name.LocalName == "p");
+        return string.Join(" ", paragraphs
+            .Select(static p => OoxmlPackageInspector.ExtractDirectParagraphText(p).Trim())
+            .Where(static s => s.Length > 0));
     }
 
     private static List<string> ExtractElementParagraphLines(XElement element)

@@ -155,7 +155,7 @@ internal static partial class PdfPageLayoutExtractor
         byte[] contentBytes = ReadPageContentBytes(doc, page.PageDict);
         if (contentBytes.Length > 0)
         {
-            InterpretStream(ctx, contentBytes, page.EffectiveResources, Matrix2D.Identity, depth: 0);
+            InterpretStream(ctx, contentBytes, page.EffectiveResources, GraphicsState.CreateDefault(), depth: 0);
         }
 
         if (ctx.Runs.Count == 0 && ctx.Images.Count == 0)
@@ -198,20 +198,19 @@ internal static partial class PdfPageLayoutExtractor
         ExtractionContext ctx,
         byte[] streamBytes,
         PdfDict resources,
-        Matrix2D initialCtm,
+        GraphicsState initialState,
         int depth)
     {
         if (depth > MaxFormXObjectDepth || streamBytes.Length == 0) return;
 
         Dictionary<string, FontMetadata> fonts = LoadFonts(ctx.Doc, resources);
-        Dictionary<string, (double FillAlpha, double StrokeAlpha)> extGStates = LoadExtGStates(ctx.Doc, resources);
+        Dictionary<string, (double? FillAlpha, double? StrokeAlpha)> extGStates = LoadExtGStates(ctx.Doc, resources);
         Dictionary<string, int> ocgProperties = LoadOcgProperties(ctx.Doc, resources);
         PdfDict xObjects = ctx.Doc.ResolveDict(resources.TryGet("XObject", out PdfObject? xo) ? xo : null) ?? PdfDict.Empty;
 
         var stateStack = new Stack<GraphicsState>();
         var markedContentStack = new Stack<(bool PrevPatchCover, int? PrevOcg)>();
-        GraphicsState state = GraphicsState.CreateDefault();
-        state.Ctm = initialCtm;
+        GraphicsState state = initialState;
 
         Matrix2D tm = Matrix2D.Identity;
         Matrix2D tlm = Matrix2D.Identity;
@@ -228,7 +227,7 @@ internal static partial class PdfPageLayoutExtractor
             }
 
             if (op is null) continue;
-            HandleOperator(ctx, op, operands, ref state, stateStack, markedContentStack, ref tm, ref tlm, path, fonts, extGStates, ocgProperties, xObjects, depth);
+            HandleOperator(ctx, op, operands, ref state, stateStack, markedContentStack, ref tm, ref tlm, path, resources, fonts, extGStates, ocgProperties, xObjects, depth);
             operands.Clear();
         }
     }
@@ -243,8 +242,9 @@ internal static partial class PdfPageLayoutExtractor
         ref Matrix2D tm,
         ref Matrix2D tlm,
         PathAccumulator path,
+        PdfDict resources,
         Dictionary<string, FontMetadata> fonts,
-        Dictionary<string, (double FillAlpha, double StrokeAlpha)> extGStates,
+        Dictionary<string, (double? FillAlpha, double? StrokeAlpha)> extGStates,
         Dictionary<string, int> ocgProperties,
         PdfDict xObjects,
         int depth)
@@ -270,8 +270,8 @@ internal static partial class PdfPageLayoutExtractor
             case "gs":
                 if (operands.Count >= 1 && operands[^1] is PdfName gsName && extGStates.TryGetValue(gsName.Name, out var alphas))
                 {
-                    state.FillAlpha = alphas.FillAlpha;
-                    state.StrokeAlpha = alphas.StrokeAlpha;
+                    if (alphas.FillAlpha.HasValue) state.FillAlpha = alphas.FillAlpha.Value;
+                    if (alphas.StrokeAlpha.HasValue) state.StrokeAlpha = alphas.StrokeAlpha.Value;
                 }
                 break;
             case "rg":
@@ -535,7 +535,7 @@ internal static partial class PdfPageLayoutExtractor
                 break;
             case "Do":
                 if (operands.Count >= 1 && operands[^1] is PdfName xName)
-                    HandleDoOperator(ctx, xName.Name, xObjects, state, depth);
+                    HandleDoOperator(ctx, xName.Name, xObjects, resources, state, depth);
                 break;
         }
     }
@@ -668,7 +668,14 @@ internal static partial class PdfPageLayoutExtractor
             Matrix2D trm = Matrix2D.Multiply(tm, state.Ctm);
             double scaleY = double.Hypot(trm.C, trm.D);
             double effFontSize = Math.Max(1.0, state.FontSize * (scaleY > 0.001 ? scaleY : 1.0));
-            double rotDeg = Math.Atan2(trm.B, trm.A) * (180.0 / Math.PI);
+
+            (double origPdfX, double origPdfY) = trm.TransformPoint(0.0, 0.0);
+            (double advPdfX, double advPdfY) = trm.TransformPoint(1.0, 0.0);
+            (double dispOrigX, double dispOrigY) = PdfPointToDisplay(ctx.Page, origPdfX, origPdfY);
+            (double dispAdvX, double dispAdvY) = PdfPointToDisplay(ctx.Page, advPdfX, advPdfY);
+            double ddx = dispAdvX - dispOrigX;
+            double ddy = dispAdvY - dispOrigY;
+            double rotDeg = Math.Atan2(Math.Abs(ddy) < 1e-12 ? 0.0 : -ddy, ddx) * (180.0 / Math.PI);
 
             (double px0, double py0) = trm.TransformPoint(0.0, state.TextRise);
             (double px1, double py1) = trm.TransformPoint(Math.Max(0.5, advancePt), state.TextRise + state.FontSize * 0.85);
@@ -703,7 +710,8 @@ internal static partial class PdfPageLayoutExtractor
                 rotDeg,
                 ++ctx.DrawOrder,
                 state.TextRenderMode,
-                ctx.ActiveOcgObjectNumber));
+                ctx.ActiveOcgObjectNumber,
+                OriginXPt: dx0));
         }
 
         tm = Matrix2D.Multiply(new Matrix2D(1, 0, 0, 1, advancePt, 0), tm);
@@ -713,6 +721,7 @@ internal static partial class PdfPageLayoutExtractor
         ExtractionContext ctx,
         string xObjName,
         PdfDict xObjects,
+        PdfDict enclosingResources,
         GraphicsState state,
         int depth)
     {
@@ -729,8 +738,22 @@ internal static partial class PdfPageLayoutExtractor
                     Num(ma.Items, 0), Num(ma.Items, 1), Num(ma.Items, 2),
                     Num(ma.Items, 3), Num(ma.Items, 4), Num(ma.Items, 5));
             }
-            PdfDict formRes = ctx.Doc.ResolveDict(xStream.Dict.TryGet("Resources", out PdfObject? fr) ? fr : null) ?? PdfDict.Empty;
-            InterpretStream(ctx, ctx.Doc.GetStreamBytes(xStream), formRes, Matrix2D.Multiply(formMat, state.Ctm), depth + 1);
+            PdfDict formRes = xStream.Dict.TryGet("Resources", out PdfObject? fr) && ctx.Doc.ResolveDict(fr) is { } resolvedRes
+                ? resolvedRes
+                : enclosingResources;
+            GraphicsState formState = state;
+            formState.Ctm = Matrix2D.Multiply(formMat, state.Ctm);
+            bool savedPatchCover = ctx.InPatchCover;
+            int? savedOcg = ctx.ActiveOcgObjectNumber;
+            try
+            {
+                InterpretStream(ctx, ctx.Doc.GetStreamBytes(xStream), formRes, formState, depth + 1);
+            }
+            finally
+            {
+                ctx.InPatchCover = savedPatchCover;
+                ctx.ActiveOcgObjectNumber = savedOcg;
+            }
             return;
         }
 

@@ -136,6 +136,8 @@ internal static class PdfStreamFilters
         return (cmf & 0x0F) == 8 && ((cmf >> 4) & 0x0F) <= 7 && (((cmf << 8) | flg) % 31) == 0;
     }
 
+    private const string SizeLimitErrorMessage = "Decoded PDF stream exceeded safety size limit.";
+
     private static bool TryDecompressZlib(byte[] data, int offset, out byte[] output)
     {
         try
@@ -145,7 +147,7 @@ internal static class PdfStreamFilters
             output = ReadBounded(z);
             return true;
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex) when (!string.Equals(ex.Message, SizeLimitErrorMessage, StringComparison.Ordinal))
         {
             output = [];
             return false;
@@ -161,7 +163,7 @@ internal static class PdfStreamFilters
             output = ReadBounded(d);
             return true;
         }
-        catch (InvalidDataException)
+        catch (InvalidDataException ex) when (!string.Equals(ex.Message, SizeLimitErrorMessage, StringComparison.Ordinal))
         {
             output = [];
             return false;
@@ -206,7 +208,7 @@ internal static class PdfStreamFilters
             {
                 total += read;
                 if (total > MaxDecodedStreamBytes)
-                    throw new InvalidDataException("Decoded PDF stream exceeded safety size limit.");
+                    throw new InvalidDataException(SizeLimitErrorMessage);
                 outMs.Write(scratch, 0, read);
             }
             return outMs.ToArray();
@@ -220,7 +222,7 @@ internal static class PdfStreamFilters
     private static void EnsureDecodedSizeLimit(long length)
     {
         if (length > MaxDecodedStreamBytes)
-            throw new InvalidDataException("Decoded PDF stream exceeded safety size limit.");
+            throw new InvalidDataException(SizeLimitErrorMessage);
     }
 
     internal static byte[] DecodeAsciiHex(byte[] input)
@@ -349,8 +351,8 @@ internal static class PdfStreamFilters
         var table = new List<byte[]>(4096);
         ResetLzwTable(table);
 
-        int bitPos = 0;
-        int totalBits = input.Length * 8;
+        long bitPos = 0;
+        long totalBits = (long)input.Length * 8L;
         int codeSize = 9;
         byte[]? prev = null;
 
@@ -409,13 +411,13 @@ internal static class PdfStreamFilters
         table.Add([]); // 257: EOD
     }
 
-    private static int ReadMsbBits(byte[] data, ref int bitPos, int count)
+    private static int ReadMsbBits(byte[] data, ref long bitPos, int count)
     {
         int result = 0;
         for (int i = 0; i < count; i++)
         {
-            int byteIdx = bitPos >> 3;
-            int bitOffset = 7 - (bitPos & 7);
+            int byteIdx = (int)(bitPos >> 3);
+            int bitOffset = 7 - (int)(bitPos & 7);
             result = (result << 1) | ((data[byteIdx] >> bitOffset) & 1);
             bitPos++;
         }
@@ -442,13 +444,14 @@ internal static class PdfStreamFilters
 
     private static byte[] UnfilterTiffPredictor2(byte[] data, int colors, int bpc, int columns)
     {
-        int rowBytes = (columns * colors * bpc + 7) / 8;
-        if (rowBytes <= 0) return data;
+        long rowBytesLong = ((long)columns * colors * bpc + 7L) / 8L;
+        if (rowBytesLong <= 0 || rowBytesLong > data.Length) return data;
+        int rowBytes = (int)rowBytesLong;
         byte[] result = (byte[])data.Clone();
 
         if (bpc == 8)
         {
-            for (int rowStart = 0; rowStart + rowBytes <= result.Length; rowStart += rowBytes)
+            for (int rowStart = 0; rowStart <= result.Length - rowBytes; rowStart += rowBytes)
             {
                 for (int i = colors; i < rowBytes; i++)
                     result[rowStart + i] = (byte)(result[rowStart + i] + result[rowStart + i - colors]);
@@ -456,18 +459,18 @@ internal static class PdfStreamFilters
         }
         else if (bpc is 1 or 2 or 4)
         {
-            int totalSamples = columns * colors;
+            long totalSamples = (long)columns * colors;
             int mask = (1 << bpc) - 1;
-            for (int rowStart = 0; rowStart + rowBytes <= result.Length; rowStart += rowBytes)
+            for (int rowStart = 0; rowStart <= result.Length - rowBytes; rowStart += rowBytes)
             {
-                for (int s = colors; s < totalSamples; s++)
+                for (long s = colors; s < totalSamples; s++)
                 {
-                    int curBit = s * bpc;
-                    int curByte = rowStart + (curBit >> 3);
-                    int curShift = 8 - bpc - (curBit & 7);
-                    int prevBit = (s - colors) * bpc;
-                    int prevByte = rowStart + (prevBit >> 3);
-                    int prevShift = 8 - bpc - (prevBit & 7);
+                    long curBit = s * bpc;
+                    int curByte = rowStart + (int)(curBit >> 3);
+                    int curShift = 8 - bpc - (int)(curBit & 7);
+                    long prevBit = (s - colors) * bpc;
+                    int prevByte = rowStart + (int)(prevBit >> 3);
+                    int prevShift = 8 - bpc - (int)(prevBit & 7);
                     int curVal = (result[curByte] >> curShift) & mask;
                     int prevVal = (result[prevByte] >> prevShift) & mask;
                     int recon = (curVal + prevVal) & mask;
@@ -477,8 +480,10 @@ internal static class PdfStreamFilters
         }
         else if (bpc == 16)
         {
-            int stride = colors * 2;
-            for (int rowStart = 0; rowStart + rowBytes <= result.Length; rowStart += rowBytes)
+            long strideLong = (long)colors * 2L;
+            if (strideLong > rowBytes) return result;
+            int stride = (int)strideLong;
+            for (int rowStart = 0; rowStart <= result.Length - rowBytes; rowStart += rowBytes)
             {
                 for (int i = stride; i + 1 < rowBytes; i += 2)
                 {
@@ -496,12 +501,16 @@ internal static class PdfStreamFilters
 
     private static byte[] UnfilterPngPredictor(byte[] data, int colors, int bpc, int columns)
     {
-        int bpp = Math.Max(1, (colors * bpc + 7) / 8);
-        int rowBytes = (columns * colors * bpc + 7) / 8;
-        int stride = rowBytes + 1;
-        if (rowBytes <= 0 || data.Length < stride) return data;
+        long bppLong = Math.Max(1L, ((long)colors * bpc + 7L) / 8L);
+        long rowBytesLong = ((long)columns * colors * bpc + 7L) / 8L;
+        long strideLong = rowBytesLong + 1L;
+        if (rowBytesLong <= 0 || bppLong > int.MaxValue || strideLong > data.Length) return data;
 
+        int bpp = (int)bppLong;
+        int rowBytes = (int)rowBytesLong;
+        int stride = (int)strideLong;
         int rowCount = data.Length / stride;
+        EnsureDecodedSizeLimit((long)rowCount * rowBytes);
         byte[] output = new byte[rowCount * rowBytes];
         byte[] prevRow = ArrayPool<byte>.Shared.Rent(rowBytes);
         prevRow.AsSpan(0, rowBytes).Clear();

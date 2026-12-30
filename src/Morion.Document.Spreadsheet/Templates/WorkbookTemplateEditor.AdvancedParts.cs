@@ -270,7 +270,7 @@ public sealed partial class WorkbookTemplateEditor
         dataDoc.Root.SetAttributeValue("count", totalRichRecords.ToString(CultureInfo.InvariantCulture));
         _package.MarkDirty(SpreadsheetRichDataXmlWriter.PartRichValue);
 
-        UpdateCombinedWorkbookMetadata(totalRichRecords);
+        int vmIndex = ExcelFormulaXmlCompatibility.AppendRichValueMetadataEntry(_package, totalRichRecords - 1);
 
         XElement cell = GetOrCreateCell(wsDoc, row1Based, col1Based);
         MaterializeSharedFormulaSlavesIfMaster(wsDoc, cell);
@@ -283,7 +283,7 @@ public sealed partial class WorkbookTemplateEditor
             WriteCellValue(cell, fields[0].Value ?? cleanType);
         }
 
-        cell.SetAttributeValue("vm", totalRichRecords.ToString(CultureInfo.InvariantCulture));
+        cell.SetAttributeValue("vm", vmIndex.ToString(CultureInfo.InvariantCulture));
         UpdateWorksheetDimension(wsDoc.Root!, row1Based, col1Based);
         _package.MarkDirty(sheetPart);
         InvalidateCalcChain();
@@ -511,24 +511,6 @@ public sealed partial class WorkbookTemplateEditor
         structuresRoot.Add(sEl);
         structuresRoot.SetAttributeValue("count", (idx + 1).ToString(CultureInfo.InvariantCulture));
         return idx;
-    }
-
-    private void UpdateCombinedWorkbookMetadata(int totalRichValueRecords)
-    {
-        bool hasDynamicArray = false;
-        if (_package.XmlParts.TryGetValue(ExcelFormulaXmlCompatibility.MetadataPartPath, out XDocument? existingMeta) &&
-            existingMeta.Root is not null)
-        {
-            hasDynamicArray = existingMeta.Root.Descendants().Any(e =>
-                e.Name.LocalName == "metadataType" &&
-                string.Equals((string?)e.Attribute("name"), "XLDAPR", StringComparison.OrdinalIgnoreCase));
-        }
-
-        _package.XmlParts[ExcelFormulaXmlCompatibility.MetadataPartPath] =
-            SpreadsheetRichDataXmlWriter.BuildCombinedMetadataXml(hasDynamicArray, totalRichValueRecords, S);
-        _package.SetOverrideContentType(ExcelFormulaXmlCompatibility.MetadataPartPath, ExcelFormulaXmlCompatibility.MetadataContentType);
-        EnsureWorkbookRelationshipExists(ExcelFormulaXmlCompatibility.RelSheetMetadata, "metadata.xml");
-        _package.MarkDirty(ExcelFormulaXmlCompatibility.MetadataPartPath);
     }
 
     private static XDocument ParseUtf8XDocument(string xml)

@@ -513,6 +513,11 @@ internal static partial class WordTrackChangesService
             switch (child.Name.LocalName)
             {
                 case "r":
+                    if (ExtractVisibleText([child]).Length == 0 && RunHasPreservedNonTextContent(child))
+                    {
+                        break;
+                    }
+
                     directBaselineChildren.Add(child);
                     baselineRuns.Add(child);
                     allVisibleRuns.Add(child);

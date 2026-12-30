@@ -65,11 +65,11 @@ public sealed partial class PresentationTemplateEditor
         return this;
     }
 
-    private PresentationBuilder CreateDeckStyledTempPresentation()
+    private PresentationBuilder CreateDeckStyledTempPresentation(int? totalSlidesOverride = null)
     {
         (double wIn, double hIn) = ReadSlideSizeInches();
         var tempPres = new PresentationBuilder().WithSlideSizeInches(wIn, hIn);
-        tempPres.TotalSlidesOverride = Math.Max(SlideCount + 1, 1);
+        tempPres.TotalSlidesOverride = Math.Max(totalSlidesOverride ?? (SlideCount + 1), 1);
         OoxmlTheme? deckTheme = TryExtractDeckTheme();
         if (deckTheme is not null)
         {
@@ -99,7 +99,16 @@ public sealed partial class PresentationTemplateEditor
         }
     }
 
-    private PresentationTemplateEditor ImportGeneratedSlideFromBuilder(PresentationBuilder tempPres, int? insertAt1Based)
+    private PresentationTemplateEditor ImportGeneratedSlideFromBuilder(PresentationBuilder tempPres, int? insertAt1Based) =>
+        ImportGeneratedSlideFromBuilder(tempPres, insertAt1Based, isReplace: false, out _, out _, out _);
+
+    private PresentationTemplateEditor ImportGeneratedSlideFromBuilder(
+        PresentationBuilder tempPres,
+        int? insertAt1Based,
+        bool isReplace,
+        out string newSlidePart,
+        out string newSlideIdAttr,
+        out string presRelId)
     {
         List<XElement> existingIds = GetSlideIdElements();
         int targetPos1Based = insertAt1Based ?? (existingIds.Count + 1);
@@ -112,7 +121,7 @@ public sealed partial class PresentationTemplateEditor
 
         TemplatePackage tempPkg = TemplatePackage.Open(tempPres.ToBytes(), MainPartPath);
         int nextSlideNum = FindNextUnusedPartNumber("ppt/slides/slide", ".xml");
-        string newSlidePart = string.Create(CultureInfo.InvariantCulture, $"ppt/slides/slide{nextSlideNum}.xml");
+        newSlidePart = string.Create(CultureInfo.InvariantCulture, $"ppt/slides/slide{nextSlideNum}.xml");
 
         XDocument newSlideDoc = new(tempPkg.GetRequiredXml("ppt/slides/slide1.xml"));
         _package.XmlParts[newSlidePart] = newSlideDoc;
@@ -124,6 +133,11 @@ public sealed partial class PresentationTemplateEditor
         if (tempPkg.XmlParts.TryGetValue("ppt/slides/_rels/slide1.xml.rels", out XDocument? tempRels) && tempRels.Root is not null)
         {
             var ridMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            var copiedPartMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var copiedMediaMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<int, int>? legacyAuthorMap = null;
+            HashSet<string>? existingModernCommentIds = null;
+            List<string>? copiedDiagramDataParts = null;
             foreach (XElement rel in tempRels.Root.Elements().Where(e => e.Name.LocalName == "Relationship"))
             {
                 string type = (string?)rel.Attribute("Type") ?? string.Empty;
@@ -144,22 +158,24 @@ public sealed partial class PresentationTemplateEditor
                 else if (string.Equals(type, RelImage, StringComparison.Ordinal))
                 {
                     string srcMedia = OoxmlPackageValidator.ResolveTargetPath("ppt/slides", target);
-                    byte[] imgBytes = tempPkg.BinaryParts[srcMedia];
-                    OoxmlImageInfo info = OoxmlImageHelper.Inspect(imgBytes);
-                    int mediaNum = TemplateEditingHelpers.FindNextUnusedMediaNumber(_package, "ppt/media/");
-                    string dstMedia = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaNum}.{info.Extension}");
-                    _package.BinaryParts[dstMedia] = imgBytes;
-                    _package.EnsureDefaultContentType(info.Extension, info.ContentType);
-                    newRid = _package.AddRelationship(newSlidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaNum}.{info.Extension}"));
+                    if (!copiedMediaMap.TryGetValue(srcMedia, out string? dstMedia))
+                    {
+                        byte[] imgBytes = tempPkg.BinaryParts[srcMedia];
+                        OoxmlImageInfo info = OoxmlImageHelper.Inspect(imgBytes);
+                        int mediaNum = TemplateEditingHelpers.FindNextUnusedMediaNumber(_package, "ppt/media/");
+                        dstMedia = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaNum}.{info.Extension}");
+                        _package.BinaryParts[dstMedia] = imgBytes;
+                        _package.EnsureDefaultContentType(info.Extension, info.ContentType);
+                        copiedMediaMap[srcMedia] = dstMedia;
+                    }
+
+                    newRid = _package.AddRelationship(newSlidePart, RelImage, TemplatePackage.BuildRelativeTarget("ppt/slides", dstMedia));
                 }
                 else if (string.Equals(type, RelChart, StringComparison.Ordinal))
                 {
                     string srcChart = OoxmlPackageValidator.ResolveTargetPath("ppt/slides", target);
-                    int chartNum = FindNextUnusedPartNumber("ppt/charts/chart", ".xml");
-                    string dstChart = string.Create(CultureInfo.InvariantCulture, $"ppt/charts/chart{chartNum}.xml");
-                    _package.XmlParts[dstChart] = new XDocument(tempPkg.GetRequiredXml(srcChart));
-                    _package.SetOverrideContentType(dstChart, ChartContentType);
-                    newRid = _package.AddRelationship(newSlidePart, RelChart, string.Create(CultureInfo.InvariantCulture, $"../charts/chart{chartNum}.xml"));
+                    string dstChart = SingleSlidePackageCodec.CopyChartToTemplatePackage(tempPkg, _package, srcChart);
+                    newRid = _package.AddRelationship(newSlidePart, RelChart, TemplatePackage.BuildRelativeTarget("ppt/slides", dstChart));
                 }
                 else if (string.Equals(type, RelNotesSlide, StringComparison.Ordinal))
                 {
@@ -175,7 +191,7 @@ public sealed partial class PresentationTemplateEditor
                 }
                 else if (string.Equals(type, RelSlide, StringComparison.Ordinal))
                 {
-                    string resolvedTargetSlideFile = ResolveImportedSlideJumpTarget(target, existingIds, targetPos1Based, newSlidePart);
+                    string resolvedTargetSlideFile = ResolveImportedSlideJumpTarget(target, existingIds, targetPos1Based, newSlidePart, isReplace);
                     newRid = _package.AddRelationship(newSlidePart, RelSlide, resolvedTargetSlideFile);
                 }
                 else if (string.Equals(type, PresentationEnterpriseXmlWriter.RelTags, StringComparison.Ordinal))
@@ -193,7 +209,8 @@ public sealed partial class PresentationTemplateEditor
                     int cmNum = FindNextUnusedPartNumber("ppt/comments/comment", ".xml");
                     string dstCm = string.Create(CultureInfo.InvariantCulture, $"ppt/comments/comment{cmNum}.xml");
                     XDocument cmDoc = new(tempPkg.GetRequiredXml(srcCm));
-                    RemapTempLegacyCommentAuthors(tempPkg, cmDoc);
+                    legacyAuthorMap ??= SingleSlidePackageCodec.MergeLegacyCommentAuthors(tempPkg, _package);
+                    SingleSlidePackageCodec.RemapLegacyCommentAuthorIds(cmDoc, legacyAuthorMap, _package);
                     _package.XmlParts[dstCm] = cmDoc;
                     _package.SetOverrideContentType(dstCm, PresentationEnterpriseXmlWriter.CtComments);
                     newRid = _package.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstCm));
@@ -205,6 +222,8 @@ public sealed partial class PresentationTemplateEditor
                     string dstCm = string.Create(CultureInfo.InvariantCulture, $"ppt/comments/modernComment{cmNum}.xml");
                     XDocument cmDoc = new(tempPkg.GetRequiredXml(srcCm));
                     RemapTempModernCommentAuthors(tempPkg, cmDoc);
+                    existingModernCommentIds ??= SingleSlidePackageCodec.CollectExistingModernCommentIds(_package);
+                    SingleSlidePackageCodec.DeduplicateModernCommentIds(cmDoc, existingModernCommentIds);
                     _package.XmlParts[dstCm] = cmDoc;
                     _package.SetOverrideContentType(dstCm, PresentationEnterpriseXmlWriter.CtModernComments);
                     newRid = _package.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstCm));
@@ -219,20 +238,38 @@ public sealed partial class PresentationTemplateEditor
                         continue;
                     }
 
-                    string ext = Path.GetExtension(srcMedia).TrimStart('.').ToLowerInvariant();
-                    if (string.IsNullOrEmpty(ext)) ext = "bin";
-                    int mNum = TemplateEditingHelpers.FindNextUnusedMediaNumber(_package, "ppt/media/");
-                    string dstMedia = string.Create(CultureInfo.InvariantCulture, $"ppt/media/media{mNum}.{ext}");
-                    _package.BinaryParts[dstMedia] = (byte[])mediaBytes.Clone();
-                    string? srcDefaultCt = tempPkg.XmlParts.TryGetValue("[Content_Types].xml", out XDocument? tCt)
-                        ? (string?)tCt.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Default" && string.Equals((string?)e.Attribute("Extension"), ext, StringComparison.OrdinalIgnoreCase))?.Attribute("ContentType")
-                        : null;
-                    _package.EnsureDefaultContentType(ext, srcDefaultCt ?? "application/octet-stream");
+                    if (!copiedMediaMap.TryGetValue(srcMedia, out string? dstMedia))
+                    {
+                        string ext = Path.GetExtension(srcMedia).TrimStart('.').ToLowerInvariant();
+                        if (string.IsNullOrEmpty(ext)) ext = "bin";
+                        dstMedia = AllocateUnusedMediaFilePath("media", ext);
+                        _package.BinaryParts[dstMedia] = (byte[])mediaBytes.Clone();
+                        string? srcDefaultCt = tempPkg.XmlParts.TryGetValue("[Content_Types].xml", out XDocument? tCt)
+                            ? (string?)tCt.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Default" && string.Equals((string?)e.Attribute("Extension"), ext, StringComparison.OrdinalIgnoreCase))?.Attribute("ContentType")
+                            : null;
+                        _package.EnsureDefaultContentType(ext, srcDefaultCt ?? "application/octet-stream");
+                        copiedMediaMap[srcMedia] = dstMedia;
+                    }
+
                     newRid = _package.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstMedia));
                 }
                 else
                 {
-                    continue;
+                    string srcSub = OoxmlPackageValidator.ResolveTargetPath("ppt/slides", target);
+                    if (OoxmlFormatCatalog.IsMacroPartName(srcSub) ||
+                        (!tempPkg.XmlParts.ContainsKey(srcSub) && !tempPkg.BinaryParts.ContainsKey(srcSub)))
+                    {
+                        continue;
+                    }
+
+                    string dstSub = SingleSlidePackageCodec.CopyArbitraryPartRecursiveToTemplatePackage(
+                        tempPkg, _package, srcSub, copiedPartMap, "ppt/slides/slide1.xml", newSlidePart);
+                    if (string.Equals(type, RelDiagramData, StringComparison.Ordinal))
+                    {
+                        (copiedDiagramDataParts ??= new List<string>(2)).Add(dstSub);
+                    }
+
+                    newRid = _package.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstSub));
                 }
 
                 if (!string.IsNullOrEmpty(oldRid))
@@ -245,9 +282,14 @@ public sealed partial class PresentationTemplateEditor
             {
                 RemapRelIdsSinglePass(newSlideDoc.Root, ridMap);
             }
+
+            if (ridMap.Count > 0 && copiedDiagramDataParts is not null)
+            {
+                SingleSlidePackageCodec.RemapDiagramDataModelExtRelIds(_package, copiedDiagramDataParts, ridMap);
+            }
         }
 
-        string presRelId = _package.AddRelationship(MainPartPath, RelSlide, string.Create(CultureInfo.InvariantCulture, $"slides/slide{nextSlideNum}.xml"));
+        presRelId = _package.AddRelationship(MainPartPath, RelSlide, string.Create(CultureInfo.InvariantCulture, $"slides/slide{nextSlideNum}.xml"));
         uint maxId = 255;
         foreach (XElement sldId in existingIds)
         {
@@ -257,8 +299,9 @@ public sealed partial class PresentationTemplateEditor
             }
         }
 
+        newSlideIdAttr = (maxId + 1).ToString(CultureInfo.InvariantCulture);
         var newSldIdElem = new XElement(P + "sldId",
-            new XAttribute("id", (maxId + 1).ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("id", newSlideIdAttr),
             new XAttribute(R + "id", presRelId));
 
         XElement sldIdLst = GetOrCreateSlideIdList();
@@ -276,11 +319,37 @@ public sealed partial class PresentationTemplateEditor
         return this;
     }
 
+    private string AllocateUnusedMediaFilePath(string prefix, string ext)
+    {
+        int n = 1;
+        while (true)
+        {
+            string stemPrefix = string.Create(CultureInfo.InvariantCulture, $"ppt/media/{prefix}{n}.");
+            bool collision = false;
+            foreach (string key in _package.BinaryParts.Keys)
+            {
+                if (key.StartsWith(stemPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    collision = true;
+                    break;
+                }
+            }
+
+            if (!collision)
+            {
+                return string.Concat(stemPrefix, ext);
+            }
+
+            n++;
+        }
+    }
+
     private string ResolveImportedSlideJumpTarget(
         string rawTarget,
         List<XElement> existingIds,
         int insertAt1Based,
-        string newSlidePart)
+        string newSlidePart,
+        bool isReplace = false)
     {
         string file = Path.GetFileNameWithoutExtension(rawTarget);
         if (file.StartsWith("slide", StringComparison.OrdinalIgnoreCase) &&
@@ -289,6 +358,17 @@ public sealed partial class PresentationTemplateEditor
         {
             if (targetSlide1Based == insertAt1Based)
             {
+                return Path.GetFileName(newSlidePart);
+            }
+
+            if (isReplace)
+            {
+                int replaceIndex0 = targetSlide1Based - 1;
+                if (replaceIndex0 >= 0 && replaceIndex0 < existingIds.Count)
+                {
+                    return Path.GetFileName(ResolveSlidePartPath(existingIds[replaceIndex0]));
+                }
+
                 return Path.GetFileName(newSlidePart);
             }
 
@@ -517,15 +597,18 @@ public sealed partial class PresentationTemplateEditor
 
         var opc = new OpcPackageWriter();
         int mediaCounter = 0;
-        XElement bgElem = PresentationVisualsWriter.BuildBackgroundElement(slideModel, new PresentationBuilder(), opc, slidePart, ref mediaCounter);
-
-        if (mediaCounter > 0)
-        {
-            RemapVisualMedia(opc, slidePart, bgElem);
-        }
+        XElement? bgElem = PresentationVisualsWriter.BuildBackgroundElement(slideModel, new PresentationBuilder(), opc, slidePart, ref mediaCounter);
 
         cSld.Element(P + "bg")?.Remove();
-        cSld.AddFirst(bgElem);
+        if (bgElem is not null)
+        {
+            if (mediaCounter > 0)
+            {
+                RemapVisualMedia(opc, slidePart, bgElem);
+            }
+
+            cSld.AddFirst(bgElem);
+        }
         return this;
     }
 

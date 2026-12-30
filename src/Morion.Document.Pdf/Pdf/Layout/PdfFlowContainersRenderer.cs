@@ -5,6 +5,14 @@ namespace Morion.Document.Pdf.Layout;
 
 internal static class PdfFlowContainersRenderer
 {
+    private readonly record struct AtomicMultiColUnit(
+        PdfLayoutNode Node,
+        double HeightPt,
+        List<PdfLayoutRichTextRenderer.WrappedRichLine>? RichLines,
+        double RichSpaceAfterPt,
+        bool IsPageBreak,
+        bool IsSpacer);
+
     public static double MeasureMultiColumnHeight(
         PdfMultiColumnNode mc,
         double availWidthPt,
@@ -12,9 +20,122 @@ internal static class PdfFlowContainersRenderer
         int pageIndex)
     {
         int cols = Math.Max(1, mc.Columns);
-        double colW = Math.Max(20.0, (availWidthPt - mc.SpacingPt * (cols - 1)) / cols);
-        double total = PdfLayoutEngine.MeasureHeight(mc.Content, colW, ctx, pageIndex);
-        return cols > 1 ? total / cols : total;
+        double gutter = double.IsFinite(mc.SpacingPt) ? Math.Max(0.0, mc.SpacingPt) : 0.0;
+        double colW = Math.Max(20.0, (availWidthPt - gutter * (cols - 1)) / cols);
+        List<AtomicMultiColUnit> units = MeasureAtomicMultiColumnUnits(mc, colW, ctx, pageIndex);
+        return ComputeBalancedColumnHeight(units, cols);
+    }
+
+    public static void RenderAtomicMultiColumn(
+        PdfMultiColumnNode mc,
+        double xPt,
+        double yTopPt,
+        double availWidthPt,
+        double boxHeightPt,
+        PdfLayoutEngine.LayoutContext ctx,
+        int pageIndex)
+    {
+        int cols = Math.Max(1, mc.Columns);
+        double gutter = double.IsFinite(mc.SpacingPt) ? Math.Max(0.0, mc.SpacingPt) : 0.0;
+        double colW = Math.Max(20.0, (availWidthPt - gutter * (cols - 1)) / cols);
+
+        List<AtomicMultiColUnit> units = MeasureAtomicMultiColumnUnits(mc, colW, ctx, pageIndex);
+        if (units.Count == 0) return;
+
+        double balancedH = ComputeBalancedColumnHeight(units, cols);
+        double colLimit = boxHeightPt > 0.5 ? Math.Min(boxHeightPt, balancedH) : balancedH;
+
+        int col = 0;
+        int maxColUsed = 0;
+        double curY = 0.0;
+        double maxColBottomOffset = 0.0;
+
+        for (int u = 0; u < units.Count; u++)
+        {
+            AtomicMultiColUnit unit = units[u];
+            if (unit.IsPageBreak)
+            {
+                if (col + 1 < cols)
+                {
+                    col++;
+                    curY = 0.0;
+                }
+                continue;
+            }
+
+            if (unit.IsSpacer)
+            {
+                if (curY > 0.0)
+                    curY += unit.HeightPt;
+                continue;
+            }
+
+            if (unit.RichLines is { } lines && unit.Node is PdfRichTextNode rt)
+            {
+                TextAlignment effAlign = PdfLayoutRichTextRenderer.ResolveEffectiveAlignment(rt.Builder, ctx.IsRightToLeft);
+                int lineIdx = 0;
+                while (lineIdx < lines.Count)
+                {
+                    int start = lineIdx;
+                    double used = 0.0;
+                    double remH = Math.Max(0.0, colLimit - curY);
+                    bool atColTop = curY <= 0.5;
+                    bool isLastCol = col + 1 >= cols;
+
+                    while (lineIdx < lines.Count && (used + lines[lineIdx].LineHeightPt <= remH + 0.05 || (lineIdx == start && (atColTop || isLastCol))))
+                    {
+                        used += lines[lineIdx].LineHeightPt;
+                        lineIdx++;
+                    }
+
+                    if (lineIdx == start)
+                    {
+                        col++;
+                        curY = 0.0;
+                        continue;
+                    }
+
+                    double colX = xPt + col * (colW + gutter);
+                    if (ctx.IsDryRun)
+                    {
+                        if (rt.HasInlineElements)
+                            PdfLayoutEngine.TraverseInlineElementsForDryRun(lines, start, lineIdx - start, colX, yTopPt + curY, ctx, pageIndex);
+                    }
+                    else
+                    {
+                        PdfLayoutEngine.DrawRichTextLines(rt, ctx, pageIndex, colX, colW, yTopPt + curY, lines, start, lineIdx - start, effAlign);
+                    }
+
+                    curY += used;
+                    if (col > maxColUsed) maxColUsed = col;
+                    if (curY > maxColBottomOffset) maxColBottomOffset = curY;
+
+                    if (lineIdx < lines.Count && col + 1 < cols)
+                    {
+                        col++;
+                        curY = 0.0;
+                    }
+                }
+
+                curY += unit.RichSpaceAfterPt;
+                if (curY > maxColBottomOffset) maxColBottomOffset = curY;
+                continue;
+            }
+
+            if (curY > 0.5 && curY + unit.HeightPt > colLimit + 0.05 && col + 1 < cols)
+            {
+                col++;
+                curY = 0.0;
+            }
+
+            double itemColX = xPt + col * (colW + gutter);
+            PdfLayoutEngine.RenderAtomic(unit.Node, itemColX, yTopPt + curY, colW, unit.HeightPt, ctx, pageIndex);
+            curY += unit.HeightPt;
+            if (col > maxColUsed) maxColUsed = col;
+            if (curY > maxColBottomOffset) maxColBottomOffset = curY;
+        }
+
+        DrawBandGuttersAt(mc, xPt, colW, gutter, Math.Min(cols - 1, maxColUsed), yTopPt, yTopPt + maxColBottomOffset, ctx, pageIndex);
     }
 
     public static void RenderMultiColumn(
@@ -24,7 +145,7 @@ internal static class PdfFlowContainersRenderer
         PdfLayoutEngine.LayoutContext ctx)
     {
         int cols = Math.Max(1, mc.Columns);
-        double gutter = mc.SpacingPt;
+        double gutter = double.IsFinite(mc.SpacingPt) ? Math.Max(0.0, mc.SpacingPt) : 0.0;
         double colW = Math.Max(20.0, (availWidthPt - gutter * (cols - 1)) / cols);
 
         List<PdfLayoutNode> items = FlattenColumnItems(mc.Content, colW, ctx);
@@ -38,7 +159,9 @@ internal static class PdfFlowContainersRenderer
             if (ctx.StopPagingTriggered) break;
 
             double colX = xPt + col * (colW + gutter);
-            double availColH = Math.Max(0.0, ctx.BodyBottomY - ctx.CursorY);
+            double availColH = ctx.Document.ContinuousPageMode
+                ? 1_000_000_000.0
+                : Math.Max(0.0, ctx.BodyBottomY - ctx.CursorY);
             PdfLayoutNode item = items[idx];
 
             if (item is PdfPageBreakNode)
@@ -50,12 +173,22 @@ internal static class PdfFlowContainersRenderer
 
             if (item is PdfRichTextNode rt)
             {
+                PdfTextSpanBuilder? defaultSpan = ctx.GetCascadedDefaultSpan();
+                int wrappedPageIdx = ctx.CurrentPageIndex;
                 List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
-                    PdfLayoutRichTextRenderer.WrapRichText(rt.Builder, colW, ctx.FontRegistry, ctx.TokenReplacer);
+                    PdfLayoutEngine.WrapRichTextLinesForPage(rt, colW, ctx, wrappedPageIdx, defaultSpan);
+                TextAlignment effAlign = PdfLayoutRichTextRenderer.ResolveEffectiveAlignment(rt.Builder, ctx.IsRightToLeft);
                 int lineIdx = 0;
                 while (lineIdx < lines.Count)
                 {
                     if (ctx.StopPagingTriggered) break;
+                    if (rt.HasDynamicTokens && ctx.CurrentPageIndex != wrappedPageIdx)
+                    {
+                        wrappedPageIdx = ctx.CurrentPageIndex;
+                        lines = PdfLayoutEngine.WrapRichTextLinesForPage(rt, colW, ctx, wrappedPageIdx, defaultSpan);
+                        if (lineIdx >= lines.Count) break;
+                    }
+
                     int start = lineIdx;
                     double used = 0.0;
                     double remH = ctx.Document.ContinuousPageMode
@@ -85,12 +218,15 @@ internal static class PdfFlowContainersRenderer
                         }
                     }
 
-                    if (!ctx.IsDryRun)
+                    int curPageIdx = ctx.CurrentPageIndex;
+                    if (ctx.IsDryRun)
                     {
-                        PdfLayoutRichTextRenderer.DrawLines(
-                            ctx.CurrentCanvas.Stream, ctx.CurrentCanvas.HeightPt, ctx.CurrentPageIndex,
-                            colX, colW, ctx.CursorY, lines, start, lineIdx - start,
-                            rt.Builder.Alignment, ctx.FontRegistry, ctx.CurrentCanvas.LinkAnnotations, ctx.ResolveSectionPage);
+                        if (rt.HasInlineElements)
+                            PdfLayoutEngine.TraverseInlineElementsForDryRun(lines, start, lineIdx - start, colX, ctx.CursorY, ctx, curPageIdx);
+                    }
+                    else
+                    {
+                        PdfLayoutEngine.DrawRichTextLines(rt, ctx, curPageIdx, colX, colW, ctx.CursorY, lines, start, lineIdx - start, effAlign);
                     }
 
                     ctx.CursorY += used;
@@ -117,8 +253,7 @@ internal static class PdfFlowContainersRenderer
                 continue;
             }
 
-            if (!ctx.IsDryRun)
-                PdfLayoutEngine.RenderAtomic(item, colX, ctx.CursorY, colW, h, ctx, ctx.CurrentPageIndex);
+            PdfLayoutEngine.RenderAtomic(item, colX, ctx.CursorY, colW, h, ctx, ctx.CurrentPageIndex);
 
             ctx.CursorY += h;
             if (ctx.CursorY > lowestYOnBand) lowestYOnBand = ctx.CursorY;
@@ -129,6 +264,151 @@ internal static class PdfFlowContainersRenderer
         DrawBandGutters(mc, xPt, colW, gutter, Math.Min(cols - 1, col), bandTopY, lowestYOnBand, ctx);
         ctx.CursorY = Math.Min(ctx.BodyBottomY, lowestYOnBand);
         ctx.TrackCursorY(ctx.CursorY);
+    }
+
+    private static List<AtomicMultiColUnit> MeasureAtomicMultiColumnUnits(
+        PdfMultiColumnNode mc,
+        double colW,
+        PdfLayoutEngine.LayoutContext ctx,
+        int pageIndex)
+    {
+        List<PdfLayoutNode> items = FlattenColumnItems(mc.Content, colW, ctx);
+        var units = new List<AtomicMultiColUnit>(items.Count);
+        PdfTextSpanBuilder? defaultSpan = ctx.GetCascadedDefaultSpan();
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            PdfLayoutNode item = items[i];
+            if (item is PdfPageBreakNode)
+            {
+                units.Add(new AtomicMultiColUnit(item, 0.0, null, 0.0, IsPageBreak: true, IsSpacer: false));
+            }
+            else if (item is PdfSpacerNode sp)
+            {
+                units.Add(new AtomicMultiColUnit(item, sp.HeightPt, null, 0.0, IsPageBreak: false, IsSpacer: true));
+            }
+            else if (item is PdfRichTextNode rt)
+            {
+                List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
+                    PdfLayoutEngine.WrapRichTextLinesForPage(rt, colW, ctx, pageIndex, defaultSpan);
+                double h = PdfLayoutRichTextRenderer.MeasureTotalHeight(lines, rt.Builder.SpaceAfterPt);
+                units.Add(new AtomicMultiColUnit(item, h, lines, rt.Builder.SpaceAfterPt, IsPageBreak: false, IsSpacer: false));
+            }
+            else
+            {
+                double h = PdfLayoutEngine.MeasureHeight(item, colW, ctx, pageIndex);
+                units.Add(new AtomicMultiColUnit(item, h, null, 0.0, IsPageBreak: false, IsSpacer: false));
+            }
+        }
+
+        return units;
+    }
+
+    private static double ComputeBalancedColumnHeight(List<AtomicMultiColUnit> units, int cols)
+    {
+        double totalH = 0.0;
+        double maxIndivisibleH = 0.0;
+
+        for (int i = 0; i < units.Count; i++)
+        {
+            AtomicMultiColUnit u = units[i];
+            if (u.IsPageBreak) continue;
+            totalH += u.HeightPt;
+            if (u.IsSpacer) continue;
+
+            if (u.RichLines is { } lines)
+            {
+                for (int li = 0; li < lines.Count; li++)
+                {
+                    if (lines[li].LineHeightPt > maxIndivisibleH)
+                        maxIndivisibleH = lines[li].LineHeightPt;
+                }
+            }
+            else if (u.HeightPt > maxIndivisibleH)
+            {
+                maxIndivisibleH = u.HeightPt;
+            }
+        }
+
+        if (totalH <= 0.0) return 0.0;
+        if (cols <= 1) return totalH;
+        if (!CanPackIntoColumns(units, cols, totalH, out _)) return totalH;
+
+        double lo = maxIndivisibleH;
+        double hi = totalH;
+        for (int iter = 0; iter < 18; iter++)
+        {
+            double mid = (lo + hi) * 0.5;
+            if (CanPackIntoColumns(units, cols, mid, out _))
+                hi = mid;
+            else
+                lo = mid;
+        }
+
+        CanPackIntoColumns(units, cols, hi + 0.05, out double exactMaxH);
+        return Math.Max(maxIndivisibleH, exactMaxH);
+    }
+
+    private static bool CanPackIntoColumns(
+        List<AtomicMultiColUnit> units,
+        int cols,
+        double colHeightLimit,
+        out double maxUsedColH)
+    {
+        int col = 0;
+        double curY = 0.0;
+        maxUsedColH = 0.0;
+
+        for (int u = 0; u < units.Count; u++)
+        {
+            AtomicMultiColUnit unit = units[u];
+            if (unit.IsPageBreak)
+            {
+                if (curY > maxUsedColH) maxUsedColH = curY;
+                col++;
+                curY = 0.0;
+                if (col >= cols) return false;
+                continue;
+            }
+
+            if (unit.IsSpacer)
+            {
+                if (curY > 0.0)
+                    curY += unit.HeightPt;
+                continue;
+            }
+
+            if (unit.RichLines is { } lines)
+            {
+                for (int li = 0; li < lines.Count; li++)
+                {
+                    double lh = lines[li].LineHeightPt;
+                    if (curY > 0.0 && curY + lh > colHeightLimit + 0.05)
+                    {
+                        if (curY > maxUsedColH) maxUsedColH = curY;
+                        col++;
+                        curY = 0.0;
+                        if (col >= cols) return false;
+                    }
+                    curY += lh;
+                }
+                curY += unit.RichSpaceAfterPt;
+                if (curY > maxUsedColH) maxUsedColH = curY;
+                continue;
+            }
+
+            if (curY > 0.0 && curY + unit.HeightPt > colHeightLimit + 0.05)
+            {
+                if (curY > maxUsedColH) maxUsedColH = curY;
+                col++;
+                curY = 0.0;
+                if (col >= cols) return false;
+            }
+            curY += unit.HeightPt;
+            if (curY > maxUsedColH) maxUsedColH = curY;
+        }
+
+        return col < cols && maxUsedColH <= colHeightLimit + 0.05;
     }
 
     private static void AdvanceColumnOrPage(
@@ -165,15 +445,27 @@ internal static class PdfFlowContainersRenderer
         int spacerCount,
         double topY,
         double bottomY,
-        PdfLayoutEngine.LayoutContext ctx)
+        PdfLayoutEngine.LayoutContext ctx) =>
+        DrawBandGuttersAt(mc, xPt, colW, gutter, spacerCount, topY, bottomY, ctx, ctx.CurrentPageIndex);
+
+    private static void DrawBandGuttersAt(
+        PdfMultiColumnNode mc,
+        double xPt,
+        double colW,
+        double gutter,
+        int spacerCount,
+        double topY,
+        double bottomY,
+        PdfLayoutEngine.LayoutContext ctx,
+        int pageIndex)
     {
-        if (mc.Spacer is null || ctx.IsDryRun || spacerCount <= 0 || bottomY <= topY + 2.0) return;
+        if (mc.Spacer is null || spacerCount <= 0 || bottomY <= topY + 2.0) return;
         double spanH = bottomY - topY;
         double spacerW = Math.Max(4.0, gutter);
         for (int g = 0; g < spacerCount; g++)
         {
             double gx = xPt + (g + 1) * colW + g * gutter;
-            PdfLayoutEngine.RenderAtomic(mc.Spacer, gx, topY, spacerW, spanH, ctx, ctx.CurrentPageIndex);
+            PdfLayoutEngine.RenderAtomic(mc.Spacer, gx, topY, spacerW, spanH, ctx, pageIndex);
         }
     }
 
@@ -306,7 +598,7 @@ internal static class PdfFlowContainersRenderer
         PdfLayoutEngine.LayoutContext ctx,
         int pageIndex)
     {
-        if (ctx.IsDryRun || row.Items.Count == 0) return;
+        if (row.Items.Count == 0) return;
 
         int n = row.Items.Count;
         double baseGap = node.HorizontalSpacingPt;

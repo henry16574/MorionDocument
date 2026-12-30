@@ -657,7 +657,7 @@ public static partial class WordDocumentReader
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) ? val : null;
 
     private static double? TryParseDouble(string? raw) =>
-        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) ? val : null;
+        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) && double.IsFinite(val) ? val : null;
 
     private static bool IsOptionalOnAttrTrue(string? val) =>
         string.Equals(val, "1", StringComparison.Ordinal) ||

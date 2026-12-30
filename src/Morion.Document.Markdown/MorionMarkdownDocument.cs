@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Xml;
 using Morion.Document.Export;
 using Morion.Document.Markdown.Contracts;
 using Morion.Document.Markdown.Forward;
@@ -160,11 +161,11 @@ public static partial class MorionMarkdownDocument
 
     internal static MarkdownSourceDocumentKind DetectSourceKind(byte[] bytes)
     {
-        ReadOnlySpan<byte> headerProbe = bytes.AsSpan(0, Math.Min(bytes.Length, 1024));
-        if (headerProbe.IndexOf("%PDF-"u8) >= 0)
-        {
-            return MarkdownSourceDocumentKind.Pdf;
-        }
+        bool startsWithZip = bytes.Length >= 4
+            && bytes[0] == (byte)'P'
+            && bytes[1] == (byte)'K'
+            && bytes[2] == 0x03
+            && bytes[3] == 0x04;
 
         ReadOnlySpan<byte> trimmed = bytes;
         if (trimmed.Length >= 3 && trimmed[0] == 0xEF && trimmed[1] == 0xBB && trimmed[2] == 0xBF)
@@ -176,6 +177,15 @@ public static partial class MorionMarkdownDocument
             trimmed = trimmed[1..];
         }
 
+        if (!startsWithZip && (trimmed.Length < 5 || trimmed[0] != (byte)'<'))
+        {
+            ReadOnlySpan<byte> headerProbe = bytes.AsSpan(0, Math.Min(bytes.Length, 1024));
+            if (headerProbe.IndexOf("%PDF-"u8) >= 0)
+            {
+                return MarkdownSourceDocumentKind.Pdf;
+            }
+        }
+
         if (trimmed.Length >= 5 && trimmed[0] == (byte)'<')
         {
             if (!IsSupportedFlatOpcHeader(trimmed))
@@ -183,27 +193,8 @@ public static partial class MorionMarkdownDocument
                 throw new NotSupportedException("XML input is not a supported Flat OPC (<pkg:package>) Office document.");
             }
 
-            if (trimmed.IndexOf("/ppt/presentation.xml"u8) >= 0 ||
-                trimmed.IndexOf("ppt/presentation.xml"u8) >= 0 ||
-                trimmed.IndexOf("/ppt/slides/slide"u8) >= 0 ||
-                trimmed.IndexOf("ppt/slides/slide"u8) >= 0)
-            {
-                return MarkdownSourceDocumentKind.Presentation;
-            }
-
-            if (trimmed.IndexOf("/xl/workbook.xml"u8) >= 0 ||
-                trimmed.IndexOf("xl/workbook.xml"u8) >= 0)
-            {
-                return MarkdownSourceDocumentKind.Spreadsheet;
-            }
-
-            if (trimmed.IndexOf("/word/document.xml"u8) >= 0 ||
-                trimmed.IndexOf("word/document.xml"u8) >= 0)
-            {
-                return MarkdownSourceDocumentKind.Word;
-            }
-
-            throw new NotSupportedException("Flat OPC XML package does not contain a supported Word, Excel, or PowerPoint main part.");
+            int xmlStartOffset = bytes.Length - trimmed.Length;
+            return DetectFlatOpcSourceKind(bytes, xmlStartOffset, trimmed.Length);
         }
 
         try
@@ -243,6 +234,60 @@ public static partial class MorionMarkdownDocument
         ReadOnlySpan<byte> header = trimmed[..Math.Min(trimmed.Length, 8192)];
         return header.IndexOf("mso-application"u8) >= 0 &&
                header.IndexOf("http://schemas.microsoft.com/office/2006/xmlPackage"u8) >= 0;
+    }
+
+    private static MarkdownSourceDocumentKind DetectFlatOpcSourceKind(byte[] bytes, int offset, int count)
+    {
+        const string pkgNs = "http://schemas.microsoft.com/office/2006/xmlPackage";
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            IgnoreComments = true,
+            IgnoreProcessingInstructions = true,
+            MaxCharactersInDocument = OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes
+        };
+
+        bool hasWord = false;
+        bool hasPpt = false;
+        bool hasExcel = false;
+        try
+        {
+            using var ms = new MemoryStream(bytes, offset, count, writable: false);
+            using var reader = XmlReader.Create(ms, settings);
+            bool alreadyPositioned = false;
+            while (alreadyPositioned || reader.Read())
+            {
+                alreadyPositioned = false;
+                if (reader.NodeType == XmlNodeType.Element &&
+                    reader.Depth == 1 &&
+                    string.Equals(reader.LocalName, "part", StringComparison.Ordinal))
+                {
+                    string? rawName = reader.GetAttribute("name", pkgNs) ?? reader.GetAttribute("name");
+                    if (!string.IsNullOrWhiteSpace(rawName))
+                    {
+                        string norm = rawName.Replace('\\', '/').TrimStart('/');
+                        if (norm.Equals("word/document.xml", StringComparison.OrdinalIgnoreCase)) hasWord = true;
+                        else if (norm.Equals("ppt/presentation.xml", StringComparison.OrdinalIgnoreCase) ||
+                                 (norm.StartsWith("ppt/slides/slide", StringComparison.OrdinalIgnoreCase) &&
+                                  norm.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))) hasPpt = true;
+                        else if (norm.Equals("xl/workbook.xml", StringComparison.OrdinalIgnoreCase)) hasExcel = true;
+                    }
+
+                    reader.Skip();
+                    alreadyPositioned = true;
+                }
+            }
+        }
+        catch (XmlException ex)
+        {
+            throw new NotSupportedException("Unable to parse Flat OPC XML package structure.", ex);
+        }
+
+        if (hasWord) return MarkdownSourceDocumentKind.Word;
+        if (hasPpt) return MarkdownSourceDocumentKind.Presentation;
+        if (hasExcel) return MarkdownSourceDocumentKind.Spreadsheet;
+        throw new NotSupportedException("Flat OPC XML package does not contain a supported Word, Excel, or PowerPoint main part.");
     }
 
     private static void WriteBytesEnsured(string outputPath, byte[] bytes)

@@ -129,11 +129,19 @@ internal sealed partial class SpreadsheetStylesRegistry
         }
     }
 
-    private int ResolveNamedStyleXfId(string? styleName)
+    private NamedCellStyleEntry? ResolveNamedStyleEntry(string? styleName)
     {
-        if (string.IsNullOrWhiteSpace(styleName) || _namedCellStyleXfLookup is null)
-            return 0;
-        return _namedCellStyleXfLookup.TryGetValue(styleName.Trim(), out int xfId) ? xfId : 0;
+        if (string.IsNullOrWhiteSpace(styleName) || _namedCellStyleXfLookup is null || _namedCellStyles is null)
+            return null;
+        if (_namedCellStyleXfLookup.TryGetValue(styleName.Trim(), out int xfId))
+        {
+            int idx = xfId - 1;
+            if ((uint)idx < (uint)_namedCellStyles.Count)
+            {
+                return _namedCellStyles[idx];
+            }
+        }
+        return null;
     }
 
     private int ResolveCellFillId(SpreadsheetCellBuilder cell)

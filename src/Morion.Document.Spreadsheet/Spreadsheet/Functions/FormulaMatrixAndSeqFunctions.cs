@@ -62,11 +62,42 @@ internal static class FormulaMatrixAndSeqFunctions
         if (n != m.GetLength(1)) return FormulaValue.FromError(FormulaValue.ValueError);
 
         var a = (double[,])m.Clone();
-        double matrixNorm = ComputeMaxAbsEntry(a, n);
-        if (matrixNorm == 0.0) return FormulaValue.FromNumber(0.0);
-        double pivotTol = matrixNorm * 1e-14;
+        var rowExp = new int[n];
+        for (int r = 0; r < n; r++)
+        {
+            double maxAbs = 0.0;
+            for (int c = 0; c < n; c++)
+            {
+                double v = Math.Abs(a[r, c]);
+                if (!double.IsFinite(v)) return FormulaValue.FromError(FormulaValue.NumError);
+                if (v > maxAbs) maxAbs = v;
+            }
+            if (maxAbs == 0.0) return FormulaValue.FromNumber(0.0);
+            int exp = Math.ILogB(maxAbs);
+            rowExp[r] = exp;
+            if (exp != 0)
+                for (int c = 0; c < n; c++) a[r, c] = Math.ScaleB(a[r, c], -exp);
+        }
 
+        var colExp = new int[n];
+        for (int c = 0; c < n; c++)
+        {
+            double maxAbs = 0.0;
+            for (int r = 0; r < n; r++)
+            {
+                double v = Math.Abs(a[r, c]);
+                if (v > maxAbs) maxAbs = v;
+            }
+            if (maxAbs == 0.0) return FormulaValue.FromNumber(0.0);
+            int exp = Math.ILogB(maxAbs);
+            colExp[c] = exp;
+            if (exp != 0)
+                for (int r = 0; r < n; r++) a[r, c] = Math.ScaleB(a[r, c], -exp);
+        }
+
+        const double pivotTol = 1e-14;
         double det = 1.0;
+        int detExp = 0;
         for (int k = 0; k < n; k++)
         {
             int pivotRow = k;
@@ -86,13 +117,23 @@ internal static class FormulaMatrixAndSeqFunctions
 
             double pivot = a[k, k];
             det *= pivot;
+            double absDet = Math.Abs(det);
+            if (absDet > 1e100 || (absDet > 0.0 && absDet < 1e-100))
+            {
+                int normExp = Math.ILogB(absDet);
+                det = Math.ScaleB(det, -normExp);
+                detExp += normExp;
+            }
+
             for (int r = k + 1; r < n; r++)
             {
                 double factor = a[r, k] / pivot;
                 for (int c = k + 1; c < n; c++) a[r, c] -= factor * a[k, c];
             }
         }
-        return FormulaValue.FromNumber(det);
+
+        for (int i = 0; i < n; i++) detExp += rowExp[i] + colExp[i];
+        return FormulaValue.FromNumber(Math.ScaleB(det, detExp));
     }
 
     private static FormulaValue FnMInverse(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -110,17 +151,44 @@ internal static class FormulaMatrixAndSeqFunctions
     internal static bool InvertMatrix(double[,] src, out double[,]? inv)
     {
         int n = src.GetLength(0);
-        double matrixNorm = ComputeMaxAbsEntry(src, n);
-        if (matrixNorm == 0.0) { inv = null; return false; }
-        double pivotTol = matrixNorm * 1e-13;
-
         var aug = new double[n, 2 * n];
+        var rowExp = new int[n];
         for (int r = 0; r < n; r++)
         {
-            for (int c = 0; c < n; c++) aug[r, c] = src[r, c];
+            double maxAbs = 0.0;
+            for (int c = 0; c < n; c++)
+            {
+                double val = src[r, c];
+                if (!double.IsFinite(val)) { inv = null; return false; }
+                aug[r, c] = val;
+                double aVal = Math.Abs(val);
+                if (aVal > maxAbs) maxAbs = aVal;
+            }
+            if (maxAbs == 0.0) { inv = null; return false; }
+            int exp = Math.ILogB(maxAbs);
+            rowExp[r] = exp;
+            if (exp != 0)
+                for (int c = 0; c < n; c++) aug[r, c] = Math.ScaleB(aug[r, c], -exp);
             aug[r, n + r] = 1.0;
         }
 
+        var colExp = new int[n];
+        for (int c = 0; c < n; c++)
+        {
+            double maxAbs = 0.0;
+            for (int r = 0; r < n; r++)
+            {
+                double aVal = Math.Abs(aug[r, c]);
+                if (aVal > maxAbs) maxAbs = aVal;
+            }
+            if (maxAbs == 0.0) { inv = null; return false; }
+            int exp = Math.ILogB(maxAbs);
+            colExp[c] = exp;
+            if (exp != 0)
+                for (int r = 0; r < n; r++) aug[r, c] = Math.ScaleB(aug[r, c], -exp);
+        }
+
+        const double pivotTol = 1e-13;
         for (int k = 0; k < n; k++)
         {
             int pivotRow = k;
@@ -151,8 +219,14 @@ internal static class FormulaMatrixAndSeqFunctions
 
         inv = new double[n, n];
         for (int r = 0; r < n; r++)
+        {
             for (int c = 0; c < n; c++)
-                inv[r, c] = aug[r, n + c];
+            {
+                double val = Math.ScaleB(aug[r, n + c], -(colExp[r] + rowExp[c]));
+                if (!double.IsFinite(val)) { inv = null; return false; }
+                inv[r, c] = val;
+            }
+        }
         return true;
     }
 
@@ -299,18 +373,6 @@ internal static class FormulaMatrixAndSeqFunctions
             }
         }
         return rows == 1 && cols == 1 ? res[0, 0] : FormulaValue.WrapArray(res);
-    }
-
-    private static double ComputeMaxAbsEntry(double[,] m, int n)
-    {
-        double maxAbs = 0.0;
-        for (int r = 0; r < n; r++)
-            for (int c = 0; c < n; c++)
-            {
-                double v = Math.Abs(m[r, c]);
-                if (v > maxAbs) maxAbs = v;
-            }
-        return maxAbs;
     }
 
     private static FormulaValue WrapDoubleMatrix(double[,] m)

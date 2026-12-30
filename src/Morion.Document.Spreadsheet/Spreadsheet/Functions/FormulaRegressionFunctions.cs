@@ -277,47 +277,138 @@ internal static class FormulaRegressionFunctions
         }
 
         int p = includeConst ? k + 1 : k;
-        var xtx = new double[p, p];
-        var xty = new double[p];
-        for (int i = 0; i < n; i++)
-        {
-            for (int a = 0; a < p; a++)
-            {
-                double xa = a < k ? xMat[i, a] : 1.0;
-                xty[a] += xa * yVec[i];
-                for (int b = a; b < p; b++)
-                {
-                    double xb = b < k ? xMat[i, b] : 1.0;
-                    xtx[a, b] += xa * xb;
-                }
-            }
-        }
-        for (int a = 0; a < p; a++)
-            for (int b = 0; b < a; b++) xtx[a, b] = xtx[b, a];
-
-        if (!FormulaMatrixAndSeqFunctions.InvertMatrix(xtx, out double[,]? xtxInv) || xtxInv is null)
+        if (n < p)
         {
             error = FormulaValue.FromError(FormulaValue.NumError);
             return false;
-        }
-
-        var beta = new double[p];
-        for (int a = 0; a < p; a++)
-        {
-            double s = 0.0;
-            for (int b = 0; b < p; b++) s += xtxInv[a, b] * xty[b];
-            beta[a] = s;
         }
 
         double yMean = 0.0;
         for (int i = 0; i < n; i++) yMean += yVec[i];
         yMean /= n;
 
+        var xMean = includeConst ? new double[k] : null;
+        if (xMean is not null)
+        {
+            for (int j = 0; j < k; j++)
+            {
+                double s = 0.0;
+                for (int i = 0; i < n; i++) s += xMat[i, j];
+                xMean[j] = s / n;
+            }
+        }
+
+        // Build centered (when includeConst) and column-normalized design matrix for Householder QR.
+        var aMat = new double[n, k];
+        var rhs = new double[n];
+        var colScale = new double[k];
+        for (int i = 0; i < n; i++) rhs[i] = includeConst ? (yVec[i] - yMean) : yVec[i];
+        for (int j = 0; j < k; j++)
+        {
+            double meanJ = xMean is not null ? xMean[j] : 0.0;
+            double normSq = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double v = xMat[i, j] - meanJ;
+                aMat[i, j] = v;
+                normSq += v * v;
+            }
+            double scale = Math.Sqrt(normSq);
+            if (scale == 0.0 || !double.IsFinite(scale))
+            {
+                error = FormulaValue.FromError(FormulaValue.NumError);
+                return false;
+            }
+            colScale[j] = scale;
+            double invScale = 1.0 / scale;
+            for (int i = 0; i < n; i++) aMat[i, j] *= invScale;
+        }
+
+        // Householder QR decomposition on aMat (n x k) and rhs (n).
+        for (int j = 0; j < k; j++)
+        {
+            double tailSq = 0.0;
+            for (int i = j + 1; i < n; i++) tailSq += aMat[i, j] * aMat[i, j];
+            double diag = aMat[j, j];
+            double norm = Math.Sqrt((diag * diag) + tailSq);
+            if (norm == 0.0)
+            {
+                error = FormulaValue.FromError(FormulaValue.NumError);
+                return false;
+            }
+
+            double alpha = diag >= 0.0 ? -norm : norm;
+            double v0 = diag - alpha;
+            double vNormSq = (v0 * v0) + tailSq;
+            if (vNormSq == 0.0) continue;
+
+            double betaH = 2.0 / vNormSq;
+            aMat[j, j] = alpha;
+
+            for (int c = j + 1; c < k; c++)
+            {
+                double dot = v0 * aMat[j, c];
+                for (int i = j + 1; i < n; i++) dot += aMat[i, j] * aMat[i, c];
+                double factor = betaH * dot;
+                aMat[j, c] -= factor * v0;
+                for (int i = j + 1; i < n; i++) aMat[i, c] -= factor * aMat[i, j];
+            }
+
+            double rhsDot = v0 * rhs[j];
+            for (int i = j + 1; i < n; i++) rhsDot += aMat[i, j] * rhs[i];
+            double rhsFactor = betaH * rhsDot;
+            rhs[j] -= rhsFactor * v0;
+            for (int i = j + 1; i < n; i++) rhs[i] -= rhsFactor * aMat[i, j];
+        }
+
+        // Check numerical rank on normalized R diagonal.
+        for (int j = 0; j < k; j++)
+        {
+            if (Math.Abs(aMat[j, j]) <= 1e-12 || !double.IsFinite(aMat[j, j]))
+            {
+                error = FormulaValue.FromError(FormulaValue.NumError);
+                return false;
+            }
+        }
+
+        // Back-substitute R * gamma = rhs[0..k-1].
+        var gamma = new double[k];
+        for (int j = k - 1; j >= 0; j--)
+        {
+            double s = rhs[j];
+            for (int c = j + 1; c < k; c++) s -= aMat[j, c] * gamma[c];
+            gamma[j] = s / aMat[j, j];
+        }
+
+        // Invert upper-triangular R for coefficient covariance factors.
+        var rInv = new double[k, k];
+        for (int col = 0; col < k; col++)
+        {
+            rInv[col, col] = 1.0 / aMat[col, col];
+            for (int row = col - 1; row >= 0; row--)
+            {
+                double s = 0.0;
+                for (int m = row + 1; m <= col; m++) s += aMat[row, m] * rInv[m, col];
+                rInv[row, col] = -s / aMat[row, row];
+            }
+        }
+
+        var slopes = new double[k];
+        for (int j = 0; j < k; j++) slopes[j] = gamma[j] / colScale[j];
+
+        double intercept = 0.0;
+        if (xMean is not null)
+        {
+            intercept = yMean;
+            for (int j = 0; j < k; j++) intercept -= slopes[j] * xMean[j];
+        }
+
         double ssResid = 0.0, ssTotal = 0.0;
         for (int i = 0; i < n; i++)
         {
-            double yHat = includeConst ? beta[k] : 0.0;
-            for (int j = 0; j < k; j++) yHat += beta[j] * xMat[i, j];
+            double yHat = xMean is not null ? yMean : 0.0;
+            for (int j = 0; j < k; j++)
+                yHat += slopes[j] * (xMean is not null ? (xMat[i, j] - xMean[j]) : xMat[i, j]);
             double resid = yVec[i] - yHat;
             ssResid += resid * resid;
             double dev = includeConst ? (yVec[i] - yMean) : yVec[i];
@@ -331,15 +422,34 @@ internal static class FormulaRegressionFunctions
         double seY = df > 0 ? Math.Sqrt(Math.Max(0.0, mse)) : double.NaN;
         double fStat = (df > 0 && k > 0 && ssResid > 0.0) ? (ssReg / k) / mse : double.NaN;
 
-        var slopes = new double[k];
         var seSlopes = new double[k];
         for (int j = 0; j < k; j++)
         {
-            slopes[j] = beta[j];
-            seSlopes[j] = df > 0 ? Math.Sqrt(Math.Max(0.0, mse * xtxInv[j, j])) : double.NaN;
+            if (df > 0)
+            {
+                double rowNormSq = 0.0;
+                for (int m = j; m < k; m++) rowNormSq += rInv[j, m] * rInv[j, m];
+                double varFactor = rowNormSq / (colScale[j] * colScale[j]);
+                seSlopes[j] = Math.Sqrt(Math.Max(0.0, mse * varFactor));
+            }
+            else
+            {
+                seSlopes[j] = double.NaN;
+            }
         }
-        double intercept = includeConst ? beta[k] : 0.0;
-        double seIntercept = (includeConst && df > 0) ? Math.Sqrt(Math.Max(0.0, mse * xtxInv[k, k])) : double.NaN;
+
+        double seIntercept = double.NaN;
+        if (xMean is not null && df > 0)
+        {
+            double quadForm = 0.0;
+            for (int m = 0; m < k; m++)
+            {
+                double wm = 0.0;
+                for (int j = 0; j <= m; j++) wm += (xMean[j] / colScale[j]) * rInv[j, m];
+                quadForm += wm * wm;
+            }
+            seIntercept = Math.Sqrt(Math.Max(0.0, mse * ((1.0 / n) + quadForm)));
+        }
 
         fit = new OlsFit(slopes, intercept, seSlopes, seIntercept, r2, seY, fStat, df, ssReg, ssResid, includeConst, rowOriented);
         return true;

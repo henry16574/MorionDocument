@@ -405,9 +405,7 @@ public static partial class MorionDocument
     public static OoxmlTheme ExtractTheme(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return ExtractTheme(copy.ToArray());
+        return ExtractTheme(FlatOpcXmlConverter.ReadStreamBytes(stream));
     }
 
     /// <summary>Serializes an <see cref="OoxmlTheme"/> to a JSON file on disk.</summary>

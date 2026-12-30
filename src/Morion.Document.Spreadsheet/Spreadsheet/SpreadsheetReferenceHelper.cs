@@ -23,7 +23,8 @@ internal static class SpreadsheetReferenceHelper
 
     public static string SanitizeSheetName(string? name, ISet<string> usedNames, int fallbackIndex)
     {
-        string raw = string.IsNullOrWhiteSpace(name) ? $"Sheet{fallbackIndex}" : name.Trim();
+        string cleaned = string.IsNullOrEmpty(name) ? string.Empty : OoxmlXmlSecurity.StripInvalidXmlChars(name);
+        string raw = string.IsNullOrWhiteSpace(cleaned) ? $"Sheet{fallbackIndex}" : cleaned.Trim();
         var sb = new StringBuilder(raw.Length);
         foreach (char c in raw)
         {
@@ -38,14 +39,14 @@ internal static class SpreadsheetReferenceHelper
         }
 
         string candidate = sb.ToString().Trim('\'');
+        if (candidate.Length > 31)
+        {
+            candidate = candidate[..31].TrimEnd('\'');
+        }
+
         if (candidate.Length == 0)
         {
             candidate = $"Sheet{fallbackIndex}";
-        }
-
-        if (candidate.Length > 31)
-        {
-            candidate = candidate[..31];
         }
 
         string unique = candidate;

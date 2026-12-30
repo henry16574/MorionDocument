@@ -142,7 +142,7 @@ internal static class PdfSearchableLayerWriter
             PdfOcrPageInput input = BuildPageInput(page, existing, opts.LanguageHint);
             PdfOcrPageResult recognized = await ocrEngine.RecognizePageAsync(input, ct).ConfigureAwait(false);
             string ocrText = string.Join(" ", recognized.Words
-                .Where(w => !string.IsNullOrWhiteSpace(w.Text) && w.Confidence >= opts.MinimumConfidence)
+                .Where(w => !string.IsNullOrWhiteSpace(w.Text) && double.IsFinite(w.Confidence) && w.Confidence >= opts.MinimumConfidence)
                 .Select(w => w.Text.Trim()));
 
             pageResults.Add(new PdfOcrPageText(p, ocrText, UsedOcr: true));
@@ -158,8 +158,8 @@ internal static class PdfSearchableLayerWriter
 
     private static void ValidateOptions(PdfOcrSearchableOptions opts)
     {
-        if (opts.MinimumConfidence is < 0.0 or > 1.0)
-            throw new ArgumentOutOfRangeException(nameof(opts), opts.MinimumConfidence, "MinimumConfidence must be between 0.0 and 1.0.");
+        if (!double.IsFinite(opts.MinimumConfidence) || opts.MinimumConfidence is < 0.0 or > 1.0)
+            throw new ArgumentOutOfRangeException(nameof(opts), opts.MinimumConfidence, "MinimumConfidence must be a finite number between 0.0 and 1.0.");
     }
 
     private static PdfOcrPageInput BuildPageInput(PdfReaderPage page, string existingText, string? languageHint)
@@ -204,8 +204,8 @@ internal static class PdfSearchableLayerWriter
         if (words.Count == 0)
             return null;
 
-        double pageW = Math.Max(1.0, page.WidthPt);
-        double pageH = Math.Max(1.0, page.HeightPt);
+        double pageW = double.IsFinite(page.WidthPt) && page.WidthPt > 1.0 ? page.WidthPt : 1.0;
+        double pageH = double.IsFinite(page.HeightPt) && page.HeightPt > 1.0 ? page.HeightPt : 1.0;
         var sb = new StringBuilder(words.Count * 96);
         int emittedCount = 0;
 
@@ -213,8 +213,16 @@ internal static class PdfSearchableLayerWriter
 
         foreach (PdfOcrWord word in words)
         {
-            if (string.IsNullOrWhiteSpace(word.Text) || word.Confidence < minConfidence)
+            if (string.IsNullOrWhiteSpace(word.Text) ||
+                !double.IsFinite(word.Confidence) ||
+                word.Confidence < minConfidence ||
+                !double.IsFinite(word.NormalizedX) ||
+                !double.IsFinite(word.NormalizedY) ||
+                !double.IsFinite(word.NormalizedWidth) ||
+                !double.IsFinite(word.NormalizedHeight))
+            {
                 continue;
+            }
 
             string token = word.Text.Trim();
             double nx = Math.Clamp(word.NormalizedX, 0.0, 1.0);

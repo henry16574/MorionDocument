@@ -31,7 +31,7 @@ internal static class PdfObjectSerializer
             case PdfNumber n:
                 sb.Append(n.IsInteger
                     ? n.AsLong.ToString(CultureInfo.InvariantCulture)
-                    : PdfWriterEngine.FormatNum(n.Value));
+                    : FormatPdfReal(n.Value));
                 break;
             case PdfName nm:
                 sb.Append(PdfAcroFormWriter.FormatPdfName(nm.Name));
@@ -68,6 +68,11 @@ internal static class PdfObjectSerializer
                 break;
         }
     }
+
+    private static string FormatPdfReal(double value) =>
+        (!double.IsFinite(value) || value == 0.0)
+            ? "0"
+            : value.ToString("0.############", CultureInfo.InvariantCulture);
 
     public static byte[] SerializeStream(PdfDict dict, byte[] rawData)
     {

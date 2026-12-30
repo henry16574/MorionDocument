@@ -184,7 +184,14 @@ public sealed class StreamingWorkbookReader : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(sheetName);
         FrozenDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> lookup =
             _sheetPathsByName.GetAlternateLookup<ReadOnlySpan<char>>();
-        if (lookup.TryGetValue(sheetName.AsSpan().Trim(), out string? partPath))
+        ReadOnlySpan<char> exact = sheetName.AsSpan();
+        if (lookup.TryGetValue(exact, out string? partPath))
+        {
+            return partPath;
+        }
+
+        ReadOnlySpan<char> trimmed = exact.Trim();
+        if (trimmed.Length != exact.Length && lookup.TryGetValue(trimmed, out partPath))
         {
             return partPath;
         }

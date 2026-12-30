@@ -674,7 +674,7 @@ internal static partial class PdfSvgVectorRenderer
             ReadOnlySpan<char> tok = inner.Slice(start, i - start);
             bool isPct = tok.EndsWith('%');
             ReadOnlySpan<char> numSpan = isPct ? tok[..^1] : tok;
-            if (!double.TryParse(numSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            if (!double.TryParse(numSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || !double.IsFinite(v))
                 return false;
             vals[count] = v;
             pcts[count] = isPct;
@@ -762,7 +762,9 @@ internal static partial class PdfSvgVectorRenderer
         ReadOnlySpan<char> span = raw.AsSpan().Trim();
         int end = span.Length;
         while (end > 0 && (char.IsLetter(span[end - 1]) || span[end - 1] == '%')) end--;
-        return double.TryParse(span[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
+        return double.TryParse(span[..end], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)
+            ? v
+            : fallback;
     }
 
     private static List<double> ParseNumberList(string s)
@@ -819,7 +821,9 @@ internal static partial class PdfSvgVectorRenderer
             if (expPos > expDigits) pos = expPos;
         }
 
-        return hasDigit && double.TryParse(s.AsSpan(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        return hasDigit &&
+               double.TryParse(s.AsSpan(start, pos - start), NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+               double.IsFinite(value);
     }
 
     private static string Fmt(double v) => PdfWriterEngine.FormatNum(v);

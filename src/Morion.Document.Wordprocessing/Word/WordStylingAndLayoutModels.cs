@@ -202,16 +202,48 @@ public sealed class WordPageBordersOptions
     public WordPageBorderZOrder ZOrder { get; set; } = WordPageBorderZOrder.Front;
 
     /// <summary>Gets or sets the top page border edge.</summary>
-    public WordBorderEdge? Top { get; set; }
+    public WordBorderEdge? Top
+    {
+        get;
+        set
+        {
+            ValidateBorderEdge(value, nameof(value));
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the left page border edge.</summary>
-    public WordBorderEdge? Left { get; set; }
+    public WordBorderEdge? Left
+    {
+        get;
+        set
+        {
+            ValidateBorderEdge(value, nameof(value));
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the bottom page border edge.</summary>
-    public WordBorderEdge? Bottom { get; set; }
+    public WordBorderEdge? Bottom
+    {
+        get;
+        set
+        {
+            ValidateBorderEdge(value, nameof(value));
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the right page border edge.</summary>
-    public WordBorderEdge? Right { get; set; }
+    public WordBorderEdge? Right
+    {
+        get;
+        set
+        {
+            ValidateBorderEdge(value, nameof(value));
+            field = value;
+        }
+    }
 
     /// <summary>Applies the same border settings to all four edges.</summary>
     public WordPageBordersOptions AllEdges(
@@ -220,12 +252,25 @@ public sealed class WordPageBordersOptions
         WordBorderStyle style = WordBorderStyle.Single,
         int spacePt = 24)
     {
+        if (!double.IsFinite(widthPt) || widthPt < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(widthPt), widthPt, "Border width must be a non-negative finite number.");
+        }
+
         var edge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt, Math.Clamp(spacePt, 0, 31));
         Top = edge;
         Left = edge;
         Bottom = edge;
         Right = edge;
         return this;
+    }
+
+    private static void ValidateBorderEdge(WordBorderEdge? edge, string paramName)
+    {
+        if (edge is not null && (!double.IsFinite(edge.WidthPt) || edge.WidthPt < 0.0))
+        {
+            throw new ArgumentOutOfRangeException(paramName, edge.WidthPt, "Border width must be a non-negative finite number.");
+        }
     }
 
     internal WordPageBordersOptions Clone() => new()

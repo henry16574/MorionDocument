@@ -75,7 +75,8 @@ internal static class FormulaTextRegexAndFormatFunctions
         else if (raw.StartsWith("-$", StringComparison.Ordinal)) { negative = !negative; raw = raw[2..].TrimStart(); }
         else if (raw.StartsWith("+$", StringComparison.Ordinal)) raw = raw[2..].TrimStart();
 
-        if (double.TryParse(raw, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double num))
+        if (double.TryParse(raw, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double num) &&
+            double.IsFinite(num))
         {
             if (negative) num = -num;
             for (int i = 0; i < percentCount; i++) num /= 100.0;
@@ -163,7 +164,8 @@ internal static class FormulaTextRegexAndFormatFunctions
             normalized.Append(c == decSep ? '.' : c);
         }
 
-        if (!double.TryParse(normalized.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double result))
+        if (!double.TryParse(normalized.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double result) ||
+            !double.IsFinite(result))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
         for (int i = 0; i < pctCount; i++) result /= 100.0;
@@ -194,14 +196,16 @@ internal static class FormulaTextRegexAndFormatFunctions
         if (nv.IsError) return nv;
         if (!nv.TryAsNumber(out double num)) return FormulaValue.FromError(FormulaValue.ValueError);
 
-        int decimals = 2;
+        double decRaw = 2.0;
         if (args.Count >= 2 && args[1] is not FormulaOmittedArgumentExpression)
         {
             FormulaValue dv = ctx.Eval(args[1], sheet).AsScalar();
             if (dv.IsError) return dv;
             if (!dv.TryAsNumber(out double dd)) return FormulaValue.FromError(FormulaValue.ValueError);
-            decimals = (int)Math.Truncate(dd);
+            decRaw = Math.Truncate(dd);
         }
+
+        if (decRaw > 127.0) return FormulaValue.FromError(FormulaValue.ValueError);
 
         bool noCommas = false;
         if (args.Count == 3 && args[2] is not FormulaOmittedArgumentExpression)
@@ -211,10 +215,11 @@ internal static class FormulaTextRegexAndFormatFunctions
             if (!cv.TryAsBoolean(out noCommas)) return FormulaValue.FromError(FormulaValue.ValueError);
         }
 
-        double rounded = RoundAwayFromZero(num, decimals);
-        int displayDec = Math.Max(0, decimals);
-        string fmt = (noCommas ? "F" : "N") + displayDec.ToString(CultureInfo.InvariantCulture);
-        return FormulaValue.FromText(rounded.ToString(fmt, CultureInfo.InvariantCulture));
+        FormulaValue roundedVal = SpreadsheetFormulaEvaluator.RoundDoubleCore(num, decRaw, mode: 0);
+        if (roundedVal.IsError) return roundedVal;
+        double rounded = roundedVal.NumberValue;
+        int displayDec = decRaw > 0.0 ? (int)decRaw : 0;
+        return FormulaValue.FromText(FormatFixedDecimals(rounded, displayDec, useThousands: !noCommas));
     }
 
     private static FormulaValue FnDollar(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -224,19 +229,35 @@ internal static class FormulaTextRegexAndFormatFunctions
         if (nv.IsError) return nv;
         if (!nv.TryAsNumber(out double num)) return FormulaValue.FromError(FormulaValue.ValueError);
 
-        int decimals = 2;
+        double decRaw = 2.0;
         if (args.Count == 2 && args[1] is not FormulaOmittedArgumentExpression)
         {
             FormulaValue dv = ctx.Eval(args[1], sheet).AsScalar();
             if (dv.IsError) return dv;
             if (!dv.TryAsNumber(out double dd)) return FormulaValue.FromError(FormulaValue.ValueError);
-            decimals = (int)Math.Truncate(dd);
+            decRaw = Math.Truncate(dd);
         }
 
-        double rounded = RoundAwayFromZero(num, decimals);
-        int displayDec = Math.Max(0, decimals);
-        string formatted = Math.Abs(rounded).ToString("N" + displayDec.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-        return FormulaValue.FromText(rounded < 0 ? $"(${formatted})" : $"${formatted}");
+        if (decRaw > 127.0) return FormulaValue.FromError(FormulaValue.ValueError);
+
+        FormulaValue roundedVal = SpreadsheetFormulaEvaluator.RoundDoubleCore(num, decRaw, mode: 0);
+        if (roundedVal.IsError) return roundedVal;
+        double rounded = roundedVal.NumberValue;
+        int displayDec = decRaw > 0.0 ? (int)decRaw : 0;
+        string formatted = FormatFixedDecimals(Math.Abs(rounded), displayDec, useThousands: true);
+        return FormulaValue.FromText(rounded < 0.0 ? $"(${formatted})" : $"${formatted}");
+    }
+
+    private static string FormatFixedDecimals(double value, int displayDec, bool useThousands)
+    {
+        string prefix = useThousands ? "N" : "F";
+        if (displayDec <= 99)
+        {
+            return value.ToString(prefix + displayDec.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        }
+
+        string baseStr = value.ToString(prefix + "99", CultureInfo.InvariantCulture);
+        return baseStr + new string('0', displayDec - 99);
     }
 
     private static FormulaValue FnValueToText(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -612,15 +633,5 @@ internal static class FormulaTextRegexAndFormatFunctions
         if (mode == 0) return true;
         if (mode == 1) { opts |= RegexOptions.IgnoreCase; return true; }
         return false;
-    }
-
-    private static double RoundAwayFromZero(double value, int digits)
-    {
-        if (digits >= 0 && digits <= 14)
-        {
-            return Math.Round(value, digits, MidpointRounding.AwayFromZero);
-        }
-        double factor = Math.Pow(10.0, digits);
-        return Math.Round(value * factor, MidpointRounding.AwayFromZero) / factor;
     }
 }

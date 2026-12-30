@@ -42,7 +42,11 @@ internal static class FormulaFinancialBondsFunctions
         if (!FormulaFinancialBondsHelpers.TryEvalDate(ctx, sheet, args[1], out double firstInt, out err)) return err;
         if (!FormulaFinancialBondsHelpers.TryEvalDate(ctx, sheet, args[2], out double settlement, out err)) return err;
         if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[3], out double rate, out err)) return err;
-        if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[4], out double par, out err)) return err;
+        double par = 1000.0;
+        if (args[4] is not FormulaOmittedArgumentExpression)
+        {
+            if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[4], out par, out err)) return err;
+        }
         if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[5], out double freqD, out err)) return err;
         if (!FormulaFinancialBondsHelpers.TryEvalOptBasis(ctx, sheet, args, 6, out int basis, out err)) return err;
 
@@ -69,7 +73,7 @@ internal static class FormulaFinancialBondsFunctions
 
             int k = 0;
             bool TryAnchor(int steps, out double serial) =>
-                FormulaDateTimeFunctions.AddCalendarMonths(fy, fm, Math.Max(1, fd), steps * stepMonths, isEom, ctx.IsDate1904, out serial);
+                FormulaFinancialBondsHelpers.TryAddQuasiMonths(fy, fm, Math.Max(1, fd), steps * stepMonths, isEom, ctx.IsDate1904, out serial);
 
             while (TryAnchor(k, out double anchorCur) && anchorCur > startDate)
             {
@@ -91,17 +95,22 @@ internal static class FormulaFinancialBondsFunctions
             return FormulaValue.FromNumber(par * (rate / freq) * fracSum);
         }
 
-        double yf = FormulaDateTimeFunctions.CalcYearFrac(startDate, settlement, basis, ctx.IsDate1904);
+        if (!FormulaDateTimeFunctions.TryCalcYearFrac(startDate, settlement, basis, ctx.IsDate1904, out double yf))
+            return FormulaValue.FromError(FormulaValue.NumError);
         return FormulaValue.FromNumber(par * rate * yf);
     }
 
     private static FormulaValue FnAccrIntM(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
     {
-        if (args.Count is < 4 or > 5) return FormulaValue.FromError(FormulaValue.ValueError);
+        if (args.Count is < 3 or > 5) return FormulaValue.FromError(FormulaValue.ValueError);
         if (!FormulaFinancialBondsHelpers.TryEvalDate(ctx, sheet, args[0], out double issue, out FormulaValue err)) return err;
         if (!FormulaFinancialBondsHelpers.TryEvalDate(ctx, sheet, args[1], out double settlement, out err)) return err;
         if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[2], out double rate, out err)) return err;
-        if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[3], out double par, out err)) return err;
+        double par = 1000.0;
+        if (args.Count >= 4 && args[3] is not FormulaOmittedArgumentExpression)
+        {
+            if (!FormulaFinancialBondsHelpers.TryEvalNum(ctx, sheet, args[3], out par, out err)) return err;
+        }
         if (!FormulaFinancialBondsHelpers.TryEvalOptBasis(ctx, sheet, args, 4, out int basis, out err)) return err;
 
         if (rate <= 0.0 || par <= 0.0 || issue >= settlement) return FormulaValue.FromError(FormulaValue.NumError);
@@ -268,6 +277,7 @@ internal static class FormulaFinancialBondsFunctions
             y => FormulaFinancialBondsHelpers.CalcBondPrice(settlement, maturity, rate, y, redemption, freq, basis, ctx.IsDate1904),
             pr,
             guess,
+            freq,
             out double solved)
             ? FormulaValue.FromNumber(solved)
             : FormulaValue.FromError(FormulaValue.NumError);
@@ -287,22 +297,34 @@ internal static class FormulaFinancialBondsFunctions
         if (settlement >= maturity || couponRate < 0.0 || yld < 0.0 || !FormulaFinancialBondsHelpers.IsValidFrequency(freq))
             return FormulaValue.FromError(FormulaValue.NumError);
 
-        FormulaFinancialBondsHelpers.GetCouponSchedule(settlement, maturity, freq, ctx.IsDate1904, out _, out _, out int n);
+        if (!FormulaFinancialBondsHelpers.TryGetCouponSchedule(settlement, maturity, freq, ctx.IsDate1904, out _, out _, out int n))
+            return FormulaValue.FromError(FormulaValue.NumError);
         double e = FormulaFinancialBondsHelpers.CalcCoupDays(settlement, maturity, freq, basis, ctx.IsDate1904);
         double dsc = FormulaFinancialBondsHelpers.CalcCoupDaysNC(settlement, maturity, freq, basis, ctx.IsDate1904);
         double dscE = dsc / e;
         double c = 100.0 * couponRate / freq;
         double r = 1.0 + yld / freq;
 
+        // Zero-coupon bond has a single cash flow at maturity, so its discount factor cancels identically.
+        if (c == 0.0)
+        {
+            double zeroDur = (n - 1.0 + dscE) / freq;
+            return FormulaValue.FromNumber(modified ? zeroDur / r : zeroDur);
+        }
+
+        // Factor out r^(-dscE) from both numerator and denominator to avoid Pow(r, t) overflow/underflow.
         double weightedSum = 0.0;
         double pvSum = 0.0;
+        double disc = 1.0;
+        double invR = 1.0 / r;
         for (int k = 1; k <= n; k++)
         {
             double t = k - 1.0 + dscE;
             double cf = k == n ? c + 100.0 : c;
-            double pv = cf / Math.Pow(r, t);
+            double pv = cf * disc;
             weightedSum += (t / freq) * pv;
             pvSum += pv;
+            disc *= invR;
         }
 
         double duration = weightedSum / pvSum;
@@ -431,6 +453,7 @@ internal static class FormulaFinancialBondsFunctions
             y => FormulaFinancialBondsHelpers.CalcOddFirstPrice(settlement, maturity, issue, firstCoupon, rate, y, redemption, freq, basis, ctx.IsDate1904),
             pr,
             guess,
+            freq,
             out double solved)
             ? FormulaValue.FromNumber(solved)
             : FormulaValue.FromError(FormulaValue.NumError);

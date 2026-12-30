@@ -145,11 +145,16 @@ internal static class SpreadsheetCSharpConverter
         XElement? pane = wsRoot.Element(S + "sheetViews")?.Element(S + "sheetView")?.Element(S + "pane");
         if (pane is not null)
         {
-            int ySplit = int.TryParse((string?)pane.Attribute("ySplit"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ? y : 0;
-            int xSplit = int.TryParse((string?)pane.Attribute("xSplit"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ? x : 0;
-            if (ySplit > 0 || xSplit > 0)
+            string? state = (string?)pane.Attribute("state");
+            if (string.Equals(state, "frozen", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(state, "frozenSplit", StringComparison.OrdinalIgnoreCase))
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    ws.FreezePanes({CSharpCodeFormattingHelper.FormatInt(ySplit)}, {CSharpCodeFormattingHelper.FormatInt(xSplit)});");
+                int ySplit = int.TryParse((string?)pane.Attribute("ySplit"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ? y : 0;
+                int xSplit = int.TryParse((string?)pane.Attribute("xSplit"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ? x : 0;
+                if (ySplit > 0 || xSplit > 0)
+                {
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"    ws.FreezePanes({CSharpCodeFormattingHelper.FormatInt(ySplit)}, {CSharpCodeFormattingHelper.FormatInt(xSplit)});");
+                }
             }
         }
 
@@ -337,8 +342,8 @@ internal static class SpreadsheetCSharpConverter
         int fontIdx = 0;
         foreach (XElement f in root.Element(S + "fonts")?.Elements(S + "font") ?? Enumerable.Empty<XElement>())
         {
-            bool bold = f.Element(S + "b") is not null;
-            bool italic = f.Element(S + "i") is not null;
+            bool bold = IsXmlToggleTrue(f.Element(S + "b"));
+            bool italic = IsXmlToggleTrue(f.Element(S + "i"));
             double? sz = double.TryParse((string?)f.Element(S + "sz")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double s) ? s : null;
             string? name = (string?)f.Element(S + "name")?.Attribute("val");
             string? colorHex = ExcelStyleLookup.NormalizeOptionalRgbHex((string?)f.Element(S + "color")?.Attribute("rgb"));
@@ -399,5 +404,13 @@ internal static class SpreadsheetCSharpConverter
         }
 
         return catalog;
+    }
+
+    private static bool IsXmlToggleTrue(XElement? el)
+    {
+        if (el is null) return false;
+        string? val = (string?)el.Attribute("val");
+        return val is null || (!string.Equals(val, "0", StringComparison.Ordinal) &&
+                               !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase));
     }
 }

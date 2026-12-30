@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Presentation</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible PresentationML (.pptx, .potx, .ppsx, .sldx) standalone package in the 10-package modular Morion.Document architecture (v1.0.0): exposes the MorionPresentation facade for building, reading, slide inspection, layout auditing, template editing, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible PresentationML (.pptx, .potx, .ppsx, .sldx) standalone package in the 10-package modular Morion.Document architecture (v1.1.0): exposes the MorionPresentation facade for building, reading, slide inspection, layout auditing, template editing, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
     <PackageTags>powerpoint;pptx;potx;ppsx;sldx;ooxml;presentationml;templates;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

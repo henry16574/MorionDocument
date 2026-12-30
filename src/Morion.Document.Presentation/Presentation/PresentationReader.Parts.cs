@@ -84,7 +84,15 @@ public static partial class PresentationReader
         if (result.Count > 0) return result;
 
         uint fallbackId = 256;
-        foreach (string part in OoxmlPackageInspector.GetOrderedSlidePartPaths(xmlDocs))
+        List<string> fallbackSlides = OoxmlPackageInspector.GetOrderedSlidePartPaths(xmlDocs);
+        if (fallbackSlides.Count == 0 &&
+            SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs) is { } sldxPart &&
+            xmlDocs.ContainsKey(sldxPart))
+        {
+            fallbackSlides.Add(sldxPart);
+        }
+
+        foreach (string part in fallbackSlides)
         {
             result.Add((fallbackId++, string.Empty, part));
         }
@@ -106,7 +114,10 @@ public static partial class PresentationReader
                 .Select(r => r.Target)
                 .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            Dictionary<string, string> colors = PresentationSchemeColorHelper.LoadThemeColorMap(xmlDocs, themePart ?? "ppt/theme/theme1.xml");
+            Dictionary<string, string> colors = PresentationSchemeColorHelper.LoadThemeColorMap(
+                xmlDocs,
+                themePart ?? ResolvePrimaryThemePartPath(xmlDocs),
+                path);
             XElement? bg = xmlDocs[path].Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "cSld")
                 ?.Elements().FirstOrDefault(e => e.Name.LocalName == "bg");
             string? bgHex = PresentationSchemeColorHelper.ResolveColorElementHex(
@@ -204,7 +215,7 @@ public static partial class PresentationReader
                 : PresentationShowType.Present;
 
         bool loop = (string?)showPr.Attribute("loop") is "1" or "true";
-        bool showNarration = (string?)showPr.Attribute("showNarration") is not ("0" or "false");
+        bool showNarration = (string?)showPr.Attribute("showNarration") is "1" or "true";
         bool showAnimation = (string?)showPr.Attribute("showAnimation") is not ("0" or "false");
         bool useTimings = (string?)showPr.Attribute("useTimings") is not ("0" or "false");
 
@@ -223,7 +234,9 @@ public static partial class PresentationReader
             (string?)showPr.Elements().FirstOrDefault(e => e.Name.LocalName == "custShow")?.Attribute("id"),
             NumberStyles.Integer, CultureInfo.InvariantCulture, out int cid) ? cid : null;
 
-        Dictionary<string, string> schemeColors = PresentationSchemeColorHelper.LoadThemeColorMap(xmlDocs);
+        string primaryTheme = ResolvePrimaryThemePartPath(xmlDocs);
+        string primaryMaster = ResolvePrimaryMasterPartPath(xmlDocs);
+        Dictionary<string, string> schemeColors = PresentationSchemeColorHelper.LoadThemeColorMap(xmlDocs, primaryTheme, primaryMaster);
         string? penColor = PresentationSchemeColorHelper.ResolveColorElementHex(
             showPr.Elements().FirstOrDefault(e => e.Name.LocalName == "penClr"), schemeColors);
 
@@ -270,7 +283,7 @@ public static partial class PresentationReader
                 .Where(h => !string.IsNullOrEmpty(h))
                 .ToList() ?? [];
             double? ang = double.TryParse((string?)gradFill.Elements().FirstOrDefault(e => e.Name.LocalName == "lin")?.Attribute("ang"),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out double rawAng) ? Math.Round(rawAng / 60000.0, 2) : null;
+                NumberStyles.Float, CultureInfo.InvariantCulture, out double rawAng) && double.IsFinite(rawAng) ? Math.Round(rawAng / 60000.0, 2) : null;
             return new PresentationReadBackground("gradient", stops.FirstOrDefault(), stops.Count >= 2 ? stops[^1] : null, ang, null, null);
         }
 
@@ -302,6 +315,7 @@ public static partial class PresentationReader
         string kind = videoEl is not null ? "video" : "audio";
         string name = (string?)nvPicPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "cNvPr")?.Attribute("name") ?? kind;
         string? rid = (string?)p14Media?.Attribute(R + "embed")
+            ?? (string?)audioEl?.Attribute(R + "embed")
             ?? (string?)(videoEl ?? audioEl)?.Attribute(R + "link")
             ?? (string?)p14Media?.Attribute(R + "link");
         string? targetPath = !string.IsNullOrEmpty(rid) && slideRels.TryGetValue(rid, out var rel) ? rel.Target : null;
@@ -345,7 +359,7 @@ public static partial class PresentationReader
 
         XElement? srcRect = blipFill?.Elements().FirstOrDefault(e => e.Name.LocalName == "srcRect");
         double? ParseCrop(string attr) =>
-            double.TryParse((string?)srcRect?.Attribute(attr), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+            double.TryParse((string?)srcRect?.Attribute(attr), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v)
                 ? Math.Round(v / 1000.0, 2)
                 : null;
 
@@ -354,7 +368,7 @@ public static partial class PresentationReader
         string? borderHex = ln is not null && ln.Elements().All(e => e.Name.LocalName != "noFill")
             ? PresentationSchemeColorHelper.ResolveColorElementHex(ln.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors)
             : null;
-        double? borderPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bw) && bw > 0
+        double? borderPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bw) && double.IsFinite(bw) && bw > 0
             ? Math.Round(bw / EmusPerPt, 2)
             : null;
         PresentationReadLocks? picLocks = ReadLocks(pic.Elements().FirstOrDefault(e => e.Name.LocalName == "nvPicPr")
@@ -520,7 +534,7 @@ public static partial class PresentationReader
         string preset = (string?)spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "prstGeom")?.Attribute("prst") ?? "straightConnector1";
         XElement? ln = spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "ln");
         string? color = PresentationSchemeColorHelper.ResolveColorElementHex(ln?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
-        double? widthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bw) && bw > 0
+        double? widthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bw) && double.IsFinite(bw) && bw > 0
             ? Math.Round(bw / EmusPerPt, 2)
             : null;
         string? dash = (string?)ln?.Elements().FirstOrDefault(e => e.Name.LocalName == "prstDash")?.Attribute("val");
@@ -611,8 +625,8 @@ public static partial class PresentationReader
                     DateTime? dt = DateTime.TryParse((string?)cm.Attribute("created"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime parsedDt) ? parsedDt : null;
                     string? status = (string?)cm.Attribute("status");
                     XElement? pos = cm.Elements().FirstOrDefault(e => e.Name.LocalName == "pos");
-                    double? px = double.TryParse((string?)pos?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double vx) ? Math.Round(vx / EmusPerInch, 4) : null;
-                    double? py = double.TryParse((string?)pos?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double vy) ? Math.Round(vy / EmusPerInch, 4) : null;
+                    double? px = double.TryParse((string?)pos?.Attribute("x"), NumberStyles.Float, CultureInfo.InvariantCulture, out double vx) && double.IsFinite(vx) ? Math.Round(vx / EmusPerInch, 4) : null;
+                    double? py = double.TryParse((string?)pos?.Attribute("y"), NumberStyles.Float, CultureInfo.InvariantCulture, out double vy) && double.IsFinite(vy) ? Math.Round(vy / EmusPerInch, 4) : null;
                     string text = ExtractTxBodyPlainText(cm.Elements().FirstOrDefault(e => e.Name.LocalName == "txBody"));
 
                     comments.Add(new PresentationReadComment(cmId, authorName, initials, text, dt, px, py, IsModern: true, ParentCommentId: null, Status: status));
@@ -668,7 +682,7 @@ public static partial class PresentationReader
 
     private static double? ParseLegacyCommentCoord(string? raw)
     {
-        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return null;
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || !double.IsFinite(v)) return null;
         return Math.Round(Math.Abs(v) > 50000.0 ? v / EmusPerInch : v / 576.0, 4);
     }
 
@@ -677,6 +691,6 @@ public static partial class PresentationReader
         if (txBody is null) return string.Empty;
         return string.Join("\n", txBody.Elements()
             .Where(e => e.Name.LocalName == "p")
-            .Select(p => string.Concat(p.Descendants().Where(t => t.Name.LocalName == "t").Select(t => t.Value))));
+            .Select(OoxmlPackageInspector.ExtractDirectParagraphText));
     }
 }

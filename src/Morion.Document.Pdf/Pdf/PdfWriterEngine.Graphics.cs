@@ -3,7 +3,6 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using Morion.Document.Pdf.Fonts;
 using Morion.Document.Styling;
@@ -30,6 +29,12 @@ internal static partial class PdfWriterEngine
         int i = 0;
         while (i < text.Length)
         {
+            if (text[i] < 0x20 || text[i] == 0x7F)
+            {
+                i++;
+                continue;
+            }
+
             bool embedAscii = t_requireEmbeddedFonts && fm is not null && fm.CanEncodeChar(text[i]);
             if (text[i] >= 0x20 && text[i] <= 0x7E && !embedAscii)
             {
@@ -55,7 +60,7 @@ internal static partial class PdfWriterEngine
                 {
                     int curCp = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])
                         ? char.ConvertToUtf32(text[i], text[i + 1]) : text[i];
-                    if (curCp < 0x20) break;
+                    if (curCp < 0x20 || curCp == 0x7F) break;
                     bool curAsciiFallback = curCp <= 0x7E && !(t_requireEmbeddedFonts && fm is not null && fm.CanEncodeChar(curCp));
                     if (curAsciiFallback) break;
                     bool canEmb = fm is not null && fm.CanEncodeChar(curCp);
@@ -269,6 +274,25 @@ internal static partial class PdfWriterEngine
             $"q {FormatColorOp(hex, false)} {FormatNum(x2)} {FormatNum(tipPdfY)} m {FormatNum(baseX + px)} {FormatNum(leftPdfY)} l {FormatNum(baseX - px)} {FormatNum(rightPdfY)} l h f Q\n");
     }
 
+    private readonly record struct PositionedRichSegment(
+        string Text,
+        double WidthPt,
+        double FontPt,
+        PdfFontFamily Font,
+        string ColorHex);
+
+    private readonly record struct PositionedRichLayoutLine(
+        List<PositionedRichSegment> Segments,
+        double TotalWidthPt,
+        double MaxFontPt,
+        TextAlignment Align,
+        double LineH,
+        double IndentPt,
+        string? BulletChar,
+        string? BulletColorHex,
+        string LeadColorHex,
+        double ExtraAfterPt);
+
     internal static void RenderPositionedRichText(StringBuilder sb, double pageH, PdfPositionedRichTextItem item)
     {
         double padL = item.PadLeftPt;
@@ -277,8 +301,8 @@ internal static partial class PdfWriterEngine
         double padB = item.PadBottomPt;
         double innerW = Math.Max(12.0, item.WidthPt - padL - padR);
 
-        // First pass: lay out wrapped lines per paragraph to compute exact total height for vertical alignment
-        var layoutLines = new List<(string Text, double FontPt, PdfFontFamily Font, string ColorHex, TextAlignment Align, double LineH, double IndentPt, string? BulletChar, string? BulletColorHex, double ExtraAfterPt)>();
+        // First pass: wrap runs into inline styled segments per visual line to compute exact vertical height
+        var layoutLines = new List<PositionedRichLayoutLine>();
         double totalH = 0.0;
 
         for (int pi = 0; pi < item.Paragraphs.Count; pi++)
@@ -286,46 +310,25 @@ internal static partial class PdfWriterEngine
             PdfRichParagraph para = item.Paragraphs[pi];
             if (para.Runs.Count == 0) continue;
 
-            // Merge runs when single style or wrap using dominant run style per wrapped segment
-            string fullText = string.Concat(para.Runs.Select(r => r.Text));
             PdfRichRun leadRun = para.Runs[0];
-            double fs = Math.Max(4.0, leadRun.FontSizePt * item.FontScale);
-            PdfFontFamily font = leadRun.Bold ? PdfFontFamily.Bold : PdfFontFamily.Sans;
+            double defaultFs = Math.Max(4.0, leadRun.FontSizePt * item.FontScale);
             double indent = !string.IsNullOrEmpty(para.BulletChar) ? Math.Max(11.0, para.HangingIndentPt) : 0.0;
             double wrapW = Math.Max(12.0, innerW - indent);
-            double lineH = fs * Math.Clamp(para.LineSpacingMultiple, 1.0, 2.2);
+            double lineSpacing = Math.Clamp(para.LineSpacingMultiple, 1.0, 2.2);
 
-            if (para.Runs.Count == 1)
-            {
-                List<string> wrapped = WrapText(fullText, wrapW, fs, font);
-                if (wrapped.Count == 0) wrapped.Add(string.Empty);
-                for (int li = 0; li < wrapped.Count; li++)
-                {
-                    double after = (li == wrapped.Count - 1 && pi < item.Paragraphs.Count - 1) ? para.SpaceAfterPt : 0.0;
-                    layoutLines.Add((wrapped[li], fs, font, leadRun.ColorHex, para.Alignment, lineH, indent, li == 0 ? para.BulletChar : null, para.BulletColorHex, after));
-                    totalH += lineH + after;
-                }
-            }
-            else
-            {
-                // Multi-run paragraph: pack runs across lines preserving each run's bold/size/color
-                double paraMaxFs = 0.0;
-                foreach (PdfRichRun run in para.Runs) paraMaxFs = Math.Max(paraMaxFs, run.FontSizePt * item.FontScale);
-                double multiLineH = Math.Max(4.0, paraMaxFs) * Math.Clamp(para.LineSpacingMultiple, 1.0, 2.2);
+            List<(List<PositionedRichSegment> Segments, double TotalWidthPt, double MaxFontPt)> wrappedLines =
+                WrapPositionedRichRuns(para.Runs, wrapW, item.FontScale, defaultFs);
 
-                // Estimate wrapped height cleanly; render runs inline on each line
-                List<string> wrapped = WrapText(fullText, wrapW, Math.Max(4.0, paraMaxFs), font);
-                if (wrapped.Count == 0) wrapped.Add(string.Empty);
-                for (int li = 0; li < wrapped.Count; li++)
-                {
-                    double after = (li == wrapped.Count - 1 && pi < item.Paragraphs.Count - 1) ? para.SpaceAfterPt : 0.0;
-                    // Match segment style to run containing the start of this line
-                    PdfRichRun matched = MatchRunForLine(para.Runs, fullText, wrapped[li]);
-                    double mFs = Math.Max(4.0, matched.FontSizePt * item.FontScale);
-                    PdfFontFamily mFont = matched.Bold ? PdfFontFamily.Bold : PdfFontFamily.Sans;
-                    layoutLines.Add((wrapped[li], mFs, mFont, matched.ColorHex, para.Alignment, multiLineH, indent, li == 0 ? para.BulletChar : null, para.BulletColorHex, after));
-                    totalH += multiLineH + after;
-                }
+            for (int li = 0; li < wrappedLines.Count; li++)
+            {
+                (List<PositionedRichSegment> segs, double lineW, double maxFs) = wrappedLines[li];
+                double effFs = Math.Max(4.0, maxFs);
+                double lineH = effFs * lineSpacing;
+                double after = (li == wrappedLines.Count - 1 && pi < item.Paragraphs.Count - 1) ? para.SpaceAfterPt : 0.0;
+                layoutLines.Add(new PositionedRichLayoutLine(
+                    segs, lineW, effFs, para.Alignment, lineH, indent,
+                    li == 0 ? para.BulletChar : null, para.BulletColorHex, leadRun.ColorHex, after));
+                totalH += lineH + after;
             }
         }
 
@@ -338,47 +341,222 @@ internal static partial class PdfWriterEngine
 
         double curY = startY;
         double clipBottom = item.YPt + item.HeightPt + 4.0;
-        foreach (var line in layoutLines)
+        foreach (PositionedRichLayoutLine line in layoutLines)
         {
-            double baselineY = curY + line.FontPt * 0.85;
+            double baselineY = curY + line.MaxFontPt * 0.85;
             if (baselineY > clipBottom) break;
 
             if (!string.IsNullOrEmpty(line.BulletChar))
             {
-                string bCol = line.BulletColorHex ?? line.ColorHex;
+                string bCol = line.BulletColorHex ?? line.LeadColorHex;
                 if (line.BulletChar is "•" or "●" or "▪")
                 {
-                    DrawCircleTopDown(sb, pageH, item.XPt + padL + 4.0, curY + line.FontPt * 0.52, Math.Clamp(line.FontPt * 0.16, 1.8, 3.2), bCol, null);
+                    DrawCircleTopDown(sb, pageH, item.XPt + padL + 4.0, curY + line.MaxFontPt * 0.52, Math.Clamp(line.MaxFontPt * 0.16, 1.8, 3.2), bCol, null);
                 }
                 else
                 {
-                    DrawAlignedLineTopDown(sb, pageH, line.BulletChar!, item.XPt + padL, line.IndentPt, baselineY, line.FontPt, PdfFontFamily.Bold, bCol, TextAlignment.Left);
+                    DrawAlignedLineTopDown(sb, pageH, line.BulletChar!, item.XPt + padL, line.IndentPt, baselineY, line.MaxFontPt, PdfFontFamily.Bold, bCol, TextAlignment.Left);
                 }
             }
 
-            if (!string.IsNullOrEmpty(line.Text))
+            if (line.Segments.Count > 0)
             {
-                DrawAlignedLineTopDown(sb, pageH, line.Text, item.XPt + padL + line.IndentPt, Math.Max(12.0, innerW - line.IndentPt), baselineY, line.FontPt, line.Font, line.ColorHex, line.Align);
+                double boxX = item.XPt + padL + line.IndentPt;
+                double boxW = Math.Max(12.0, innerW - line.IndentPt);
+                double penX = line.Align switch
+                {
+                    TextAlignment.Center => boxX + Math.Max(0.0, (boxW - line.TotalWidthPt) * 0.5),
+                    TextAlignment.Right => boxX + Math.Max(0.0, boxW - line.TotalWidthPt),
+                    _ => boxX
+                };
+
+                for (int si = 0; si < line.Segments.Count; si++)
+                {
+                    PositionedRichSegment seg = line.Segments[si];
+                    if (!string.IsNullOrEmpty(seg.Text))
+                    {
+                        DrawStyledRunTopDown(sb, pageH, seg.Text, penX, baselineY, seg.FontPt, seg.Font, seg.ColorHex, isItalic: false, isUnderline: false, isStrikethrough: false);
+                        penX += seg.WidthPt;
+                    }
+                }
             }
 
             curY += line.LineH + line.ExtraAfterPt;
         }
     }
 
-    private static PdfRichRun MatchRunForLine(IReadOnlyList<PdfRichRun> runs, string fullText, string lineText)
+    private static List<(List<PositionedRichSegment> Segments, double TotalWidthPt, double MaxFontPt)> WrapPositionedRichRuns(
+        IReadOnlyList<PdfRichRun> runs,
+        double maxWidthPt,
+        double fontScale,
+        double defaultFontPt)
     {
-        if (string.IsNullOrEmpty(lineText)) return runs[0];
-        int idx = fullText.IndexOf(lineText, StringComparison.Ordinal);
-        if (idx < 0) return runs[0];
-        int cursor = 0;
-        foreach (PdfRichRun run in runs)
+        var lines = new List<(List<PositionedRichSegment>, double, double)>();
+        var curSegments = new List<PositionedRichSegment>();
+        double curW = 0.0;
+        double curMaxFs = 0.0;
+        double limit = Math.Max(defaultFontPt, maxWidthPt);
+
+        void FlushLine()
         {
-            int next = cursor + run.Text.Length;
-            if (idx >= cursor && idx < next) return run;
-            cursor = next;
+            if (curSegments.Count > 0)
+            {
+                PositionedRichSegment last = curSegments[^1];
+                string trimmed = last.Text.TrimEnd(' ');
+                if (trimmed.Length != last.Text.Length)
+                {
+                    if (trimmed.Length == 0)
+                    {
+                        curW = Math.Max(0.0, curW - last.WidthPt);
+                        curSegments.RemoveAt(curSegments.Count - 1);
+                    }
+                    else
+                    {
+                        double newW = MeasureTextWidthPt(trimmed, last.FontPt, last.Font);
+                        curW = Math.Max(0.0, curW - (last.WidthPt - newW));
+                        curSegments[^1] = last with { Text = trimmed, WidthPt = newW };
+                    }
+                }
+            }
+
+            lines.Add((curSegments, curW, curMaxFs > 0.0 ? curMaxFs : defaultFontPt));
+            curSegments = [];
+            curW = 0.0;
+            curMaxFs = 0.0;
         }
 
-        return runs[0];
+        var tokenBuf = new StringBuilder();
+        for (int ri = 0; ri < runs.Count; ri++)
+        {
+            PdfRichRun run = runs[ri];
+            if (string.IsNullOrEmpty(run.Text)) continue;
+            double fs = Math.Max(4.0, run.FontSizePt * fontScale);
+            PdfFontFamily font = run.Bold ? PdfFontFamily.Bold : PdfFontFamily.Sans;
+            string text = run.Text.Replace("\t", "    ", StringComparison.Ordinal);
+
+            int idx = 0;
+            while (idx < text.Length)
+            {
+                if (text[idx] == '\r')
+                {
+                    if (idx + 1 < text.Length && text[idx + 1] == '\n') idx++;
+                    FlushLine();
+                    idx++;
+                    continue;
+                }
+                if (text[idx] == '\n')
+                {
+                    FlushLine();
+                    idx++;
+                    continue;
+                }
+
+                tokenBuf.Clear();
+                char first = text[idx];
+                if (first == ' ')
+                {
+                    while (idx < text.Length && text[idx] == ' ') tokenBuf.Append(text[idx++]);
+                }
+                else if (char.IsHighSurrogate(first) && idx + 1 < text.Length && char.IsLowSurrogate(text[idx + 1]))
+                {
+                    tokenBuf.Append(text[idx++]);
+                    tokenBuf.Append(text[idx++]);
+                }
+                else if (first >= 0x2E80)
+                {
+                    tokenBuf.Append(text[idx++]);
+                }
+                else
+                {
+                    while (idx < text.Length &&
+                           text[idx] is not (' ' or '\n' or '\r') &&
+                           text[idx] < 0x2E80 &&
+                           !char.IsHighSurrogate(text[idx]))
+                    {
+                        tokenBuf.Append(text[idx++]);
+                    }
+                }
+
+                string piece = tokenBuf.ToString();
+                double pieceW = MeasureTextWidthPt(piece, fs, font);
+
+                if (curW > 0.0 && curW + pieceW > limit && piece.Trim().Length > 0)
+                {
+                    FlushLine();
+                }
+
+                if (pieceW > limit && piece.Length > 1 && !(piece.Length == 2 && char.IsSurrogatePair(piece, 0)))
+                {
+                    var chunk = new StringBuilder();
+                    double chunkW = 0.0;
+                    for (int ci = 0; ci < piece.Length; ci++)
+                    {
+                        bool isPair = char.IsHighSurrogate(piece[ci]) && ci + 1 < piece.Length && char.IsLowSurrogate(piece[ci + 1]);
+                        double cw = isPair
+                            ? MeasureCodePointWidth(char.ConvertToUtf32(piece[ci], piece[ci + 1]), fs, font)
+                            : MeasureCharWidth(piece[ci], fs, font);
+                        if (chunk.Length > 0 && curW + chunkW + cw > limit)
+                        {
+                            AppendOrCoalescePositionedSegment(curSegments, chunk.ToString(), chunkW, fs, font, run.ColorHex);
+                            curW += chunkW;
+                            if (fs > curMaxFs) curMaxFs = fs;
+                            FlushLine();
+                            chunk.Clear();
+                            chunkW = 0.0;
+                        }
+                        chunk.Append(piece[ci]);
+                        if (isPair)
+                        {
+                            ci++;
+                            chunk.Append(piece[ci]);
+                        }
+                        chunkW += cw;
+                    }
+                    if (chunk.Length > 0)
+                    {
+                        AppendOrCoalescePositionedSegment(curSegments, chunk.ToString(), chunkW, fs, font, run.ColorHex);
+                        curW += chunkW;
+                        if (fs > curMaxFs) curMaxFs = fs;
+                    }
+                    continue;
+                }
+
+                if (curW == 0.0 && piece.Trim().Length == 0)
+                    continue;
+
+                AppendOrCoalescePositionedSegment(curSegments, piece, pieceW, fs, font, run.ColorHex);
+                curW += pieceW;
+                if (fs > curMaxFs) curMaxFs = fs;
+            }
+        }
+
+        if (curSegments.Count > 0 || lines.Count == 0)
+            FlushLine();
+
+        return lines;
+    }
+
+    private static void AppendOrCoalescePositionedSegment(
+        List<PositionedRichSegment> segments,
+        string text,
+        double widthPt,
+        double fontPt,
+        PdfFontFamily font,
+        string colorHex)
+    {
+        if (segments.Count > 0)
+        {
+            PositionedRichSegment prev = segments[^1];
+            if (prev.Font == font &&
+                Math.Abs(prev.FontPt - fontPt) < 0.05 &&
+                string.Equals(prev.ColorHex, colorHex, StringComparison.OrdinalIgnoreCase))
+            {
+                segments[^1] = prev with { Text = prev.Text + text, WidthPt = prev.WidthPt + widthPt };
+                return;
+            }
+        }
+
+        segments.Add(new PositionedRichSegment(text, widthPt, fontPt, font, colorHex));
     }
 
     internal static void DrawCircleTopDown(StringBuilder sb, double pageH, double cx, double cyTop, double r, string? fillHex, string? strokeHex)
@@ -420,8 +598,11 @@ internal static partial class PdfWriterEngine
             for (int i = 0; i < para.Length; i++)
             {
                 char ch = para[i];
-                double cw = MeasureCharWidth(ch, fontSizePt, font);
-                if (ch is ' ' or '-' || (ch >= 0x80 && !IsCjkNoLineStartChar(ch))) lastBreak = i;
+                bool isPair = char.IsHighSurrogate(ch) && i + 1 < para.Length && char.IsLowSurrogate(para[i + 1]);
+                double cw = isPair
+                    ? MeasureCodePointWidth(char.ConvertToUtf32(ch, para[i + 1]), fontSizePt, font)
+                    : MeasureCharWidth(ch, fontSizePt, font);
+                if (ch is ' ' or '-' || isPair || (ch >= 0x80 && !IsCjkNoLineStartChar(ch))) lastBreak = i;
                 if (w + cw > limit && i > lineStart)
                 {
                     int splitAt = (lastBreak > lineStart && (ch < 0x80 || para[lastBreak] == ' '))
@@ -429,12 +610,15 @@ internal static partial class PdfWriterEngine
                         : i;
                     if (splitAt <= lineStart) splitAt = i;
                     splitAt = AdjustKinsokuSplit(para, lineStart, splitAt, i, w, cw, limit, fontSizePt);
+                    if (splitAt > lineStart && splitAt < para.Length && char.IsLowSurrogate(para[splitAt]) && char.IsHighSurrogate(para[splitAt - 1]))
+                        splitAt = splitAt - 1 > lineStart ? splitAt - 1 : Math.Min(para.Length, splitAt + 1);
                     result.Add(para[lineStart..splitAt].TrimEnd());
                     lineStart = splitAt;
                     while (lineStart < para.Length && para[lineStart] == ' ') lineStart++;
                     i = lineStart - 1; lastBreak = -1; w = 0.0; continue;
                 }
                 w += cw;
+                if (isPair) i++;
             }
             if (lineStart < para.Length) result.Add(para[lineStart..].TrimEnd());
         }
@@ -495,13 +679,30 @@ internal static partial class PdfWriterEngine
     internal static double MeasureTextWidthPt(string text, double fontSizePt, PdfFontFamily font)
     {
         double w = 0.0;
-        foreach (char c in text) w += MeasureCharWidth(c, fontSizePt, font);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                w += MeasureCodePointWidth(char.ConvertToUtf32(text[i], text[i + 1]), fontSizePt, font);
+                i++;
+                continue;
+            }
+            w += MeasureCharWidth(text[i], fontSizePt, font);
+        }
         return w;
+    }
+
+    private static double MeasureCodePointWidth(int codePoint, double fontSizePt, PdfFontFamily font)
+    {
+        if (codePoint <= 0xFFFF) return MeasureCharWidth((char)codePoint, fontSizePt, font);
+        return t_activeFontManager is { HasEmbeddedFont: true } fm && fm.CanEncodeChar(codePoint)
+            ? fm.MeasureCharWidthPt(codePoint, fontSizePt)
+            : fontSizePt;
     }
 
     internal static double MeasureCharWidth(char c, double fontSizePt, PdfFontFamily font)
     {
-        if (c < 0x20) return 0.0;
+        if (c < 0x20 || c == 0x7F) return 0.0;
         if (c >= 0x80)
             return t_activeFontManager is { HasEmbeddedFont: true } fm && fm.CanEncodeChar(c) ? fm.MeasureCharWidthPt(c, fontSizePt) : fontSizePt;
         if (font == PdfFontFamily.Mono) return fontSizePt * 0.60;
@@ -563,12 +764,14 @@ internal static partial class PdfWriterEngine
         if (chart.SeriesItems.Count == 0 || chart.SeriesItems[0].Values.Count == 0) return;
         IReadOnlyList<double> vals = chart.SeriesItems[0].Values;
         double sum = 0.0;
-        foreach (double v in vals) sum += Math.Max(0.0, v);
+        foreach (double v in vals)
+            if (double.IsFinite(v) && v > 0.0) sum += v;
         if (sum <= 0.0) return;
         double r = Math.Min(w * 0.35, h * 0.45), cx = x + w * 0.35, cy = pageH - (y + h * 0.5), angle = Math.PI * 0.5;
         for (int i = 0; i < vals.Count; i++)
         {
-            double slice = (Math.Max(0.0, vals[i]) / sum) * (Math.PI * 2.0);
+            double safeVal = double.IsFinite(vals[i]) && vals[i] > 0.0 ? vals[i] : 0.0;
+            double slice = (safeVal / sum) * (Math.PI * 2.0);
             if (slice <= 0.0001) continue;
             string col = chart.PaletteColors[i % chart.PaletteColors.Count];
             AppendPieWedge(sb, cx, cy, r, angle, angle - slice, col);
@@ -579,7 +782,7 @@ internal static partial class PdfWriterEngine
                 double lx = x + w * 0.62;
                 DrawRectTopDown(sb, pageH, lx, ly - 6.0, 8.0, 8.0, col, null, 0, 0);
                 string cat = i < chart.CategoryItems.Count ? chart.CategoryItems[i] : string.Create(CultureInfo.InvariantCulture, $"Slice {i + 1}");
-                DrawAlignedLineTopDown(sb, pageH, $"{cat} ({((vals[i] / sum) * 100.0).ToString("0.#", CultureInfo.InvariantCulture)}%)", lx + 12.0, w * 0.36, ly + 1.0, 8.0, PdfFontFamily.Sans, DocumentFluentPalette.TextPrimary, TextAlignment.Left);
+                DrawAlignedLineTopDown(sb, pageH, $"{cat} ({((safeVal / sum) * 100.0).ToString("0.#", CultureInfo.InvariantCulture)}%)", lx + 12.0, w * 0.36, ly + 1.0, 8.0, PdfFontFamily.Sans, DocumentFluentPalette.TextPrimary, TextAlignment.Left);
             }
         }
         if (chart.ChartKind == Charts.ChartType.Doughnut)

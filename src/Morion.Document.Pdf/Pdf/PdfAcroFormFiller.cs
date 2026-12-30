@@ -424,7 +424,7 @@ public static partial class PdfAcroFormFiller
 
             if (pageOverlays.TryGetValue(pIdx, out List<FlattenedWidgetOverlay>? overlays) && overlays.Count > 0)
             {
-                var resDict = doc.ResolveDict(pageEntries.TryGetValue("Resources", out PdfObject? rObj) ? rObj : null) ?? PdfDict.Empty;
+                PdfDict resDict = page.EffectiveResources;
                 var resEntries = new Dictionary<string, PdfObject>(resDict.Entries, StringComparer.Ordinal);
                 var xobjDict = doc.ResolveDict(resEntries.TryGetValue("XObject", out PdfObject? xObj) ? xObj : null) ?? PdfDict.Empty;
                 var xobjEntries = new Dictionary<string, PdfObject>(xobjDict.Entries, StringComparer.Ordinal);
@@ -465,10 +465,19 @@ public static partial class PdfAcroFormFiller
                     string.Create(CultureInfo.InvariantCulture, $"<< /Filter /FlateDecode /Length {overlayCompressed.Length} >>"), overlayCompressed);
 
                 var contentList = new List<PdfObject> { new PdfIndirectRef(qPushStreamId) };
-                if (pageEntries.TryGetValue("Contents", out PdfObject? origContents))
+                if (pageEntries.TryGetValue("Contents", out PdfObject? origContents) && origContents is not PdfNull)
                 {
-                    if (origContents is PdfIndirectRef cr) contentList.Add(cr);
-                    else if (doc.ResolveArray(origContents) is { } ca) contentList.AddRange(ca.Items);
+                    if (origContents is PdfIndirectRef cr)
+                    {
+                        if (doc.ResolveObject(cr.ObjectNumber) is PdfArray indirectArr)
+                            contentList.AddRange(indirectArr.Items);
+                        else
+                            contentList.Add(cr);
+                    }
+                    else if (doc.ResolveArray(origContents) is { } ca)
+                    {
+                        contentList.AddRange(ca.Items);
+                    }
                 }
                 contentList.Add(new PdfIndirectRef(overlayStreamId));
                 pageEntries["Contents"] = new PdfArray(contentList);
@@ -489,7 +498,7 @@ public static partial class PdfAcroFormFiller
         if (infoId <= 0 || !objects.ContainsKey(infoId))
         {
             infoId = nextId++;
-            objects[infoId] = PdfWriterEngine.AsciiBytes("<< /Producer (Morion.Document 1.0.0) /Creator (Morion.Document) >>");
+            objects[infoId] = PdfWriterEngine.AsciiBytes("<< /Producer (Morion.Document 1.1.0) /Creator (Morion.Document) >>");
         }
 
         PdfVersion targetVersion = opts.TargetVersion ?? (doc.PdfVersion == "2.0" ? PdfVersion.Pdf20 : PdfVersion.Pdf17);

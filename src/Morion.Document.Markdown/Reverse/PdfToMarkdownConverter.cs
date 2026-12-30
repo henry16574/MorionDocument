@@ -25,6 +25,7 @@ internal static partial class PdfToMarkdownConverter
     }
 
     private readonly record struct FlowItem(
+        int ColumnIndex,
         double TopPt,
         int Order,
         FlowItemKind Kind,
@@ -61,9 +62,12 @@ internal static partial class PdfToMarkdownConverter
         double RightPt,
         double BottomPt,
         double BaselinePt,
-        double AvgFontSizePt);
+        double AvgFontSizePt,
+        int ColumnIndex = 0);
 
     private sealed record DetectedTable(
+        double LeftPt,
+        double RightPt,
         double TopPt,
         double BottomPt,
         List<List<string>> Rows);
@@ -334,22 +338,26 @@ internal static partial class PdfToMarkdownConverter
             }
         }
 
-        List<VisualLine> lines = AssembleVisualLines(freeRuns, scene.WidthPt, pageLinks);
+        List<VisualLine> lines = AssembleVisualLines(freeRuns, scene.WidthPt, pageLinks, out bool isTwoColumn);
         double bodySize = EstimateBodyFontSize(lines);
+        double midX = scene.WidthPt * 0.5;
 
         var flow = new List<FlowItem>(tables.Count + pageEquations.Count + lines.Count);
         int order = 0;
 
         for (int t = 0; t < tables.Count; t++)
         {
-            flow.Add(new FlowItem(tables[t].TopPt, order++, FlowItemKind.Table, t, null, null, false));
+            DetectedTable tbl = tables[t];
+            int tableCol = isTwoColumn && (tbl.LeftPt + tbl.RightPt) * 0.5 >= midX ? 1 : 0;
+            flow.Add(new FlowItem(tableCol, tbl.TopPt, order++, FlowItemKind.Table, t, null, null, false));
         }
 
         for (int e = 0; e < pageEquations.Count; e++)
         {
             PdfEquationAnnotation eq = pageEquations[e];
             double eqTopPt = eq.NormalizedTop * scene.HeightPt;
-            flow.Add(new FlowItem(eqTopPt, order++, FlowItemKind.Equation, e, null, eq.Latex.Trim(), true));
+            int eqCol = isTwoColumn && (eq.NormalizedLeft + eq.NormalizedWidth * 0.5) >= 0.5 ? 1 : 0;
+            flow.Add(new FlowItem(eqCol, eqTopPt, order++, FlowItemKind.Equation, e, null, eq.Latex.Trim(), true));
         }
 
         int iLine = 0;
@@ -365,6 +373,7 @@ internal static partial class PdfToMarkdownConverter
 
             lineCount++;
             char leadChar = plain[0];
+            bool nextSameColumn = iLine + 1 < lines.Count && lines[iLine + 1].ColumnIndex == line.ColumnIndex;
 
             if (leadChar == '[')
             {
@@ -373,9 +382,9 @@ internal static partial class PdfToMarkdownConverter
                 {
                     bool isChecked = taskMatch.Groups["chk"].Value is "x" or "X";
                     string itemText = FormattedTaskPrefixRegex().Replace(line.FormattedText, string.Empty, count: 1).Trim();
-                    bool nextIsList = (iLine + 1 < lines.Count) && IsAnyListLine(lines[iLine + 1].PlainText);
+                    bool nextIsList = nextSameColumn && IsAnyListLine(lines[iLine + 1].PlainText);
                     string prefix = isChecked ? "- [x] " : "- [ ] ";
-                    flow.Add(new FlowItem(line.TopPt, order++, FlowItemKind.ListItem, 0, prefix, itemText, !nextIsList));
+                    flow.Add(new FlowItem(line.ColumnIndex, line.TopPt, order++, FlowItemKind.ListItem, 0, prefix, itemText, !nextIsList));
                     iLine++;
                     continue;
                 }
@@ -384,8 +393,8 @@ internal static partial class PdfToMarkdownConverter
             if (IsBulletLeadChar(leadChar) && BulletPrefixRegex().IsMatch(plain))
             {
                 string itemText = FormattedBulletPrefixRegex().Replace(line.FormattedText, string.Empty, count: 1).Trim();
-                bool nextIsList = (iLine + 1 < lines.Count) && IsAnyListLine(lines[iLine + 1].PlainText);
-                flow.Add(new FlowItem(line.TopPt, order++, FlowItemKind.ListItem, 0, "- ", itemText, !nextIsList));
+                bool nextIsList = nextSameColumn && IsAnyListLine(lines[iLine + 1].PlainText);
+                flow.Add(new FlowItem(line.ColumnIndex, line.TopPt, order++, FlowItemKind.ListItem, 0, "- ", itemText, !nextIsList));
                 iLine++;
                 continue;
             }
@@ -397,8 +406,8 @@ internal static partial class PdfToMarkdownConverter
                 {
                     string numPrefix = $"{numMatch.Groups["num"].Value}. ";
                     string itemText = FormattedNumberedPrefixRegex().Replace(line.FormattedText, string.Empty, count: 1).Trim();
-                    bool nextIsNum = (iLine + 1 < lines.Count) && IsNumberedListLine(lines[iLine + 1].PlainText);
-                    flow.Add(new FlowItem(line.TopPt, order++, FlowItemKind.ListItem, 0, numPrefix, itemText, !nextIsNum));
+                    bool nextIsNum = nextSameColumn && IsNumberedListLine(lines[iLine + 1].PlainText);
+                    flow.Add(new FlowItem(line.ColumnIndex, line.TopPt, order++, FlowItemKind.ListItem, 0, numPrefix, itemText, !nextIsNum));
                     iLine++;
                     continue;
                 }
@@ -407,17 +416,19 @@ internal static partial class PdfToMarkdownConverter
             int headingLevel = InferHeadingLevel(line, bodySize);
             if (headingLevel > 0)
             {
-                flow.Add(new FlowItem(line.TopPt, order++, FlowItemKind.Heading, headingLevel, null, plain, true));
+                flow.Add(new FlowItem(line.ColumnIndex, line.TopPt, order++, FlowItemKind.Heading, headingLevel, null, plain, true));
                 iLine++;
                 continue;
             }
 
-            flow.Add(new FlowItem(line.TopPt, order++, FlowItemKind.Paragraph, 0, null, line.FormattedText, true));
+            flow.Add(new FlowItem(line.ColumnIndex, line.TopPt, order++, FlowItemKind.Paragraph, 0, null, line.FormattedText, true));
             iLine++;
         }
 
         flow.Sort(static (a, b) =>
         {
+            int colCmp = a.ColumnIndex.CompareTo(b.ColumnIndex);
+            if (colCmp != 0) return colCmp;
             int cmp = a.TopPt.CompareTo(b.TopPt);
             return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
         });

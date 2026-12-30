@@ -12,7 +12,29 @@ internal static class PresentationVisualsWriter
 
     private const string RelImage = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
-    public static XElement BuildBackgroundElement(
+    internal static string? ResolveInheritedCustomBackgroundHex(
+        PresentationSlideBuilder slide,
+        PresentationBuilder pres)
+    {
+        int stdCount = PresentationSupportXmlWriter.StandardLayoutCatalog.Count;
+        int customCount = pres.CustomMaster?.CustomLayouts.Count ?? 0;
+        int layoutCount = stdCount + customCount;
+        int clampedLayoutIdx = Math.Clamp(slide.LayoutIndex1Based, 1, layoutCount);
+        if (clampedLayoutIdx > stdCount && pres.CustomMaster is { CustomLayouts: { Count: > 0 } layouts })
+        {
+            int customIdx = clampedLayoutIdx - stdCount - 1;
+            if ((uint)customIdx < (uint)layouts.Count && !string.IsNullOrEmpty(layouts[customIdx].BackgroundColorHex))
+            {
+                return layouts[customIdx].BackgroundColorHex;
+            }
+        }
+
+        return !string.IsNullOrEmpty(pres.CustomMaster?.BackgroundColorHex)
+            ? pres.CustomMaster.BackgroundColorHex
+            : null;
+    }
+
+    public static XElement? BuildBackgroundElement(
         PresentationSlideBuilder slide,
         PresentationBuilder pres,
         OpcPackageWriter pkg,
@@ -44,7 +66,8 @@ internal static class PresentationVisualsWriter
 
         if (bg is { ColorHex: not null, GradientEndColorHex: not null })
         {
-            double normDeg = ((bg.GradientAngleDegrees % 360.0) + 360.0) % 360.0;
+            double deg = double.IsFinite(bg.GradientAngleDegrees) ? bg.GradientAngleDegrees : 0.0;
+            double normDeg = ((deg % 360.0) + 360.0) % 360.0;
             int ang = (int)Math.Round(normDeg * 60000.0) % 21600000;
 
             return new XElement(P + "bg",
@@ -61,6 +84,11 @@ internal static class PresentationVisualsWriter
                             new XAttribute("ang", ang.ToString(CultureInfo.InvariantCulture)),
                             new XAttribute("scaled", "1"))),
                     new XElement(A + "effectLst")));
+        }
+
+        if (bg is null && slide.BackgroundHex is null && ResolveInheritedCustomBackgroundHex(slide, pres) is not null)
+        {
+            return null;
         }
 
         string bgHex = slide.BackgroundHex ?? pres.Theme.BackgroundColorHex;
@@ -166,7 +194,7 @@ internal static class PresentationVisualsWriter
         }
     }
 
-    private static (string RasterRid, string? SvgRid) RegisterSlideImage(
+    internal static (string RasterRid, string? SvgRid) RegisterSlideImage(
         OpcPackageWriter pkg,
         string slidePart,
         byte[] bytes,
@@ -177,21 +205,21 @@ internal static class PresentationVisualsWriter
         {
             byte[] pngFallback = Media.OoxmlSvgFallbackRenderer.BuildSvgFallbackPng(bytes, info.WidthPx, info.HeightPx);
             mediaCounter++;
-            string pngPath = $"ppt/media/image{mediaCounter}.png";
+            string pngPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.png");
             pkg.AddBinaryPart(pngPath, pngFallback, "png", "image/png");
-            string pngRid = pkg.AddRelationship(slidePart, RelImage, $"../media/image{mediaCounter}.png");
+            string pngRid = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.png"));
 
             mediaCounter++;
-            string svgPath = $"ppt/media/image{mediaCounter}.svg";
+            string svgPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.svg");
             pkg.AddBinaryPart(svgPath, bytes, "svg", "image/svg+xml");
-            string svgRid = pkg.AddRelationship(slidePart, RelImage, $"../media/image{mediaCounter}.svg");
+            string svgRid = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.svg"));
             return (pngRid, svgRid);
         }
 
         mediaCounter++;
-        string mediaPath = $"ppt/media/image{mediaCounter}.{info.Extension}";
+        string mediaPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.{info.Extension}");
         pkg.AddBinaryPart(mediaPath, bytes, info.Extension, info.ContentType);
-        string rid = pkg.AddRelationship(slidePart, RelImage, $"../media/image{mediaCounter}.{info.Extension}");
+        string rid = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.{info.Extension}"));
         return (rid, null);
     }
 

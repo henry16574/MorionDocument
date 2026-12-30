@@ -44,9 +44,9 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         OoxmlPdfExportOptions options)
     {
         XDocument wb = xmlDocs["xl/workbook.xml"];
-        bool isDate1904 = string.Equals((string?)Desc(wb.Root, "workbookPr")?.Attribute("date1904"), "1", StringComparison.Ordinal);
+        bool isDate1904 = ParseXsdBoolDefaultFalse((string?)Desc(wb.Root, "workbookPr")?.Attribute("date1904"));
         List<string> sharedStrings = xmlDocs.TryGetValue("xl/sharedStrings.xml", out XDocument? sst) && sst.Root is not null
-            ? Els(sst.Root, "si").Select(ConcatLocalText).ToList()
+            ? Els(sst.Root, "si").Select(ExtractSpreadsheetStringText).ToList()
             : [];
         (List<DxfFormat> dxfs, List<CellXfStyle> cellXfs, Dictionary<int, string> customNumFmts) = ParseStyles(xmlDocs);
         Dictionary<string, (string Type, string Target)> wbRels = OoxmlPdfExporter.LoadPartRels(xmlDocs, "xl/workbook.xml");
@@ -72,17 +72,16 @@ internal static partial class OoxmlSpreadsheetPdfHelper
                 options.MaxSpreadsheetRowsPerSheet, out List<int> orderedRows, out int maxCols);
             int maxRowBound = orderedRows.Count > 0 ? orderedRows[^1] : 0;
             Dictionary<(int Row, int Col), CellStyleOverride> cfStyles = EvaluateConditionalFormatting(wsDoc, cellMap, dxfs, maxRowBound, maxCols);
-            Dictionary<(int Row, int Col), (int RowSpan, int ColSpan)> mergeOrigins = ParseMergedCells(wsDoc, maxRowBound, maxCols, out HashSet<(int Row, int Col)> mergeCovered);
+            Dictionary<(int Row, int Col), (int RowSpan, int ColSpan)> mergeOrigins = ParseMergedCells(wsDoc, orderedRows, maxCols, out HashSet<(int Row, int Col)> mergeCovered);
             double[] colWidthPercents = ComputeColumnWidthPercents(wsDoc, cellMap, maxCols);
             PdfPageSize sheetPageSize = ResolveSheetPageSize(wsDoc, maxCols, options, out bool fitToWidth);
 
             pdf.AddPage(sheetPageSize, page =>
             {
-                string? oddHeader = Desc(wsDoc.Root, "oddHeader")?.Value;
-                if (options.IncludeWatermarks && !string.IsNullOrWhiteSpace(oddHeader))
+                string? wmText = ParseHeaderWatermarkText(Desc(wsDoc.Root, "oddHeader")?.Value);
+                if (options.IncludeWatermarks && !string.IsNullOrWhiteSpace(wmText))
                 {
-                    int kIdx = oddHeader.IndexOf("&K", StringComparison.Ordinal);
-                    if (kIdx >= 0 && kIdx + 8 < oddHeader.Length) page.Watermark(oddHeader[(kIdx + 8)..]);
+                    page.Watermark(wmText);
                 }
 
                 string? picRid = Attr(Desc(wsDoc.Root, "picture"), "id");
@@ -197,7 +196,8 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             {
                 if (!int.TryParse((string?)colEl.Attribute("min"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int minC)) continue;
                 if (!int.TryParse((string?)colEl.Attribute("max"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxC)) maxC = minC;
-                if (!double.TryParse((string?)colEl.Attribute("width"), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) || w <= 0.0) continue;
+                if (minC > maxCols || maxC < 1 || maxC < minC) continue;
+                if (!double.TryParse((string?)colEl.Attribute("width"), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) || !double.IsFinite(w) || w <= 0.0) continue;
 
                 int lo = Math.Clamp(minC, 1, maxCols);
                 int hi = Math.Clamp(maxC, lo, maxCols);
@@ -240,7 +240,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         XElement? pageSetUpPr = Desc(wsDoc.Root, "pageSetUpPr");
         string? orientationAttr = (string?)pageSetup?.Attribute("orientation");
         string? paperSizeAttr = (string?)pageSetup?.Attribute("paperSize");
-        bool fitToPageAttr = string.Equals((string?)pageSetUpPr?.Attribute("fitToPage"), "1", StringComparison.Ordinal);
+        bool fitToPageAttr = ParseXsdBoolDefaultFalse((string?)pageSetUpPr?.Attribute("fitToPage"));
         bool hasFitToWidth = int.TryParse((string?)pageSetup?.Attribute("fitToWidth"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ftw) && ftw > 0;
         fitToWidth = fitToPageAttr || hasFitToWidth;
 
@@ -280,7 +280,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         foreach (XElement fEl in Els(El(stylesDoc.Root, "fonts"), "font"))
         {
             string? clr = NormalizeRgbAttr((string?)El(fEl, "color")?.Attribute("rgb"));
-            bool bold = El(fEl, "b") is not null;
+            bool bold = IsSpreadsheetToggleEnabled(El(fEl, "b"));
             fonts.Add((clr, bold));
         }
 
@@ -306,7 +306,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             int fontId = int.TryParse((string?)xfEl.Attribute("fontId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fi) ? fi : -1;
             int fillId = int.TryParse((string?)xfEl.Attribute("fillId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fli) ? fli : -1;
             int numFmtId = int.TryParse((string?)xfEl.Attribute("numFmtId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int nfi) ? nfi : 0;
-            bool applyFill = !string.Equals((string?)xfEl.Attribute("applyFill"), "0", StringComparison.Ordinal);
+            bool applyFill = ParseXsdBoolDefaultTrue((string?)xfEl.Attribute("applyFill"));
 
             (string? fColor, bool fBold) = fontId >= 0 && fontId < fonts.Count ? fonts[fontId] : (null, false);
             string? fillHex = applyFill && fillId >= 2 && fillId < fills.Count ? fills[fillId] : null;
@@ -327,7 +327,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
                 "bottom" => VerticalAlignment.Bottom,
                 _ => null
             };
-            bool wrap = string.Equals((string?)alignEl?.Attribute("wrapText"), "1", StringComparison.Ordinal);
+            bool wrap = ParseXsdBoolDefaultFalse((string?)alignEl?.Attribute("wrapText"));
 
             xfs.Add(new CellXfStyle(fillHex, fColor, fBold, hAlign, vAlign, wrap, numFmtId));
         }
@@ -338,7 +338,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             string? fillHex = NormalizeRgbAttr((string?)El(patEl, "bgColor")?.Attribute("rgb") ?? (string?)El(patEl, "fgColor")?.Attribute("rgb"));
             XElement? fontEl = El(dxf, "font");
             string? fontHex = NormalizeRgbAttr((string?)El(fontEl, "color")?.Attribute("rgb"));
-            bool bold = El(fontEl, "b") is not null;
+            bool bold = IsSpreadsheetToggleEnabled(El(fontEl, "b"));
             dxfs.Add(new DxfFormat(fillHex, fontHex, bold));
         }
 
@@ -392,16 +392,16 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         List<string> formulas = Els(rule, "formula").Select(f => f.Value.Trim()).ToList();
         if (formulas.Count == 0) return;
 
-        bool hasNum1 = double.TryParse(formulas[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double f1);
+        bool hasNum1 = double.TryParse(formulas[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double f1) && double.IsFinite(f1);
         double f2 = 0.0;
-        bool hasNum2 = formulas.Count > 1 && double.TryParse(formulas[1], NumberStyles.Float, CultureInfo.InvariantCulture, out f2);
+        bool hasNum2 = formulas.Count > 1 && double.TryParse(formulas[1], NumberStyles.Float, CultureInfo.InvariantCulture, out f2) && double.IsFinite(f2);
 
         foreach ((int r, int c) in targets)
         {
             if (!cellMap.TryGetValue((r, c), out CellData data)) continue;
             bool match = false;
-            double? numVal = data.NumericValue;
-            if (!numVal.HasValue && double.TryParse(data.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
+            double? numVal = data.NumericValue is { } existingNum && double.IsFinite(existingNum) ? existingNum : null;
+            if (!numVal.HasValue && double.TryParse(data.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed))
                 numVal = parsed;
             if (hasNum1 && numVal is { } v)
             {

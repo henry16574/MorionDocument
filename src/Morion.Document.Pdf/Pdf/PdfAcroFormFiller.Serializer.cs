@@ -97,7 +97,7 @@ public static partial class PdfAcroFormFiller
             case PdfNumber n:
                 sb.Append(n.IsInteger
                     ? n.AsLong.ToString(CultureInfo.InvariantCulture)
-                    : PdfWriterEngine.FormatNum(n.Value));
+                    : FormatPdfReal(n.Value));
                 break;
             case PdfName nm: sb.Append(PdfAcroFormWriter.FormatPdfName(nm.Name)); break;
             case PdfString s:
@@ -124,6 +124,12 @@ public static partial class PdfAcroFormFiller
                 sb.Append(" >>");
                 break;
         }
+    }
+
+    private static string FormatPdfReal(double value)
+    {
+        if (!double.IsFinite(value) || value == 0.0) return "0";
+        return value.ToString("0.############", CultureInfo.InvariantCulture);
     }
 
     private static bool NeedsHexEncoding(byte[] raw)

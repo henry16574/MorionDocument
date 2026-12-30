@@ -247,6 +247,16 @@ public sealed partial class WordDocumentBuilder
             throw new ArgumentOutOfRangeException(nameof(definition), definition.StartAt, "Custom numbering StartAt must be non-negative.");
         }
 
+        if (!double.IsFinite(definition.PictureBulletSizePt) || definition.PictureBulletSizePt <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(definition), definition.PictureBulletSizePt, "Picture bullet size must be a positive finite number.");
+        }
+
+        if (!double.IsFinite(definition.IndentLeftPt) || definition.IndentLeftPt < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(definition), definition.IndentLeftPt, "Custom numbering left indent must be a non-negative finite number.");
+        }
+
         _customNumberings ??= new List<WordResolvedCustomNumbering>(2);
         int abstractId = _nextCustomAbstractNumId++;
         int numId = _nextCustomNumId++;

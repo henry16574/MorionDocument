@@ -641,6 +641,13 @@ public sealed record MermaidDiagramDocument
                 return false;
             }
 
+            if ((XyChart.YAxisMin.HasValue && !double.IsFinite(XyChart.YAxisMin.Value)) ||
+                (XyChart.YAxisMax.HasValue && !double.IsFinite(XyChart.YAxisMax.Value)))
+            {
+                violation = "MERMAID_XYCHART_NON_FINITE_AXIS";
+                return false;
+            }
+
             foreach (MermaidXyChartSeries series in XyChart.Series)
             {
                 if (series is null || series.Values is null || string.IsNullOrWhiteSpace(series.SeriesType))

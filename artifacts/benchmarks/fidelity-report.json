@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T01:48:29.7281051\u002B00:00",
+  "generatedAt": "2026-12-30T19:50:10.7468018\u002B00:00",
   "environment": {
     "os": "Microsoft Windows 10.0.26300",
     "runtime": ".NET 10.0.16",
@@ -19,9 +19,9 @@
       "category": "graphics",
       "target": "A4 150 DPI RGBA32",
       "status": "PASS",
-      "metrics": "Dim=1240x1754 | PSNR=23.31 dB | SSIM=0.9670 | MAE=3.03",
+      "metrics": "Dim=1240x1754 | PSNR=23.31 dB | SSIM=0.9666 | MAE=3.04",
       "psnrDb": 23.31,
-      "ssim": 0.96696
+      "ssim": 0.96661
     },
     {
       "name": "Raster_Dashboard_150Dpi_MorionVsSkia",
@@ -30,23 +30,23 @@
       "status": "PASS",
       "metrics": "Dim=1240x1754 | PSNR=29.86 dB | SSIM=0.9910 | MAE=0.74",
       "psnrDb": 29.86,
-      "ssim": 0.99095
+      "ssim": 0.99104
     },
     {
       "name": "Raster_UnicodeCjk_150Dpi_MorionVsSkia",
       "category": "graphics",
       "target": "A4 150 DPI CJK RGBA32",
       "status": "PASS",
-      "metrics": "Dim=1240x1754 | PSNR=24.80 dB | SSIM=0.9762 | MAE=2.00",
-      "psnrDb": 24.8,
-      "ssim": 0.97618
+      "metrics": "Dim=1240x1754 | PSNR=24.78 dB | SSIM=0.9772 | MAE=2.01",
+      "psnrDb": 24.78,
+      "ssim": 0.97717
     },
     {
       "name": "PixelDiff_Determinism_And_Heatmap",
       "category": "graphics",
       "target": "150 DPI Heatmap PNG",
       "status": "PASS",
-      "metrics": "SelfDiff=0px (PSNR=INF dB, SSIM=1.00000) | PatchedChanged=20521px (0.944%), Heatmap=119999B",
+      "metrics": "SelfDiff=0px (PSNR=INF dB, SSIM=1.00000) | PatchedChanged=18783px (0.864%), Heatmap=120085B",
       "psnrDb": 999,
       "ssim": 1
     },
@@ -64,7 +64,7 @@
       "category": "pdf",
       "target": "1p \u0026 500-row PDFs",
       "status": "PASS",
-      "metrics": "1p chars: Morion=1996/PdfPig=1861 | 500-row chars: Morion=24109/PdfPig=21525",
+      "metrics": "1p chars: Morion=1996/PdfPig=1861 | 500-row chars: Morion=24025/PdfPig=21447",
       "psnrDb": null,
       "ssim": null
     },
@@ -73,7 +73,7 @@
       "category": "pdf",
       "target": "ISO 32000-1 Annex F",
       "status": "PASS",
-      "metrics": "Bytes=16233B | /Linearized=True | ExtractedChars=4759",
+      "metrics": "Bytes=15647B | /Linearized=True | ExtractedChars=4759",
       "psnrDb": null,
       "ssim": null
     },
@@ -154,7 +154,7 @@
       "category": "markdown",
       "target": "Standalone Fluent HTML5",
       "status": "PASS",
-      "metrics": "HtmlChars=7880 | InlineMermaidSvg=True",
+      "metrics": "HtmlChars=7889 | InlineMermaidSvg=True",
       "psnrDb": null,
       "ssim": null
     },
@@ -163,7 +163,7 @@
       "category": "markdown",
       "target": "MD \u003C-\u003E DOCX / XLSX / PPTX",
       "status": "PASS",
-      "metrics": "RevWord=664ch | RevXlsx=236ch | RevPptx=755ch",
+      "metrics": "RevWord=675ch | RevXlsx=245ch | RevPptx=764ch",
       "psnrDb": null,
       "ssim": null
     },
@@ -172,7 +172,7 @@
       "category": "markdown",
       "target": "Word / PDF / PPTX / XLSX Codegen",
       "status": "PASS",
-      "metrics": "C# sizes: Word=2875ch, PDF=4838ch, PPTX=2336ch, XLSX=1402ch",
+      "metrics": "C# sizes: Word=2884ch, PDF=4847ch, PPTX=2345ch, XLSX=1411ch",
       "psnrDb": null,
       "ssim": null
     }
@@ -226,7 +226,7 @@
     {
       "name": "Conformance_CommonMark_Gfm_Mermaid_Security",
       "standard": "CommonMark 0.31 \u002B GitHub Flavored Markdown \u002B Mermaid Vector SVG \u002B XSS Sanitization",
-      "reference": "Morion.Markdown.Core \u0026 OoxmlPackageValidator",
+      "reference": "Morion.Document.Markdown.Core \u0026 OoxmlPackageValidator",
       "vectorsTotal": 6,
       "vectorsPassed": 6,
       "status": "PASS",

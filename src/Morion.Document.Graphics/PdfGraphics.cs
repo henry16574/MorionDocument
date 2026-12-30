@@ -19,6 +19,9 @@ public static class PdfGraphics
 {
     private static readonly SearchValues<char> ForbiddenPrefixChars = SearchValues.Create("/\\:\0");
 
+    /// <summary>釋放光柵化工作區共用池中目前保留的所有離線畫布與緩衝區，供高併發批次結束或記憶體吃緊時即時回收。</summary>
+    public static void ReleasePooledWorkspaces() => GraphicsRenderWorkspacePool.TrimAll();
+
     /// <summary>
     /// 使用 <see cref="MorionPdfRasterizer.Default"/> 將 PDF 頁面非同步光柵化為目標格式影像集合。
     /// </summary>
@@ -115,12 +118,14 @@ public static class PdfGraphics
 
         PdfRasterizationOptions opts = options ?? new PdfRasterizationOptions();
         _ = opts.ComputeTargetPixelSize(595.0, 842.0);
+        string safePrefix = ValidateFileNamePrefix(fileNamePrefix);
+        ct.ThrowIfCancellationRequested();
 
         IPdfPageRasterizer activeRasterizer = MorionDocumentGraphicsBootstrap.PageRasterizer;
         if (opts.Format != PdfRasterImageFormat.Png || activeRasterizer is not MorionPdfRasterizer morionRasterizer)
         {
             return await PdfRasterizationPipeline.SavePagesAsImagesAsync(
-                pdfBytes, outputDirectory, activeRasterizer, opts, fileNamePrefix, ct)
+                pdfBytes, outputDirectory, activeRasterizer, opts, safePrefix, ct)
                 .ConfigureAwait(false);
         }
 
@@ -130,7 +135,6 @@ public static class PdfGraphics
             return [];
 
         string fullDir = Path.GetFullPath(outputDirectory);
-        string safePrefix = ValidateFileNamePrefix(fileNamePrefix);
         Directory.CreateDirectory(fullDir);
         string dirWithSep = fullDir.EndsWith(Path.DirectorySeparatorChar)
             ? fullDir
@@ -223,6 +227,7 @@ public static class PdfGraphics
             try
             {
                 (int leftW, int leftH) = morionRasterizer.RenderSceneToPooledRgba(leftScenes[0], validationOpts, out leftRented, out int leftLen);
+                ct.ThrowIfCancellationRequested();
                 (int rightW, int rightH) = morionRasterizer.RenderSceneToPooledRgba(rightScenes[0], validationOpts, out rightRented, out int rightLen);
 
                 return PdfPixelDiffEngine.ComputeDiffSpan(
@@ -253,6 +258,11 @@ public static class PdfGraphics
 
     private static (byte[] Rgba, int Width, int Height) EnsureRgbaPixels(PdfRasterizedPage page)
     {
+        if (page.ImageBytes is null)
+        {
+            throw new InvalidOperationException($"Custom rasterizer returned null image bytes for format '{page.Format}'.");
+        }
+
         if (page.Format == PdfRasterImageFormat.RawRgba32 &&
             page.WidthPx > 0 && page.HeightPx > 0 &&
             page.ImageBytes.LongLength == (long)page.WidthPx * page.HeightPx * 4L)
@@ -260,12 +270,14 @@ public static class PdfGraphics
             return (page.ImageBytes, page.WidthPx, page.HeightPx);
         }
 
-        if (DocumentGraphicsRegistry.ImageCodecProvider is { } customCodec &&
+        IDocumentImageCodecProvider? customCodec = DocumentGraphicsRegistry.ImageCodecProvider;
+        if (customCodec is not null and not MorionGraphicsImageCodecProvider &&
             customCodec.TryDecode(page.ImageBytes, out DocumentRgbaImage? customDecoded) &&
             customDecoded.Width > 0 && customDecoded.Height > 0 &&
-            customDecoded.RgbaPixels.LongLength >= (long)customDecoded.Width * customDecoded.Height * 4L)
+            customDecoded.RgbaPixels is { } customPixels &&
+            customPixels.LongLength >= (long)customDecoded.Width * customDecoded.Height * 4L)
         {
-            return (customDecoded.RgbaPixels, customDecoded.Width, customDecoded.Height);
+            return (customPixels, customDecoded.Width, customDecoded.Height);
         }
 
         if (ImageCodec.TryDecode(page.ImageBytes, out RgbaImage? decoded, out _))

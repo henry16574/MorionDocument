@@ -60,6 +60,25 @@ internal static partial class SpreadsheetXmlWriter
         return newIdx;
     }
 
+    private static bool HasMultiCellSpill(
+        IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaArea>? spillOrigins)
+    {
+        if (spillOrigins is null || spillOrigins.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (FormulaArea area in spillOrigins.Values)
+        {
+            if (area.RowCount > 1 || area.ColCount > 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static byte[] BuildDirectFastPackage(WorkbookBuilder workbook, string mainContentType)
     {
         int[]? namedRangeLocalIds = null;
@@ -77,6 +96,11 @@ internal static partial class SpreadsheetXmlWriter
 
         IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>? evaluatedFormulas =
             EvaluateBuilderFormulas(workbook, out IReadOnlyDictionary<(string SheetName, int Row1Based, int Column1Based), FormulaArea>? spillOrigins);
+
+        if (HasMultiCellSpill(spillOrigins))
+        {
+            return BuildRichOpcPackage(workbook, mainContentType, evaluatedFormulas, spillOrigins);
+        }
 
         int totalCells = 0;
         for (int i = 0; i < workbook.Sheets.Count; i++)

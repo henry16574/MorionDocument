@@ -137,16 +137,16 @@ internal static partial class WordWaveThreeXmlWriter
             root.Add(WordOoxmlParityXmlWriter.BuildDocumentProtectionElement(protection));
         }
 
-        if (settings?.DefaultTabStopPt is { } tabStopPt && tabStopPt > 0.0)
+        if (settings?.DefaultTabStopPt is { } tabStopPt && double.IsFinite(tabStopPt) && tabStopPt > 0.0)
         {
             root.Add(new XElement(W + "defaultTabStop",
-                new XAttribute(W + "val", OoxmlUnits.PointsToTwips(tabStopPt).ToString(CultureInfo.InvariantCulture))));
+                new XAttribute(W + "val", OoxmlUnits.PointsToTwips(Math.Min(tabStopPt, 100_000_000.0)).ToString(CultureInfo.InvariantCulture))));
         }
 
-        if (settings?.HyphenationZonePt is { } hyphPt && hyphPt >= 0.0)
+        if (settings?.HyphenationZonePt is { } hyphPt && double.IsFinite(hyphPt) && hyphPt >= 0.0)
         {
             root.Add(new XElement(W + "hyphenationZone",
-                new XAttribute(W + "val", OoxmlUnits.PointsToTwips(hyphPt).ToString(CultureInfo.InvariantCulture))));
+                new XAttribute(W + "val", OoxmlUnits.PointsToTwips(Math.Min(hyphPt, 100_000_000.0)).ToString(CultureInfo.InvariantCulture))));
         }
 
         if (hasEvenAndOdd)

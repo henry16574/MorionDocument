@@ -203,7 +203,9 @@ public static class OoxmlFormatCatalog
             || string.Equals(fileName, "vbaData.xml", StringComparison.OrdinalIgnoreCase)
             || string.Equals(fileName, "vbaProjectSignature.bin", StringComparison.OrdinalIgnoreCase)
             || norm.Contains("vbaProject", StringComparison.OrdinalIgnoreCase)
-            || norm.Contains("vbaData.xml", StringComparison.OrdinalIgnoreCase);
+            || norm.Contains("vbaData.xml", StringComparison.OrdinalIgnoreCase)
+            || norm.StartsWith("xl/macrosheets/", StringComparison.OrdinalIgnoreCase)
+            || norm.Contains("/macrosheets/", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsMacroContentType(string? contentType)
@@ -215,7 +217,8 @@ public static class OoxmlFormatCatalog
 
         return contentType.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase)
             || contentType.Contains("vbaProject", StringComparison.OrdinalIgnoreCase)
-            || contentType.Contains("vbaData", StringComparison.OrdinalIgnoreCase);
+            || contentType.Contains("vbaData", StringComparison.OrdinalIgnoreCase)
+            || contentType.Contains("macrosheet", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ReadOnlySpan<char> NormalizeExtensionSpan(string? pathOrExtension)
@@ -225,14 +228,14 @@ public static class OoxmlFormatCatalog
             return ReadOnlySpan<char>.Empty;
         }
 
-        ReadOnlySpan<char> trimmed = pathOrExtension.AsSpan().Trim();
+        ReadOnlySpan<char> trimmed = pathOrExtension.AsSpan().Trim().TrimEnd([' ', '\t', '\r', '\n', '.']);
+        if (trimmed.IsEmpty)
+        {
+            return ReadOnlySpan<char>.Empty;
+        }
+
         if (!trimmed.Contains('/') && !trimmed.Contains('\\') && !trimmed.Contains(':'))
         {
-            if (trimmed[0] == '.')
-            {
-                return trimmed;
-            }
-
             int dot = trimmed.LastIndexOf('.');
             return dot >= 0 ? trimmed[dot..] : trimmed;
         }

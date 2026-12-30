@@ -65,7 +65,7 @@ internal static partial class FormulaDateTimeFunctions
                 new DateTime((int)normYear, normMonth, 1, 0, 0, 0, DateTimeKind.Unspecified),
                 ctx.IsDate1904);
             double serial = firstOfMonth + (day - 1);
-            if (serial < 0.0 || serial > MaxExcelSerial) return FormulaValue.FromError(FormulaValue.NumError);
+            if (serial < 0.0 || serial > GetMaxExcelSerial(ctx.IsDate1904)) return FormulaValue.FromError(FormulaValue.NumError);
             return FormulaValue.FromNumber(serial);
         }, ctx.Options.MaxArrayElements);
     }
@@ -123,9 +123,8 @@ internal static partial class FormulaDateTimeFunctions
             case "YD":
             {
                 int anchorYear = (m1 < m2 || (m1 == m2 && d1 <= d2)) ? y2 : y2 - 1;
-                int clampedDay = Math.Min(d1, DateTime.DaysInMonth(Math.Max(1, anchorYear), m1));
-                DateTime anchor = new(Math.Max(1, anchorYear), m1, Math.Max(1, clampedDay), 0, 0, 0, DateTimeKind.Unspecified);
-                double anchorSerial = SpreadsheetFormulaEvaluator.DateTimeToExcelSerial(anchor, ctx.IsDate1904);
+                int clampedDay = d1 == 0 ? 0 : Math.Min(d1, ExcelDaysInMonth(Math.Max(1, anchorYear), m1, ctx.IsDate1904));
+                double anchorSerial = ExcelDateToSerial(Math.Max(1, anchorYear), m1, clampedDay, ctx.IsDate1904);
                 return FormulaValue.FromNumber(Math.Max(0.0, endSerial - anchorSerial));
             }
             case "MD":
@@ -133,7 +132,7 @@ internal static partial class FormulaDateTimeFunctions
                 if (d2 >= d1) return FormulaValue.FromNumber(d2 - d1);
                 int prevMonth = m2 == 1 ? 12 : m2 - 1;
                 int prevYear = m2 == 1 ? y2 - 1 : y2;
-                int prevMonthDays = DateTime.DaysInMonth(Math.Max(1, prevYear), prevMonth);
+                int prevMonthDays = ExcelDaysInMonth(Math.Max(1, prevYear), prevMonth, ctx.IsDate1904);
                 return FormulaValue.FromNumber(Math.Max(0, prevMonthDays - d1 + d2));
             }
             default:
@@ -250,12 +249,14 @@ internal static partial class FormulaDateTimeFunctions
         {
             return FormulaValue.FromError(FormulaValue.ValueError);
         }
-        if (startSer < 0.0 || endSer < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
+        double maxSerial = GetMaxExcelSerial(ctx.IsDate1904);
+        if (startSer < 0.0 || startSer > maxSerial || endSer < 0.0 || endSer > maxSerial)
+            return FormulaValue.FromError(FormulaValue.NumError);
 
-        int days = european
-            ? CalcDays360Eu(Math.Floor(startSer), Math.Floor(endSer), ctx.IsDate1904)
-            : CalcDays360Us(Math.Floor(startSer), Math.Floor(endSer), ctx.IsDate1904);
-        return FormulaValue.FromNumber(days);
+        bool ok = european
+            ? TryCalcDays360Eu(Math.Floor(startSer), Math.Floor(endSer), ctx.IsDate1904, out int days)
+            : TryCalcDays360Us(Math.Floor(startSer), Math.Floor(endSer), ctx.IsDate1904, out days);
+        return ok ? FormulaValue.FromNumber(days) : FormulaValue.FromError(FormulaValue.NumError);
     }
 
     private static FormulaValue FnEDateOrEoMonth(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args, bool endOfMonth)
@@ -290,7 +291,12 @@ internal static partial class FormulaDateTimeFunctions
             double serial;
             if (item.Kind == FormulaValueKind.Text)
             {
-                if (TryParseExcelTimeString(item.TextValue, out double tf)) serial = tf;
+                if (double.TryParse(item.TextValue.AsSpan().Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double numSerial) &&
+                    double.IsFinite(numSerial))
+                {
+                    serial = numSerial;
+                }
+                else if (TryParseExcelTimeString(item.TextValue, out double tf)) serial = tf;
                 else if (TryParseExcelDateString(item.TextValue, ctx.IsDate1904, includeTime: true, out double ds)) serial = ds;
                 else return FormulaValue.FromError(FormulaValue.ValueError);
             }
@@ -381,7 +387,7 @@ internal static partial class FormulaDateTimeFunctions
             if (rVal.IsError) return rVal;
             if (!TryCoerceDateSerial(dVal, ctx.IsDate1904, out double serial) || !rVal.TryAsNumber(out double rd))
                 return FormulaValue.FromError(FormulaValue.ValueError);
-            if (serial < 0.0 || serial > MaxExcelSerial) return FormulaValue.FromError(FormulaValue.NumError);
+            if (serial < 0.0 || serial > GetMaxExcelSerial(ctx.IsDate1904)) return FormulaValue.FromError(FormulaValue.NumError);
 
             int sun0 = GetExcelDayOfWeekSun0(serial, ctx.IsDate1904);
             int rt = (int)Math.Truncate(rd);
@@ -409,9 +415,9 @@ internal static partial class FormulaDateTimeFunctions
             if (item.IsError) return item;
             if (!TryCoerceDateSerial(item, ctx.IsDate1904, out double serial))
                 return FormulaValue.FromError(FormulaValue.ValueError);
-            if (serial < 0.0 || !SpreadsheetFormulaEvaluator.ExcelSerialToDateTime(serial, ctx.IsDate1904, out DateTime dt))
-                return FormulaValue.FromError(FormulaValue.NumError);
-            return FormulaValue.FromNumber(ISOWeek.GetWeekOfYear(dt));
+            return TryComputeExcelIsoWeekNum(serial, ctx.IsDate1904, out int isoWeek)
+                ? FormulaValue.FromNumber(isoWeek)
+                : FormulaValue.FromError(FormulaValue.NumError);
         }, ctx.Options.MaxArrayElements);
     }
 
@@ -429,11 +435,18 @@ internal static partial class FormulaDateTimeFunctions
             if (rVal.IsError) return rVal;
             if (!TryCoerceDateSerial(dVal, ctx.IsDate1904, out double serial) || !rVal.TryAsNumber(out double rd))
                 return FormulaValue.FromError(FormulaValue.ValueError);
-            if (serial < 0.0 || !SpreadsheetFormulaEvaluator.ExcelSerialToDateTime(serial, ctx.IsDate1904, out DateTime dt))
+            if (serial < 0.0 || !SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(serial, ctx.IsDate1904, out int year, out _, out _))
                 return FormulaValue.FromError(FormulaValue.NumError);
 
-            int rt = (int)Math.Truncate(rd);
-            if (rt == 21) return FormulaValue.FromNumber(ISOWeek.GetWeekOfYear(dt));
+            double rtD = Math.Truncate(rd);
+            if (!double.IsFinite(rtD) || rtD < 1.0 || rtD > 21.0) return FormulaValue.FromError(FormulaValue.NumError);
+            int rt = (int)rtD;
+            if (rt == 21)
+            {
+                return TryComputeExcelIsoWeekNum(serial, ctx.IsDate1904, out int isoWeek)
+                    ? FormulaValue.FromNumber(isoWeek)
+                    : FormulaValue.FromError(FormulaValue.NumError);
+            }
 
             int startDow = rt switch
             {
@@ -448,11 +461,17 @@ internal static partial class FormulaDateTimeFunctions
             };
             if (startDow < 0) return FormulaValue.FromError(FormulaValue.NumError);
 
+            double wholeSerial = Math.Floor(serial);
+            if (!ctx.IsDate1904 && wholeSerial == 0.0)
+            {
+                return FormulaValue.FromNumber(0.0);
+            }
+
             double jan1Serial = SpreadsheetFormulaEvaluator.DateTimeToExcelSerial(
-                new DateTime(dt.Year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified),
+                new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Unspecified),
                 ctx.IsDate1904);
             int jan1Sun0 = GetExcelDayOfWeekSun0(jan1Serial, ctx.IsDate1904);
-            int dayOfYear = (int)(Math.Floor(serial) - Math.Floor(jan1Serial)) + 1;
+            int dayOfYear = (int)(wholeSerial - Math.Floor(jan1Serial)) + 1;
             int offset = (jan1Sun0 - startDow + 7) % 7;
             return FormulaValue.FromNumber((dayOfYear - 1 + offset) / 7 + 1);
         }, ctx.Options.MaxArrayElements);
@@ -474,7 +493,8 @@ internal static partial class FormulaDateTimeFunctions
             return FormulaValue.FromError(FormulaValue.ValueError);
         }
 
-        if (startRaw < 0.0 || startRaw > MaxExcelSerial || endRaw < 0.0 || endRaw > MaxExcelSerial)
+        double maxSerial = GetMaxExcelSerial(ctx.IsDate1904);
+        if (startRaw < 0.0 || startRaw > maxSerial || endRaw < 0.0 || endRaw > maxSerial)
             return FormulaValue.FromError(FormulaValue.NumError);
         int startDay = (int)Math.Floor(startRaw);
         int endDay = (int)Math.Floor(endRaw);
@@ -539,9 +559,10 @@ internal static partial class FormulaDateTimeFunctions
         if (!TryCoerceDateSerial(sv, ctx.IsDate1904, out double startRaw) || !dv.TryAsNumber(out double deltaD))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
-        if (startRaw < 0.0 || startRaw > MaxExcelSerial) return FormulaValue.FromError(FormulaValue.NumError);
+        double maxSerial = GetMaxExcelSerial(ctx.IsDate1904);
+        if (startRaw < 0.0 || startRaw > maxSerial) return FormulaValue.FromError(FormulaValue.NumError);
         double truncatedDelta = Math.Truncate(deltaD);
-        if (Math.Abs(truncatedDelta) > MaxExcelSerial * 7.0) return FormulaValue.FromError(FormulaValue.NumError);
+        if (Math.Abs(truncatedDelta) > maxSerial * 7.0) return FormulaValue.FromError(FormulaValue.NumError);
 
         int current = (int)Math.Floor(startRaw);
         long remaining = (long)truncatedDelta;
@@ -569,10 +590,11 @@ internal static partial class FormulaDateTimeFunctions
 
         int step = remaining > 0 ? 1 : -1;
         long stepsLeft = Math.Abs(remaining);
+        int maxSerialInt = (int)maxSerial;
         while (stepsLeft > 0)
         {
             current += step;
-            if (current < 0 || current > (int)MaxExcelSerial) return FormulaValue.FromError(FormulaValue.NumError);
+            if (current < 0 || current > maxSerialInt) return FormulaValue.FromError(FormulaValue.NumError);
             if (IsWeekendDay(current, weekendMask, ctx.IsDate1904)) continue;
             if (holidays is not null && holidays.Contains(current)) continue;
             stepsLeft--;
@@ -604,8 +626,12 @@ internal static partial class FormulaDateTimeFunctions
         {
             return FormulaValue.FromError(FormulaValue.ValueError);
         }
-        if (sSer < 0.0 || eSer < 0.0) return FormulaValue.FromError(FormulaValue.NumError);
+        double maxSerial = GetMaxExcelSerial(ctx.IsDate1904);
+        if (sSer < 0.0 || sSer > maxSerial || eSer < 0.0 || eSer > maxSerial)
+            return FormulaValue.FromError(FormulaValue.NumError);
 
-        return FormulaValue.FromNumber(CalcYearFrac(Math.Floor(sSer), Math.Floor(eSer), basis, ctx.IsDate1904));
+        return TryCalcYearFrac(Math.Floor(sSer), Math.Floor(eSer), basis, ctx.IsDate1904, out double yf)
+            ? FormulaValue.FromNumber(yf)
+            : FormulaValue.FromError(FormulaValue.NumError);
     }
 }

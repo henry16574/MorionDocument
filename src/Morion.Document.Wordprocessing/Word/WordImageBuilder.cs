@@ -88,10 +88,18 @@ public sealed class WordImageBuilder
         }
     }
 
+    private static void ValidatePositiveFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || !(value > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Dimension must be a positive finite number.");
+        }
+    }
+
     /// <summary>Sets the maximum image width in inches while preserving aspect ratio.</summary>
     public WordImageBuilder MaxWidthInches(double maxWidthInches)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
+        ValidatePositiveFinite(maxWidthInches, nameof(maxWidthInches));
         MaxWidthInchesValue = maxWidthInches;
         return this;
     }
@@ -99,7 +107,7 @@ public sealed class WordImageBuilder
     /// <summary>Sets an explicit image width in inches.</summary>
     public WordImageBuilder WidthInches(double widthInches)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthInches);
+        ValidatePositiveFinite(widthInches, nameof(widthInches));
         WidthInchesValue = widthInches;
         return this;
     }
@@ -107,7 +115,7 @@ public sealed class WordImageBuilder
     /// <summary>Sets an explicit image height in inches.</summary>
     public WordImageBuilder HeightInches(double heightInches)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInches);
+        ValidatePositiveFinite(heightInches, nameof(heightInches));
         HeightInchesValue = heightInches;
         return this;
     }

@@ -207,11 +207,14 @@ internal static class MermaidSequenceAndClassErParser
                 bool opensBlock = rest.EndsWith('{');
                 string classHeader = opensBlock ? rest[..^1].Trim() : rest;
                 string classId = ExtractClassName(classHeader, out string displayLabel);
-                UpsertClassNode(nodesById, nodeOrder, classId, displayLabel, currentNamespaceId, namespaceNodeIds);
-                if (opensBlock)
+                if (!string.IsNullOrWhiteSpace(classId))
                 {
-                    currentClassId = classId;
-                    currentMembers.Clear();
+                    UpsertClassNode(nodesById, nodeOrder, classId, displayLabel, currentNamespaceId, namespaceNodeIds);
+                    if (opensBlock)
+                    {
+                        currentClassId = classId;
+                        currentMembers.Clear();
+                    }
                 }
 
                 continue;
@@ -240,6 +243,16 @@ internal static class MermaidSequenceAndClassErParser
             }
 
             diagnostics.Add($"MERMAID_CLASS_UNPARSED: {trimmed}");
+        }
+
+        if (currentClassId is not null && currentMembers.Count > 0)
+        {
+            AppendClassMembers(nodesById, currentClassId, currentMembers);
+        }
+
+        if (currentNamespaceId is not null)
+        {
+            subgraphs.Add(new MermaidSubgraph(currentNamespaceId, currentNamespaceId, namespaceNodeIds.ToList()));
         }
 
         List<MermaidNode> orderedNodes = nodeOrder.Select(id => nodesById[id]).ToList();
@@ -324,6 +337,11 @@ internal static class MermaidSequenceAndClassErParser
             {
                 diagnostics.Add($"MERMAID_ER_UNPARSED: {trimmed}");
             }
+        }
+
+        if (currentEntity is not null && currentAttributes.Count > 0)
+        {
+            AppendClassMembers(nodesById, currentEntity, currentAttributes);
         }
 
         List<MermaidNode> orderedNodes = nodeOrder.Select(id => nodesById[id]).ToList();
@@ -441,9 +459,9 @@ internal static class MermaidSequenceAndClassErParser
             return true;
         }
 
-        if (trimmed.StartsWith("else", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.StartsWith("and", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.StartsWith("option", StringComparison.OrdinalIgnoreCase))
+        if (IsKeywordToken(trimmed, "else") ||
+            IsKeywordToken(trimmed, "and") ||
+            IsKeywordToken(trimmed, "option"))
         {
             if (stack.Count > 0)
             {
@@ -661,7 +679,7 @@ internal static class MermaidSequenceAndClassErParser
 
         foreach ((string op, MermaidEdgeLineStyle style, MermaidArrowHead src, MermaidArrowHead dst) in ops)
         {
-            int idx = relationPart.IndexOf(op, StringComparison.Ordinal);
+            int idx = FindClassRelationOperator(relationPart, op);
             if (idx <= 0)
             {
                 continue;
@@ -682,6 +700,47 @@ internal static class MermaidSequenceAndClassErParser
         }
 
         return false;
+    }
+
+    private static bool IsKeywordToken(string trimmed, string keyword) =>
+        trimmed.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)
+        && (trimmed.Length == keyword.Length || char.IsWhiteSpace(trimmed[keyword.Length]));
+
+    private static int FindClassRelationOperator(string relationPart, string op)
+    {
+        bool startsWithLetter = char.IsAsciiLetter(op[0]);
+        bool endsWithLetter = char.IsAsciiLetter(op[^1]);
+        bool inQuotes = false;
+        int limit = relationPart.Length - op.Length;
+
+        for (int i = 0; i <= limit; i++)
+        {
+            if (relationPart[i] == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (inQuotes || i == 0)
+            {
+                continue;
+            }
+
+            if (!relationPart.AsSpan(i, op.Length).SequenceEqual(op))
+            {
+                continue;
+            }
+
+            bool leftBoundaryOk = !startsWithLetter || !(char.IsLetterOrDigit(relationPart[i - 1]) || relationPart[i - 1] == '_');
+            int after = i + op.Length;
+            bool rightBoundaryOk = !endsWithLetter || after >= relationPart.Length || !(char.IsLetterOrDigit(relationPart[after]) || relationPart[after] == '_');
+            if (leftBoundaryOk && rightBoundaryOk)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private static void ParseClassOperandAndCardinality(string side, bool isLeft, out string classId, out string? cardinality)

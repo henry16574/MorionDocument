@@ -5,7 +5,7 @@ Shared **.NET 10 NativeAOT** Open XML infrastructure for Word, PowerPoint, and E
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.OoxmlCommon --version 1.0.0
+dotnet add package Morion.Document.OoxmlCommon --version 1.1.0
 ```
 
 - **Dependencies**: `Morion.Document.Core` only (`0` external NuGet packages; `Core` + `OoxmlCommon` **`813.0 KB`**)

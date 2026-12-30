@@ -16,42 +16,57 @@ internal static class MermaidExtraChartsLayoutEngine
             return MermaidLayoutEngine.CreateUnknownFallback(doc.RawSource, doc.Title, options) with { Kind = MermaidDiagramKind.Mindmap };
         }
 
-        var subtreeHeights = new Dictionary<string, double>(StringComparer.Ordinal);
-        var nodeSizes = new Dictionary<string, (double W, double H)>(StringComparer.Ordinal);
+        var subtreeHeights = new Dictionary<MermaidMindmapNode, double>(ReferenceEqualityComparer.Instance);
+        var nodeSizes = new Dictionary<MermaidMindmapNode, (double W, double H)>(ReferenceEqualityComparer.Instance);
         double vGap = Math.Max(16, options.VerticalGap * 0.45);
         double hGap = Math.Max(36, options.HorizontalGap * 0.85);
 
-        double MeasureSubtree(MermaidMindmapNode node)
+        // 迭代式後序量測子樹高度，避免深層心智圖造成堆疊溢位，並以物件參照為鍵防重複 ID 碰撞。
+        var measureStack = new Stack<(MermaidMindmapNode Node, bool Expanded)>();
+        measureStack.Push((model.Root, false));
+        while (measureStack.Count > 0)
         {
-            (double tw, double th) = MermaidLayoutEngine.MeasureText(node.Label, options.FontSize);
-            double w = Math.Max(72, tw + (options.NodePaddingX * 2));
-            double h = Math.Max(34, th + (options.NodePaddingY * 1.6));
-            if (node.Shape == MermaidNodeShape.Circle)
+            (MermaidMindmapNode node, bool expanded) = measureStack.Pop();
+            if (!expanded)
             {
-                double d = Math.Max(w, h) + 8;
-                w = d; h = d;
-            }
+                (double tw, double th) = MermaidLayoutEngine.MeasureText(node.Label, options.FontSize);
+                double w = Math.Max(72, tw + (options.NodePaddingX * 2));
+                double h = Math.Max(34, th + (options.NodePaddingY * 1.6));
+                if (node.Shape == MermaidNodeShape.Circle)
+                {
+                    double d = Math.Max(w, h) + 8;
+                    w = d; h = d;
+                }
 
-            nodeSizes[node.Id] = (w, h);
-            if (node.Children.Count == 0)
+                nodeSizes[node] = (w, h);
+                measureStack.Push((node, true));
+                for (int i = node.Children.Count - 1; i >= 0; i--)
+                {
+                    measureStack.Push((node.Children[i], false));
+                }
+            }
+            else
             {
-                subtreeHeights[node.Id] = h;
-                return h;
-            }
+                double h = nodeSizes[node].H;
+                if (node.Children.Count == 0)
+                {
+                    subtreeHeights[node] = h;
+                }
+                else
+                {
+                    double sum = 0;
+                    for (int i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0) sum += vGap;
+                        sum += subtreeHeights[node.Children[i]];
+                    }
 
-            double sum = 0;
-            for (int i = 0; i < node.Children.Count; i++)
-            {
-                if (i > 0) sum += vGap;
-                sum += MeasureSubtree(node.Children[i]);
+                    subtreeHeights[node] = Math.Max(h, sum);
+                }
             }
-
-            double total = Math.Max(h, sum);
-            subtreeHeights[node.Id] = total;
-            return total;
         }
 
-        double rootTreeH = MeasureSubtree(model.Root);
+        double rootTreeH = subtreeHeights[model.Root];
         double titleReserve = string.IsNullOrWhiteSpace(doc.Title) ? 0 : 32;
         var shapes = new List<MermaidLayoutShape>();
         var connectors = new List<MermaidLayoutConnector>();
@@ -59,10 +74,14 @@ internal static class MermaidExtraChartsLayoutEngine
         double maxX = 0;
         int edgeSeq = 0;
 
-        void PlaceNode(MermaidMindmapNode node, double leftX, double topY, int branchColorIdx)
+        // 迭代式前序擺放節點，維持與遞迴完全相同之幾何座標與順序。
+        var placeStack = new Stack<(MermaidMindmapNode Node, double LeftX, double TopY, int BranchColorIdx)>();
+        placeStack.Push((model.Root, 24, 24 + titleReserve, 0));
+        while (placeStack.Count > 0)
         {
-            (double w, double h) = nodeSizes[node.Id];
-            double boxY = topY + ((subtreeHeights[node.Id] - h) * 0.5);
+            (MermaidMindmapNode node, double leftX, double topY, int branchColorIdx) = placeStack.Pop();
+            (double w, double h) = nodeSizes[node];
+            double boxY = topY + ((subtreeHeights[node] - h) * 0.5);
             double cx = leftX + (w * 0.5);
             double cy = boxY + (h * 0.5);
             maxX = Math.Max(maxX, leftX + w);
@@ -87,12 +106,14 @@ internal static class MermaidExtraChartsLayoutEngine
             texts.Add(new MermaidLayoutText(node.Label, cx, cy, options.FontSize, MermaidTextAnchor.Middle, node.Depth == 0, MermaidLayoutEngine.TokenText));
 
             double childTop = topY;
+            var childJobs = node.Children.Count > 0
+                ? new (MermaidMindmapNode Child, double LeftX, double TopY, int ColorIdx)[node.Children.Count]
+                : [];
             for (int i = 0; i < node.Children.Count; i++)
             {
                 MermaidMindmapNode child = node.Children[i];
                 int cIdx = node.Depth == 0 ? i : branchColorIdx;
-                double cH = subtreeHeights[child.Id];
-                (_, double ch) = nodeSizes[child.Id];
+                double cH = subtreeHeights[child];
                 double childLeftX = leftX + w + hGap;
                 double childCenterY = childTop + (cH * 0.5);
                 double midX = (leftX + w + childLeftX) * 0.5;
@@ -105,13 +126,15 @@ internal static class MermaidExtraChartsLayoutEngine
                     MermaidArrowHead.None,
                     StrokeToken: MermaidLayoutEngine.SeriesTokens[cIdx % MermaidLayoutEngine.SeriesTokens.Length]));
 
-                PlaceNode(child, childLeftX, childTop, cIdx);
+                childJobs[i] = (child, childLeftX, childTop, cIdx);
                 childTop += cH + vGap;
-                _ = ch;
+            }
+
+            for (int i = childJobs.Length - 1; i >= 0; i--)
+            {
+                placeStack.Push(childJobs[i]);
             }
         }
-
-        PlaceNode(model.Root, 24, 24 + titleReserve, 0);
         double totalW = maxX + 28;
         double totalH = rootTreeH + 48 + titleReserve;
 
@@ -165,8 +188,10 @@ internal static class MermaidExtraChartsLayoutEngine
             texts.Add(new MermaidLayoutText(title, totalW * 0.5, 22, options.FontSize + 2, MermaidTextAnchor.Middle, true, MermaidLayoutEngine.TokenText));
         }
 
-        double firstCenterX = 24 + (colW * 0.5);
-        double lastCenterX = 24 + ((model.Entries.Count - 1) * (colW + gapX)) + (colW * 0.5);
+        double firstCenterX = model.Entries.Count == 1 ? 24 : 24 + (colW * 0.5);
+        double lastCenterX = model.Entries.Count == 1
+            ? 24 + colW
+            : 24 + ((model.Entries.Count - 1) * (colW + gapX)) + (colW * 0.5);
         connectors.Add(new MermaidLayoutConnector(
             "timeline_spine",
             [new MermaidPoint(firstCenterX, spineY), new MermaidPoint(lastCenterX, spineY)],
@@ -251,7 +276,16 @@ internal static class MermaidExtraChartsLayoutEngine
         var texts = new List<MermaidLayoutText>();
 
         double titleReserve = string.IsNullOrWhiteSpace(doc.Title) ? 0 : 32;
-        double leftLabelW = 96;
+        double maxBranchW = MermaidLayoutEngine.MeasureText(model.MainBranchName, options.FontSize - 0.5).Width;
+        foreach (MermaidGitGraphOperation op in model.Operations)
+        {
+            if (!string.IsNullOrWhiteSpace(op.Branch))
+            {
+                maxBranchW = Math.Max(maxBranchW, MermaidLayoutEngine.MeasureText(op.Branch, options.FontSize - 0.5).Width);
+            }
+        }
+
+        double leftLabelW = Math.Max(96, maxBranchW + 24);
         double startX = 24 + leftLabelW;
         double stepX = 72;
         double topY = 36 + titleReserve;
@@ -537,7 +571,11 @@ internal static class MermaidExtraChartsLayoutEngine
 
         string? title = model.Title ?? doc.Title;
         double titleReserve = string.IsNullOrWhiteSpace(title) ? 0 : 34;
-        double plotX = 56;
+        double yLabelFont = Math.Max(10, options.FontSize - 1);
+        double maxYAxisLabelW = Math.Max(
+            MermaidLayoutEngine.MeasureText(model.YAxisTop, yLabelFont).Width,
+            MermaidLayoutEngine.MeasureText(model.YAxisBottom, yLabelFont).Width);
+        double plotX = Math.Max(56, maxYAxisLabelW + 20);
         double plotY = 38 + titleReserve;
         double plotSize = 340;
         double half = plotSize * 0.5;
@@ -634,9 +672,23 @@ internal static class MermaidExtraChartsLayoutEngine
         double titleReserve = string.IsNullOrWhiteSpace(title) ? 0 : 34;
 
         int categoryCount = Math.Max(model.XAxisLabels.Count, model.Series.Count > 0 ? model.Series.Max(s => s.Values.Count) : 1);
-        double minVal = model.YAxisMin ?? Math.Min(0, model.Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Min());
-        double maxVal = model.YAxisMax ?? Math.Max(1, model.Series.SelectMany(s => s.Values).DefaultIfEmpty(10).Max());
-        if (maxVal <= minVal) maxVal = minVal + 1;
+        double dataMin = model.Series.SelectMany(s => s.Values).Where(double.IsFinite).DefaultIfEmpty(0).Min();
+        double dataMax = model.Series.SelectMany(s => s.Values).Where(double.IsFinite).DefaultIfEmpty(10).Max();
+        double minVal = model.YAxisMin is double ym && double.IsFinite(ym) ? ym : Math.Min(0, dataMin);
+        double maxVal = model.YAxisMax is double yx && double.IsFinite(yx) ? yx : Math.Max(1, dataMax);
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            minVal = double.IsFinite(minVal) ? minVal : 0;
+            maxVal = minVal + 1;
+        }
+
+        double valueSpan = maxVal - minVal;
+        if (!double.IsFinite(valueSpan) || valueSpan <= 0)
+        {
+            minVal = 0;
+            maxVal = 1;
+            valueSpan = 1;
+        }
 
         double plotX = 72;
         double plotY = 30 + titleReserve;
@@ -663,7 +715,7 @@ internal static class MermaidExtraChartsLayoutEngine
         {
             double frac = t / 4.0;
             double gy = plotY + plotH - (frac * plotH);
-            double v = minVal + (frac * (maxVal - minVal));
+            double v = minVal + (frac * valueSpan);
             if (t > 0)
             {
                 connectors.Add(new MermaidLayoutConnector($"xy_grid_{t}", [new MermaidPoint(plotX, gy), new MermaidPoint(plotX + plotW, gy)], MermaidEdgeLineStyle.Dotted, MermaidArrowHead.None, MermaidArrowHead.None, StrokeToken: MermaidLayoutEngine.TokenGroupBorder));
@@ -689,7 +741,8 @@ internal static class MermaidExtraChartsLayoutEngine
             var linePts = new List<MermaidPoint>(series.Values.Count);
             for (int i = 0; i < series.Values.Count; i++)
             {
-                double norm = (series.Values[i] - minVal) / (maxVal - minVal);
+                double norm = (series.Values[i] - minVal) / valueSpan;
+                if (!double.IsFinite(norm)) norm = 0;
                 double cx = plotX + ((i + 0.5) * slotW);
                 double py = plotY + plotH - (Math.Clamp(norm, 0, 1) * plotH);
 

@@ -131,7 +131,7 @@ public sealed class SlideTextBoxBuilder
     }
 
     /// <summary>Sets the text font size in points.</summary>
-    public SlideTextBoxBuilder FontSize(double pt) { FontSizePtValue = pt; return this; }
+    public SlideTextBoxBuilder FontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); FontSizePtValue = pt; return this; }
     /// <summary>Sets bold styling.</summary>
     public SlideTextBoxBuilder Bold(bool bold = true) { IsBold = bold; return this; }
     /// <summary>Sets italic styling.</summary>
@@ -149,9 +149,9 @@ public sealed class SlideTextBoxBuilder
     /// <summary>Sets solid background fill color.</summary>
     public SlideTextBoxBuilder Fill(string hex) { FillColorHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Sets border color and width.</summary>
-    public SlideTextBoxBuilder Border(string hex, double widthPt = 1.0) { BorderColorHex = DocumentColor.NormalizeHex(hex); BorderWidthPtValue = widthPt; return this; }
+    public SlideTextBoxBuilder Border(string hex, double widthPt = 1.0) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(widthPt); BorderColorHex = DocumentColor.NormalizeHex(hex); BorderWidthPtValue = widthPt; return this; }
     /// <summary>Sets corner radius in points.</summary>
-    public SlideTextBoxBuilder CornerRadiusPt(double pt) { CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
+    public SlideTextBoxBuilder CornerRadiusPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinite(pt); CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
     /// <summary>Sets horizontal text alignment.</summary>
     public SlideTextBoxBuilder Align(TextAlignment align) { Alignment = align; return this; }
     /// <summary>Sets vertical text alignment.</summary>
@@ -173,12 +173,14 @@ public sealed class SlideTextBoxBuilder
     /// <summary>Sets language tag.</summary>
     public SlideTextBoxBuilder Language(string lang) { LanguageCode = lang; return this; }
     /// <summary>Sets line spacing multiple.</summary>
-    public SlideTextBoxBuilder LineSpacing(double multiple) { LineSpacingMultiple = multiple; return this; }
+    public SlideTextBoxBuilder LineSpacing(double multiple) { PresentationTypographyHelper.ThrowIfNotFinitePositive(multiple); LineSpacingMultiple = multiple; return this; }
     /// <summary>Sets space after paragraph in points.</summary>
-    public SlideTextBoxBuilder SpaceAfterPt(double pt) { SpaceAfterPtValue = pt; return this; }
+    public SlideTextBoxBuilder SpaceAfterPt(double pt) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(pt); SpaceAfterPtValue = pt; return this; }
     /// <summary>Sets text box horizontal and vertical padding in inches.</summary>
     public SlideTextBoxBuilder PaddingInches(double horizontal, double vertical)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(horizontal);
+        PresentationTypographyHelper.ThrowIfNotFinite(vertical);
         HorizontalPaddingInches = Math.Max(0.0, horizontal);
         VerticalPaddingInches = Math.Max(0.0, vertical);
         return this;
@@ -189,7 +191,7 @@ public sealed class SlideTextBoxBuilder
     /// <summary>Sets explicit autofit mode (<c>normAutofit</c>, <c>spAutoFit</c>, <c>noAutofit</c>).</summary>
     public SlideTextBoxBuilder AutoFitMode(SlideTextAutoFitMode mode) { AutoFitModeOverride = mode; AutoFitEnabled = mode == SlideTextAutoFitMode.Normal; return this; }
     /// <summary>Sets clockwise rotation in degrees.</summary>
-    public SlideTextBoxBuilder Rotation(double degrees) { RotationDegrees = degrees; return this; }
+    public SlideTextBoxBuilder Rotation(double degrees) { PresentationTypographyHelper.ThrowIfNotFinite(degrees); RotationDegrees = degrees; return this; }
     /// <summary>Sets horizontal flip.</summary>
     public SlideTextBoxBuilder FlipHorizontal(bool flip = true) { FlipHorizontalValue = flip; return this; }
     /// <summary>Sets vertical flip.</summary>
@@ -267,7 +269,7 @@ public sealed class SlideTextBoxBuilder
     /// <summary>Adds a paragraph tab stop (<c>a:tabLst/a:tab</c>).</summary>
     public SlideTextBoxBuilder AddTabStop(double positionInches, DrawingTabAlignment alignment = DrawingTabAlignment.Left)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(positionInches);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(positionInches);
         (TabStops ??= []).Add(new DrawingTabStop(positionInches, alignment));
         return this;
     }
@@ -279,14 +281,14 @@ public sealed class SlideTextBoxBuilder
     public SlideTextBoxBuilder Caps(DrawingTextCaps caps) { (RunExtraFormatting ??= new DrawingRunExtraFormatting()).Capitalization = caps; return this; }
 
     /// <summary>Sets run character spacing in points (<c>a:rPr/@spc</c>).</summary>
-    public SlideTextBoxBuilder CharacterSpacingPt(double pt) { (RunExtraFormatting ??= new DrawingRunExtraFormatting()).CharacterSpacingPt = pt; return this; }
+    public SlideTextBoxBuilder CharacterSpacingPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinite(pt); (RunExtraFormatting ??= new DrawingRunExtraFormatting()).CharacterSpacingPt = pt; return this; }
 
     /// <summary>Sets custom underline line color and optional width (<c>a:uLn</c>).</summary>
     public SlideTextBoxBuilder UnderlineLine(string colorHex, double? widthPt = null)
     {
         DrawingRunExtraFormatting fmt = RunExtraFormatting ??= new DrawingRunExtraFormatting();
         fmt.UnderlineLineColorHex = DocumentColor.NormalizeHex(colorHex);
-        if (widthPt.HasValue) fmt.UnderlineLineWidthPt = Math.Max(0.25, widthPt.Value);
+        if (widthPt.HasValue) { PresentationTypographyHelper.ThrowIfNotFinite(widthPt.Value); fmt.UnderlineLineWidthPt = Math.Max(0.25, widthPt.Value); }
         return this;
     }
 
@@ -348,7 +350,7 @@ public sealed class SlideBulletsBuilder
         AutoFitModeOverride.HasValue;
 
     /// <summary>Sets font size in points.</summary>
-    public SlideBulletsBuilder FontSize(double pt) { FontSizePtValue = pt; return this; }
+    public SlideBulletsBuilder FontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); FontSizePtValue = pt; return this; }
     /// <summary>Sets item text color.</summary>
     public SlideBulletsBuilder Color(string hex) { TextColorHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Sets character bullet glyph (<c>a:buChar</c>).</summary>
@@ -381,18 +383,20 @@ public sealed class SlideBulletsBuilder
     /// <summary>Sets bullet color.</summary>
     public SlideBulletsBuilder BulletColor(string hex) { BulletColorHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Sets space after each item in points.</summary>
-    public SlideBulletsBuilder SpaceAfterPt(double pt) { SpaceAfterPtValue = pt; return this; }
+    public SlideBulletsBuilder SpaceAfterPt(double pt) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(pt); SpaceAfterPtValue = pt; return this; }
     /// <summary>Sets line spacing multiple.</summary>
-    public SlideBulletsBuilder LineSpacing(double multiple) { LineSpacingMultiple = Math.Max(1.0, multiple); return this; }
+    public SlideBulletsBuilder LineSpacing(double multiple) { PresentationTypographyHelper.ThrowIfNotFinite(multiple); LineSpacingMultiple = Math.Max(1.0, multiple); return this; }
     /// <summary>Sets background fill color.</summary>
     public SlideBulletsBuilder Fill(string hex) { FillColorHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Sets border color and width.</summary>
-    public SlideBulletsBuilder Border(string hex, double widthPt = 1.0) { BorderColorHex = DocumentColor.NormalizeHex(hex); BorderWidthPtValue = widthPt; return this; }
+    public SlideBulletsBuilder Border(string hex, double widthPt = 1.0) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(widthPt); BorderColorHex = DocumentColor.NormalizeHex(hex); BorderWidthPtValue = widthPt; return this; }
     /// <summary>Sets corner radius in points.</summary>
-    public SlideBulletsBuilder CornerRadiusPt(double pt) { CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
+    public SlideBulletsBuilder CornerRadiusPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinite(pt); CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
     /// <summary>Sets internal padding in inches.</summary>
     public SlideBulletsBuilder PaddingInches(double horizontal, double vertical)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(horizontal);
+        PresentationTypographyHelper.ThrowIfNotFinite(vertical);
         HorizontalPaddingInches = Math.Max(0.0, horizontal);
         VerticalPaddingInches = Math.Max(0.0, vertical);
         return this;
@@ -511,6 +515,7 @@ public sealed class SlideShapeBuilder
     /// <summary>Sets a two-stop linear gradient fill (<c>a:gradFill</c>).</summary>
     public SlideShapeBuilder GradientFill(string startHex, string endHex, double angleDegrees = 90.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(angleDegrees);
         GradientFillSpec = new SlideGradientFillSpec(
             [(0.0, DocumentColor.NormalizeHex(startHex)), (100.0, DocumentColor.NormalizeHex(endHex))],
             angleDegrees);
@@ -524,10 +529,12 @@ public sealed class SlideShapeBuilder
     public SlideShapeBuilder GradientFill(IReadOnlyList<(double PositionPercent, string ColorHex)> stops, double angleDegrees = 90.0)
     {
         ArgumentNullException.ThrowIfNull(stops);
+        PresentationTypographyHelper.ThrowIfNotFinite(angleDegrees);
         if (stops.Count < 2) throw new ArgumentException("At least two gradient stops are required.", nameof(stops));
         var normalized = new List<(double, string)>(stops.Count);
         foreach ((double pos, string hex) in stops)
         {
+            PresentationTypographyHelper.ThrowIfNotFinite(pos);
             normalized.Add((Math.Clamp(pos, 0.0, 100.0), DocumentColor.NormalizeHex(hex)));
         }
 
@@ -589,6 +596,7 @@ public sealed class SlideShapeBuilder
     /// <summary>Sets shape outline border color and width.</summary>
     public SlideShapeBuilder Border(string hex, double widthPt = 1.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(widthPt);
         BorderColorHex = DocumentColor.NormalizeHex(hex);
         BorderWidthPtValue = widthPt;
         return this;
@@ -666,9 +674,9 @@ public sealed class SlideShapeBuilder
     }
 
     /// <summary>Sets rounded rectangle corner radius in points.</summary>
-    public SlideShapeBuilder CornerRadiusPt(double pt) { CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
+    public SlideShapeBuilder CornerRadiusPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinite(pt); CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
     /// <summary>Sets clockwise rotation in degrees (<c>a:xfrm/@rot</c>).</summary>
-    public SlideShapeBuilder Rotation(double degrees) { RotationDegrees = degrees; return this; }
+    public SlideShapeBuilder Rotation(double degrees) { PresentationTypographyHelper.ThrowIfNotFinite(degrees); RotationDegrees = degrees; return this; }
     /// <summary>Sets horizontal flip (<c>a:xfrm/@flipH</c>).</summary>
     public SlideShapeBuilder FlipHorizontal(bool flip = true) { FlipHorizontalValue = flip; return this; }
     /// <summary>Sets vertical flip (<c>a:xfrm/@flipV</c>).</summary>
@@ -687,6 +695,7 @@ public sealed class SlideShapeBuilder
     /// <summary>Sets label text inside the shape.</summary>
     public SlideShapeBuilder Text(string text, string? colorHex = null, double fontSizePt = 14.0, bool bold = false)
     {
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(fontSizePt);
         TextValue = text;
         if (!string.IsNullOrEmpty(colorHex)) TextColorHex = DocumentColor.NormalizeHex(colorHex);
         FontSizePtValue = fontSizePt;
@@ -861,7 +870,7 @@ public sealed class SlideTableBuilder
     public SlideTableBuilder RowHeight(int rowIndex, double heightInches)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(rowIndex);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(heightInches);
         (RowHeightsInches ??= new Dictionary<int, double>())[rowIndex] = heightInches;
         return this;
     }
@@ -870,7 +879,8 @@ public sealed class SlideTableBuilder
     public SlideTableBuilder TableStyleId(string styleGuid)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(styleGuid);
-        TableStyleGuid = styleGuid.Trim();
+        string sanitized = OoxmlXmlSecurity.StripInvalidXmlChars(styleGuid).Trim();
+        TableStyleGuid = sanitized.Length > 0 ? sanitized : null;
         return this;
     }
 
@@ -899,7 +909,7 @@ public sealed class SlideTableBuilder
     /// <summary>Sets header row text color.</summary>
     public SlideTableBuilder HeaderTextColor(string hex) { HeaderTextHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Sets default font size in points.</summary>
-    public SlideTableBuilder FontSize(double pt) { FontSizePtValue = pt; return this; }
+    public SlideTableBuilder FontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); FontSizePtValue = pt; return this; }
     /// <summary>Sets default grid border color.</summary>
     public SlideTableBuilder BorderColor(string hex) { BorderColorHex = DocumentColor.NormalizeHex(hex); return this; }
 
@@ -907,6 +917,7 @@ public sealed class SlideTableBuilder
     public SlideTableBuilder ColumnWidthsPercent(params double[] percents)
     {
         ArgumentNullException.ThrowIfNull(percents);
+        foreach (double p in percents) PresentationTypographyHelper.ThrowIfNotFinite(p);
         ColumnWidthPercents = percents.Length == 0 ? null : [.. percents];
         return this;
     }

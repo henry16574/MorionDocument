@@ -81,61 +81,83 @@ internal static class PresentationPlaceholderResolver
 
     /// <summary>
     /// Resolves the theme color map for a specific slide, preferring the theme attached to its
-    /// <c>slideMaster</c> and honoring that master's <c>p:clrMap</c> (and optional slide <c>p:clrMapOvr</c>).
+    /// <c>slideMaster</c> and honoring layout/slide <c>themeOverride</c>, master <c>p:clrMap</c>,
+    /// layout <c>p:clrMapOvr</c>, and slide <c>p:clrMapOvr</c>.
     /// </summary>
     public static Dictionary<string, string> ResolveSlideColorMap(
         IReadOnlyDictionary<string, XDocument> xmlDocs,
         string slidePart)
     {
-        (_, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
+        (string? layoutPart, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
         string? themePart = !string.IsNullOrEmpty(masterPart)
             ? ResolveRelatedPart(xmlDocs, masterPart, RelTheme)
             : null;
 
-        Dictionary<string, string> map = PresentationSchemeColorHelper.LoadThemeColorMap(
+        Dictionary<string, string> baseSlots = PresentationSchemeColorHelper.LoadRawThemeSchemeColors(
             xmlDocs,
             string.IsNullOrEmpty(themePart) ? "ppt/theme/theme1.xml" : themePart);
 
-        if (!string.IsNullOrEmpty(masterPart) &&
-            xmlDocs.TryGetValue(masterPart, out XDocument? masterDoc) &&
+        ApplyThemeOverrideColorScheme(xmlDocs, layoutPart, baseSlots);
+        ApplyThemeOverrideColorScheme(xmlDocs, slidePart, baseSlots);
+
+        var map = new Dictionary<string, string>(baseSlots, StringComparer.OrdinalIgnoreCase);
+
+        string effectiveMasterPart = !string.IsNullOrEmpty(masterPart) ? masterPart : "ppt/slideMasters/slideMaster1.xml";
+        if (xmlDocs.TryGetValue(effectiveMasterPart, out XDocument? masterDoc) &&
             masterDoc.Root is not null)
         {
-            ApplyColorMapOverrides(map, masterDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "clrMap"));
+            PresentationSchemeColorHelper.ApplyColorMapFromBase(
+                map, baseSlots, masterDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "clrMap"));
+        }
+
+        if (!string.IsNullOrEmpty(layoutPart) &&
+            xmlDocs.TryGetValue(layoutPart, out XDocument? layoutDoc) &&
+            layoutDoc.Root is not null)
+        {
+            XElement? layoutOverrideClrMap = layoutDoc.Root
+                .Elements().FirstOrDefault(e => e.Name.LocalName == "clrMapOvr")
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "overrideClrMapping");
+            PresentationSchemeColorHelper.ApplyColorMapFromBase(map, baseSlots, layoutOverrideClrMap);
         }
 
         if (xmlDocs.TryGetValue(slidePart, out XDocument? slideDoc) && slideDoc.Root is not null)
         {
-            string? themeOvrPart = ResolveRelatedPart(xmlDocs, slidePart, PresentationExtendedXmlWriter.RelThemeOverride);
-            if (!string.IsNullOrEmpty(themeOvrPart) &&
-                xmlDocs.TryGetValue(themeOvrPart, out XDocument? ovrDoc) &&
-                ovrDoc.Root is not null)
-            {
-                XElement? ovrClrScheme = ovrDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "clrScheme");
-                if (ovrClrScheme is not null)
-                {
-                    foreach (XElement slot in ovrClrScheme.Elements())
-                    {
-                        string? hex = PresentationSchemeColorHelper.ResolveColorElementHex(slot, map);
-                        if (!string.IsNullOrEmpty(hex))
-                        {
-                            map[slot.Name.LocalName] = hex;
-                        }
-                    }
-
-                    if (map.TryGetValue("lt1", out string? lt1)) map["bg1"] = lt1;
-                    if (map.TryGetValue("dk1", out string? dk1)) map["tx1"] = dk1;
-                    if (map.TryGetValue("lt2", out string? lt2)) map["bg2"] = lt2;
-                    if (map.TryGetValue("dk2", out string? dk2)) map["tx2"] = dk2;
-                }
-            }
-
             XElement? overrideClrMap = slideDoc.Root
                 .Elements().FirstOrDefault(e => e.Name.LocalName == "clrMapOvr")
                 ?.Elements().FirstOrDefault(e => e.Name.LocalName == "overrideClrMapping");
-            ApplyColorMapOverrides(map, overrideClrMap);
+            PresentationSchemeColorHelper.ApplyColorMapFromBase(map, baseSlots, overrideClrMap);
         }
 
+        PresentationSchemeColorHelper.EnsureDefaultColorAliases(map, baseSlots);
         return map;
+    }
+
+    private static void ApplyThemeOverrideColorScheme(
+        IReadOnlyDictionary<string, XDocument> xmlDocs,
+        string? ownerPart,
+        Dictionary<string, string> baseSlots)
+    {
+        if (string.IsNullOrEmpty(ownerPart)) return;
+
+        string? themeOvrPart = ResolveRelatedPart(xmlDocs, ownerPart, PresentationExtendedXmlWriter.RelThemeOverride);
+        if (string.IsNullOrEmpty(themeOvrPart) ||
+            !xmlDocs.TryGetValue(themeOvrPart, out XDocument? ovrDoc) ||
+            ovrDoc.Root is null)
+        {
+            return;
+        }
+
+        XElement? ovrClrScheme = ovrDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "clrScheme");
+        if (ovrClrScheme is null) return;
+
+        foreach (XElement slot in ovrClrScheme.Elements())
+        {
+            string? hex = PresentationSchemeColorHelper.ResolveColorElementHex(slot, baseSlots);
+            if (!string.IsNullOrEmpty(hex))
+            {
+                baseSlots[slot.Name.LocalName] = hex;
+            }
+        }
     }
 
     /// <summary>
@@ -164,20 +186,13 @@ internal static class PresentationPlaceholderResolver
         string? phIdx = (string?)ph.Attribute("idx");
 
         (string? layoutPart, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
-        if (!string.IsNullOrEmpty(layoutPart) &&
-            xmlDocs.TryGetValue(layoutPart, out XDocument? layoutDoc) &&
-            TryFindPlaceholderTransform(layoutDoc, phType, phIdx, allowZeroExtent, out x, out y, out cx, out cy, out rot, out flipH, out flipV))
+        foreach (XElement matched in EnumerateMatchingAncestorPlaceholders(xmlDocs, layoutPart, masterPart, phType, phIdx))
         {
-            ApplyOwnOrientationOverrides(ownXfrm, ref rot, ref flipH, ref flipV);
-            return new ResolvedPlaceholderTransform(true, x, y, cx, cy, rot, flipH, flipV, Inherited: true);
-        }
-
-        if (!string.IsNullOrEmpty(masterPart) &&
-            xmlDocs.TryGetValue(masterPart, out XDocument? masterDoc) &&
-            TryFindPlaceholderTransform(masterDoc, phType, phIdx, allowZeroExtent, out x, out y, out cx, out cy, out rot, out flipH, out flipV))
-        {
-            ApplyOwnOrientationOverrides(ownXfrm, ref rot, ref flipH, ref flipV);
-            return new ResolvedPlaceholderTransform(true, x, y, cx, cy, rot, flipH, flipV, Inherited: true);
+            if (TryReadXfrm(GetOwnXfrm(matched), allowZeroExtent, out x, out y, out cx, out cy, out rot, out flipH, out flipV))
+            {
+                ApplyOwnOrientationOverrides(ownXfrm, ref rot, ref flipH, ref flipV);
+                return new ResolvedPlaceholderTransform(true, x, y, cx, cy, rot, flipH, flipV, Inherited: true);
+            }
         }
 
         return default;
@@ -247,21 +262,8 @@ internal static class PresentationPlaceholderResolver
                 string? phType = (string?)ph.Attribute("type");
                 string? phIdx = (string?)ph.Attribute("idx");
                 (string? layoutPart, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
-
-                ReadOnlySpan<string?> ancestorParts = [layoutPart, masterPart];
-                foreach (string? part in ancestorParts)
+                foreach (XElement inheritedSp in EnumerateMatchingAncestorPlaceholders(xmlDocs, layoutPart, masterPart, phType, phIdx))
                 {
-                    if (string.IsNullOrEmpty(part) || !xmlDocs.TryGetValue(part, out XDocument? partDoc))
-                    {
-                        continue;
-                    }
-
-                    XElement? inheritedSp = FindMatchingPlaceholderShape(partDoc, phType, phIdx);
-                    if (inheritedSp is null)
-                    {
-                        continue;
-                    }
-
                     (string? iFill, bool iNoFill, string? iStroke, bool iNoStroke, string? iFont) =
                         ReadDirectStyleColors(inheritedSp, schemeColors);
 
@@ -306,13 +308,9 @@ internal static class PresentationPlaceholderResolver
         string? phType = (string?)ph.Attribute("type");
         string? phIdx = (string?)ph.Attribute("idx");
         (string? layoutPart, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
-
-        ReadOnlySpan<string?> ancestorParts = [layoutPart, masterPart];
-        foreach (string? part in ancestorParts)
+        foreach (XElement matched in EnumerateMatchingAncestorPlaceholders(xmlDocs, layoutPart, masterPart, phType, phIdx))
         {
-            if (string.IsNullOrEmpty(part) || !xmlDocs.TryGetValue(part, out XDocument? partDoc)) continue;
-            XElement? matched = FindMatchingPlaceholderShape(partDoc, phType, phIdx);
-            XElement? inherited = matched?.Elements().FirstOrDefault(e => e.Name.LocalName == "spPr")
+            XElement? inherited = matched.Elements().FirstOrDefault(e => e.Name.LocalName == "spPr")
                 ?.Elements().FirstOrDefault(e => e.Name.LocalName == "prstGeom");
             if (inherited is not null) return inherited;
         }
@@ -355,15 +353,18 @@ internal static class PresentationPlaceholderResolver
         (string? layoutPart, string? masterPart) = ResolveLayoutAndMasterPaths(xmlDocs, slidePart);
 
         // 2. Layout & Master matching placeholder a:lstStyle
+        string? resolvedPhType = phType;
         if (ph is not null)
         {
-            ReadOnlySpan<string?> ancestorParts = [layoutPart, masterPart];
-            foreach (string? part in ancestorParts)
+            foreach (XElement matched in EnumerateMatchingAncestorPlaceholders(xmlDocs, layoutPart, masterPart, phType, phIdx))
             {
-                if (string.IsNullOrEmpty(part) || !xmlDocs.TryGetValue(part, out XDocument? partDoc)) continue;
-                XElement? matched = FindMatchingPlaceholderShape(partDoc, phType, phIdx);
+                if (string.IsNullOrEmpty(resolvedPhType))
+                {
+                    resolvedPhType = (string?)GetPlaceholderElement(matched)?.Attribute("type");
+                }
+
                 MergeFromLevelStyle(
-                    matched?.Elements().FirstOrDefault(e => e.Name.LocalName == "txBody")
+                    matched.Elements().FirstOrDefault(e => e.Name.LocalName == "txBody")
                            ?.Elements().FirstOrDefault(e => e.Name.LocalName == "lstStyle"),
                     lvlName, schemeColors, ref fontSizePt, ref bold, ref italic, ref colorHex, ref alignment, ref fontFamily);
             }
@@ -377,7 +378,10 @@ internal static class PresentationPlaceholderResolver
             XElement? txStyles = masterDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "txStyles");
             if (txStyles is not null)
             {
-                string styleBucket = ResolveTxStyleBucketName(phType, ph is not null);
+                string? bucketPhType = !string.IsNullOrEmpty(resolvedPhType)
+                    ? resolvedPhType
+                    : (ph is not null && string.IsNullOrEmpty(phIdx) ? "body" : null);
+                string styleBucket = ResolveTxStyleBucketName(bucketPhType, ph is not null);
                 MergeFromLevelStyle(
                     txStyles.Elements().FirstOrDefault(e => e.Name.LocalName == styleBucket),
                     lvlName, schemeColors, ref fontSizePt, ref bold, ref italic, ref colorHex, ref alignment, ref fontFamily);
@@ -451,38 +455,68 @@ internal static class PresentationPlaceholderResolver
         return element.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm");
     }
 
-    private static bool TryFindPlaceholderTransform(
-        XDocument partDoc,
+    private static IEnumerable<XElement> EnumerateMatchingAncestorPlaceholders(
+        IReadOnlyDictionary<string, XDocument> xmlDocs,
+        string? layoutPart,
+        string? masterPart,
         string? phType,
-        string? phIdx,
-        bool allowZeroExtent,
-        out long x,
-        out long y,
-        out long cx,
-        out long cy,
-        out double rot,
-        out bool flipH,
-        out bool flipV)
+        string? phIdx)
     {
-        XElement? matched = FindMatchingPlaceholderShape(partDoc, phType, phIdx);
-        if (matched is not null &&
-            TryReadXfrm(GetOwnXfrm(matched), allowZeroExtent, out x, out y, out cx, out cy, out rot, out flipH, out flipV))
+        XDocument? layoutDoc = !string.IsNullOrEmpty(layoutPart) ? xmlDocs.GetValueOrDefault(layoutPart) : null;
+        XDocument? masterDoc = !string.IsNullOrEmpty(masterPart) ? xmlDocs.GetValueOrDefault(masterPart) : null;
+
+        XElement? layoutExact = null;
+        XElement? masterExact = null;
+
+        // Pass 1: Exact idx match across layout -> master before any type-only fallback.
+        if (!string.IsNullOrEmpty(phIdx))
         {
-            return true;
+            if (layoutDoc is not null)
+            {
+                layoutExact = FindMatchingPlaceholderShapeByExactIdx(layoutDoc, phType, phIdx);
+                if (layoutExact is not null) yield return layoutExact;
+            }
+
+            if (masterDoc is not null)
+            {
+                masterExact = FindMatchingPlaceholderShapeByExactIdx(masterDoc, phType, phIdx);
+                if (masterExact is not null) yield return masterExact;
+            }
         }
 
-        x = y = cx = cy = 0;
-        rot = 0.0;
-        flipH = flipV = false;
-        return false;
+        // Pass 2: Type / normalized-type fallback (never fabricate "body" when phIdx is set and effectiveType is null,
+        // and forbid matching a candidate with a conflicting non-empty idx).
+        string? effectiveType = !string.IsNullOrEmpty(phType)
+            ? phType
+            : (layoutExact is not null ? (string?)GetPlaceholderElement(layoutExact)?.Attribute("type") : null);
+        if (!string.IsNullOrEmpty(phIdx) && string.IsNullOrEmpty(effectiveType))
+        {
+            yield break;
+        }
+
+        if (layoutDoc is not null)
+        {
+            XElement? layoutByType = FindMatchingPlaceholderShapeByType(layoutDoc, effectiveType, phIdx);
+            if (layoutByType is not null && !ReferenceEquals(layoutByType, layoutExact))
+            {
+                yield return layoutByType;
+            }
+        }
+
+        if (masterDoc is not null)
+        {
+            XElement? masterByType = FindMatchingPlaceholderShapeByType(masterDoc, effectiveType, phIdx);
+            if (masterByType is not null && !ReferenceEquals(masterByType, masterExact))
+            {
+                yield return masterByType;
+            }
+        }
     }
 
-    private static XElement? FindMatchingPlaceholderShape(XDocument partDoc, string? phType, string? phIdx)
+    private static XElement? FindMatchingPlaceholderShapeByExactIdx(XDocument partDoc, string? phType, string phIdx)
     {
         XElement? matchByIdxOnly = null;
-        XElement? matchByType = null;
-        XElement? matchByNormalizedType = null;
-        string normalizedTargetType = NormalizePlaceholderType(phType);
+        bool hasPhType = !string.IsNullOrEmpty(phType);
 
         foreach (XElement candidate in partDoc.Descendants())
         {
@@ -497,35 +531,84 @@ internal static class PresentationPlaceholderResolver
                 continue;
             }
 
-            string? candType = (string?)candPh.Attribute("type");
             string? candIdx = (string?)candPh.Attribute("idx");
+            if (!string.Equals(candIdx, phIdx, StringComparison.Ordinal))
+            {
+                continue;
+            }
 
-            bool exactIdx = !string.IsNullOrEmpty(phIdx) && string.Equals(candIdx, phIdx, StringComparison.Ordinal);
-            bool exactType = string.Equals(candType ?? "body", phType ?? "body", StringComparison.OrdinalIgnoreCase);
-
-            if (exactIdx && (string.IsNullOrEmpty(phType) || exactType))
+            if (!hasPhType)
             {
                 return candidate;
             }
 
-            if (exactIdx && matchByIdxOnly is null)
+            string? candType = (string?)candPh.Attribute("type");
+            if (string.Equals(candType ?? "body", phType, StringComparison.OrdinalIgnoreCase))
             {
-                matchByIdxOnly = candidate;
+                return candidate;
             }
 
-            if (exactType && matchByType is null)
+            matchByIdxOnly ??= candidate;
+        }
+
+        return matchByIdxOnly;
+    }
+
+    private static XElement? FindMatchingPlaceholderShapeByType(XDocument partDoc, string? phType, string? phIdx)
+    {
+        if (!string.IsNullOrEmpty(phIdx) && string.IsNullOrEmpty(phType))
+        {
+            return null;
+        }
+
+        string effectivePhType = !string.IsNullOrEmpty(phType) ? phType : "body";
+        string normalizedTargetType = NormalizePlaceholderType(effectivePhType);
+        XElement? matchByType = null;
+        XElement? matchByNormalizedType = null;
+
+        foreach (XElement candidate in partDoc.Descendants())
+        {
+            if (candidate.Name.LocalName is not ("sp" or "pic" or "graphicFrame"))
+            {
+                continue;
+            }
+
+            XElement? candPh = GetPlaceholderElement(candidate);
+            if (candPh is null)
+            {
+                continue;
+            }
+
+            string? candIdx = (string?)candPh.Attribute("idx");
+            if (!string.IsNullOrEmpty(phIdx) && !string.IsNullOrEmpty(candIdx) &&
+                !string.Equals(candIdx, phIdx, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string? candType = (string?)candPh.Attribute("type");
+            string? effectiveCandType = !string.IsNullOrEmpty(candType)
+                ? candType
+                : (string.IsNullOrEmpty(candIdx) ? "body" : null);
+            if (effectiveCandType is null)
+            {
+                continue;
+            }
+
+            if (matchByType is null &&
+                string.Equals(effectiveCandType, effectivePhType, StringComparison.OrdinalIgnoreCase))
             {
                 matchByType = candidate;
             }
 
             if (matchByNormalizedType is null &&
-                string.Equals(NormalizePlaceholderType(candType), normalizedTargetType, StringComparison.OrdinalIgnoreCase))
+                string.Equals(NormalizePlaceholderType(effectiveCandType), normalizedTargetType, StringComparison.OrdinalIgnoreCase))
             {
                 matchByNormalizedType = candidate;
             }
         }
 
-        return matchByIdxOnly ?? matchByType ?? matchByNormalizedType;
+        return matchByType ?? matchByNormalizedType;
     }
 
     private static string NormalizePlaceholderType(string? phType) => phType?.ToLowerInvariant() switch
@@ -607,19 +690,36 @@ internal static class PresentationPlaceholderResolver
         XElement? spPr = sp.Elements().FirstOrDefault(e => e.Name.LocalName == "spPr");
         XElement? style = sp.Elements().FirstOrDefault(e => e.Name.LocalName == "style");
 
-        bool explicitNoFill = spPr?.Elements().Any(e => e.Name.LocalName == "noFill") == true;
-        string? fillHex = explicitNoFill
-            ? null
-            : PresentationSchemeColorHelper.ResolveColorElementHex(
-                spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
+        bool hasExplicitFill = false;
+        bool explicitNoFill = spPr?.Elements().Any(e => e.Name.LocalName is "noFill" or "blipFill") == true;
+        string? fillHex = null;
 
-        if (fillHex is null && !explicitNoFill &&
-            spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "gradFill") is { } gradFill)
+        if (!explicitNoFill && spPr is not null)
         {
-            fillHex = gradFill.Elements().FirstOrDefault(e => e.Name.LocalName == "gsLst")
-                ?.Elements().Where(e => e.Name.LocalName == "gs")
-                .Select(gs => PresentationSchemeColorHelper.ResolveColorElementHex(gs, schemeColors))
-                .FirstOrDefault(h => !string.IsNullOrEmpty(h));
+            if (spPr.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill") is { } solidFill)
+            {
+                hasExplicitFill = true;
+                fillHex = PresentationSchemeColorHelper.ResolveColorElementHex(solidFill, schemeColors);
+            }
+            else if (spPr.Elements().FirstOrDefault(e => e.Name.LocalName == "gradFill") is { } gradFill)
+            {
+                hasExplicitFill = true;
+                fillHex = gradFill.Elements().FirstOrDefault(e => e.Name.LocalName == "gsLst")
+                    ?.Elements().Where(e => e.Name.LocalName == "gs")
+                    .Select(gs => PresentationSchemeColorHelper.ResolveColorElementHex(gs, schemeColors))
+                    .FirstOrDefault(h => !string.IsNullOrEmpty(h));
+            }
+            else if (spPr.Elements().FirstOrDefault(e => e.Name.LocalName == "pattFill") is { } pattFill)
+            {
+                hasExplicitFill = true;
+                fillHex = PresentationSchemeColorHelper.ResolveColorElementHex(
+                    pattFill.Elements().FirstOrDefault(e => e.Name.LocalName == "fgClr"), schemeColors);
+            }
+        }
+
+        if (hasExplicitFill && fillHex is null)
+        {
+            explicitNoFill = true;
         }
 
         if (fillHex is null && !explicitNoFill &&
@@ -707,19 +807,6 @@ internal static class PresentationPlaceholderResolver
         if (fontFamily is null)
         {
             fontFamily = (string?)defRPr.Elements().FirstOrDefault(e => e.Name.LocalName == "latin")?.Attribute("typeface");
-        }
-    }
-
-    private static void ApplyColorMapOverrides(Dictionary<string, string> map, XElement? clrMap)
-    {
-        if (clrMap is null) return;
-        foreach (XAttribute attr in clrMap.Attributes())
-        {
-            if (attr.IsNamespaceDeclaration) continue;
-            if (map.TryGetValue(attr.Value, out string? resolved))
-            {
-                map[attr.Name.LocalName] = resolved;
-            }
         }
     }
 }

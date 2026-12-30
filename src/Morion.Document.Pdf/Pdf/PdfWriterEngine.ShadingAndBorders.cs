@@ -61,7 +61,11 @@ internal static partial class PdfWriterEngine
 
         var ordered = new List<(double Offset, int Order, string Hex)>(stops.Count);
         for (int i = 0; i < stops.Count; i++)
-            ordered.Add((Math.Clamp(stops[i].Offset, 0.0, 1.0), i, stops[i].Hex));
+        {
+            double rawOff = stops[i].Offset;
+            double safeOff = double.IsFinite(rawOff) ? Math.Clamp(rawOff, 0.0, 1.0) : 0.0;
+            ordered.Add((safeOff, i, stops[i].Hex));
+        }
         ordered.Sort(static (a, b) =>
         {
             int cmp = a.Offset.CompareTo(b.Offset);
@@ -95,7 +99,8 @@ internal static partial class PdfWriterEngine
         for (int b = 0; b < boundCount; b++)
         {
             double maxAllowed = 1.0 - (boundCount - b) * minStep;
-            double clamped = Math.Clamp(sorted[b + 1].Offset, prevBound + minStep, Math.Max(prevBound + minStep, maxAllowed));
+            double rawStopOff = double.IsFinite(sorted[b + 1].Offset) ? sorted[b + 1].Offset : prevBound + minStep;
+            double clamped = Math.Clamp(rawStopOff, prevBound + minStep, Math.Max(prevBound + minStep, maxAllowed));
             strictBounds[b] = clamped;
             prevBound = clamped;
         }

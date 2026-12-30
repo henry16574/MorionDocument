@@ -94,6 +94,7 @@ public sealed class SpreadsheetCellBuilder
         StringValue = value ?? string.Empty;
         HasExactInt64 = false;
         ExactNumericText = null;
+        RawDateValue = null;
         return this;
     }
 
@@ -104,6 +105,7 @@ public sealed class SpreadsheetCellBuilder
         NumericValue = value;
         HasExactInt64 = false;
         ExactNumericText = null;
+        RawDateValue = null;
         return this;
     }
 
@@ -115,6 +117,7 @@ public sealed class SpreadsheetCellBuilder
         ExactInt64Value = value;
         HasExactInt64 = true;
         ExactNumericText = null;
+        RawDateValue = null;
         return this;
     }
 
@@ -125,6 +128,7 @@ public sealed class SpreadsheetCellBuilder
         BoolValue = value;
         HasExactInt64 = false;
         ExactNumericText = null;
+        RawDateValue = null;
         return this;
     }
 
@@ -429,6 +433,7 @@ public sealed class SpreadsheetCellBuilder
         NumericValue = numericApprox;
         HasExactInt64 = false;
         ExactNumericText = exactText;
+        RawDateValue = null;
     }
 
     internal void SetObjectValue(object? value)

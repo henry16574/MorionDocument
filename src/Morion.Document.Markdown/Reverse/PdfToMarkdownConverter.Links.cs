@@ -113,8 +113,12 @@ internal static partial class PdfToMarkdownConverter
                     continue;
 
                 PdfRect r = links[i].Rect;
+                double left = Math.Min(r.Left, r.Right);
+                double right = Math.Max(r.Left, r.Right);
+                double topY = pageHeightPt - r.Top;
+                double bottomY = pageHeightPt - r.Bottom;
                 boxes ??= new List<PdfPageLinkBox>(links.Count);
-                boxes.Add(new PdfPageLinkBox(r.Left, pageHeightPt - r.Top, r.Right, pageHeightPt - r.Bottom, uri));
+                boxes.Add(new PdfPageLinkBox(left, Math.Min(topY, bottomY), right, Math.Max(topY, bottomY), uri));
             }
 
             if (boxes is { Count: > 0 })

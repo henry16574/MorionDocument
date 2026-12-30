@@ -97,11 +97,14 @@ internal static class PureManagedImageCodec
 
     private static byte[] EncodeUnfilteredRgbaPng(int width, int height, ReadOnlySpan<byte> rgba)
     {
-        int stride = width * 4;
-        if (rgba.Length < stride * height)
+        long strideLong = (long)width * 4L;
+        long requiredBytes = strideLong * height;
+        if (strideLong > int.MaxValue || requiredBytes > rgba.Length)
         {
             throw new ArgumentException("RGBA pixel buffer is smaller than width * height * 4.", nameof(rgba));
         }
+
+        int stride = (int)strideLong;
 
         using var ms = new MemoryStream();
         ms.Write(PngSignature);

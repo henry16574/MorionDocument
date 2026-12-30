@@ -200,7 +200,7 @@ public static class ExtendedChartXmlReader
             uint fallbackIdx = 0;
             foreach (XElement pt in Children(lvl, "pt"))
             {
-                if (!double.TryParse(pt.Value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double val))
+                if (!double.TryParse(pt.Value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double val) || !double.IsFinite(val))
                 {
                     continue;
                 }

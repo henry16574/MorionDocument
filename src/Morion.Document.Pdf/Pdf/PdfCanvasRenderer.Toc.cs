@@ -78,6 +78,8 @@ internal static partial class PdfCanvasRenderer
         }
         finally
         {
+            for (int i = 0; i < canvases.Count; i++)
+                canvases[i].ReturnPooledStream();
             t_activeFontRegistry = null;
             t_activeStructTree = prevStructTree;
         }
@@ -102,7 +104,7 @@ internal static partial class PdfCanvasRenderer
 
         double pad = 10.0;
         double titleH = string.IsNullOrWhiteSpace(toc.Title) ? 0.0 : 22.0;
-        if (cursorY + pad + titleH + 18.0 > maxY && cursorY > margins.TopPt + 1.0)
+        if (cursorY + pad + titleH + 18.0 > maxY && cursorY > c.BodyTopY + 1.0)
         {
             c = PushNewPage(canvases, size, margins, bg, wm);
             cursorY = c.BodyTopY;
@@ -127,7 +129,7 @@ internal static partial class PdfCanvasRenderer
             if (entries.Count == 0)
             {
                 const double emptyH = 15.0;
-                if (cursorY + emptyH > maxY && cursorY > margins.TopPt + 1.0)
+                if (cursorY + emptyH > maxY && cursorY > c.BodyTopY + 1.0)
                 {
                     c = PushNewPage(canvases, size, margins, bg, wm);
                     cursorY = c.BodyTopY;
@@ -149,7 +151,7 @@ internal static partial class PdfCanvasRenderer
                 PdfFontFamily font = lvl == 1 ? PdfFontFamily.Bold : PdfFontFamily.Sans;
                 double rowH = 16.0;
 
-                if (cursorY + rowH > maxY && cursorY > margins.TopPt + 1.0)
+                if (cursorY + rowH > maxY && cursorY > c.BodyTopY + 1.0)
                 {
                     c = PushNewPage(canvases, size, margins, bg, wm);
                     cursorY = c.BodyTopY;
@@ -216,7 +218,7 @@ internal static partial class PdfCanvasRenderer
                         foreach (string sl in sumLines)
                         {
                             const double slH = 12.0;
-                            if (cursorY + slH > maxY && cursorY > margins.TopPt + 1.0)
+                            if (cursorY + slH > maxY && cursorY > c.BodyTopY + 1.0)
                             {
                                 c = PushNewPage(canvases, size, margins, bg, wm);
                                 cursorY = c.BodyTopY;

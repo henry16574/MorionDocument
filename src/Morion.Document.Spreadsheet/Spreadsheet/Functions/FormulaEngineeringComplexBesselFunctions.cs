@@ -43,8 +43,12 @@ internal static class FormulaEngineeringComplexBesselFunctions
         map["IMCSC"] = static (c, s, a) => FnImUnaryComplex(c, s, a, static z => SafeReciprocal(Complex.Sin(z)));
         map["IMCOT"] = static (c, s, a) => FnImUnaryComplex(c, s, a, static z =>
         {
-            Complex sin = Complex.Sin(z);
-            return sin == Complex.Zero ? new Complex(double.NaN, double.NaN) : Complex.Cos(z) / sin;
+            if (Math.Abs(z.Imaginary) > 20.0)
+            {
+                return new Complex(0.0, z.Imaginary > 0.0 ? -1.0 : 1.0);
+            }
+            Complex tan = Complex.Tan(z);
+            return tan == Complex.Zero ? new Complex(double.NaN, double.NaN) : Complex.One / tan;
         });
         map["IMSINH"] = static (c, s, a) => FnImUnaryComplex(c, s, a, static z => Complex.Sinh(z));
         map["IMCOSH"] = static (c, s, a) => FnImUnaryComplex(c, s, a, static z => Complex.Cosh(z));
@@ -258,7 +262,7 @@ internal static class FormulaEngineeringComplexBesselFunctions
         ReadOnlySpan<char> s = val.TextValue.AsSpan().Trim();
         if (s.IsEmpty) { errorCode = FormulaValue.NumError; return false; }
 
-        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double pureReal))
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double pureReal) && double.IsFinite(pureReal))
         {
             result = new Complex(pureReal, 0.0);
             return true;
@@ -281,7 +285,7 @@ internal static class FormulaEngineeringComplexBesselFunctions
         int splitIdx = FindComplexSplitSign(body);
         if (splitIdx < 0)
         {
-            if (!double.TryParse(body, NumberStyles.Float, CultureInfo.InvariantCulture, out double imOnly))
+            if (!double.TryParse(body, NumberStyles.Float, CultureInfo.InvariantCulture, out double imOnly) || !double.IsFinite(imOnly))
             {
                 errorCode = FormulaValue.NumError;
                 return false;
@@ -292,7 +296,7 @@ internal static class FormulaEngineeringComplexBesselFunctions
 
         ReadOnlySpan<char> realSpan = body[..splitIdx];
         ReadOnlySpan<char> imagSpan = body[splitIdx..];
-        if (!double.TryParse(realSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out double re))
+        if (!double.TryParse(realSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out double re) || !double.IsFinite(re))
         {
             errorCode = FormulaValue.NumError;
             return false;
@@ -301,7 +305,7 @@ internal static class FormulaEngineeringComplexBesselFunctions
         double im;
         if (imagSpan.SequenceEqual("+")) im = 1.0;
         else if (imagSpan.SequenceEqual("-")) im = -1.0;
-        else if (!double.TryParse(imagSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out im))
+        else if (!double.TryParse(imagSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out im) || !double.IsFinite(im))
         {
             errorCode = FormulaValue.NumError;
             return false;
@@ -362,8 +366,9 @@ internal static class FormulaEngineeringComplexBesselFunctions
             if (!FormulaEngineeringBaseBitFunctions.TryReadEngineeringNumber(nv, out double nd, out string? en))
                 return FormulaValue.FromError(en!);
 
-            int n = (int)Math.Truncate(nd);
-            if (n < 0 || n > 10000) return FormulaValue.FromError(FormulaValue.NumError);
+            double nt = Math.Truncate(nd);
+            if (!double.IsFinite(nt) || nt < 0.0 || nt > 10000.0) return FormulaValue.FromError(FormulaValue.NumError);
+            int n = (int)nt;
             if (kind is 2 or 3 && x <= 0.0) return FormulaValue.FromError(FormulaValue.NumError);
 
             double res = kind switch
@@ -382,7 +387,7 @@ internal static class FormulaEngineeringComplexBesselFunctions
         if (x == 0.0) return n == 0 ? 1.0 : 0.0;
         if (x < 0.0) return ((n & 1) == 0 ? 1.0 : -1.0) * ComputeBesselJ(-x, n);
 
-        if (x <= 10.0 || n > x + 15.0)
+        if (x <= 10.0 || (x * x <= 2.0 * (n + 1)))
         {
             double halfX = 0.5 * x;
             double term = Math.Exp((n * Math.Log(halfX)) - LogFactorial(n));
@@ -397,9 +402,11 @@ internal static class FormulaEngineeringComplexBesselFunctions
             return sum;
         }
 
-        if (x <= 500.0)
+        double hankelThreshold = Math.Max(500.0, 4.0 * n * n);
+        if (x <= hankelThreshold)
         {
-            int m = Math.Max(n, (int)Math.Ceiling(x)) + 48;
+            double maxNX = Math.Max(n, x);
+            int m = (int)Math.Ceiling(maxNX + Math.Max(48.0, (12.0 * Math.Cbrt(maxNX)) + 20.0));
             if ((m & 1) != 0) m++;
 
             double jNext = 0.0;
@@ -440,20 +447,39 @@ internal static class FormulaEngineeringComplexBesselFunctions
         if (x < 0.0) return ((n & 1) == 0 ? 1.0 : -1.0) * ComputeBesselI(-x, n);
 
         double halfX = 0.5 * x;
-        double logTerm0 = (n * Math.Log(halfX)) - LogFactorial(n);
-        if (logTerm0 < -700.0 && x < 20.0) return 0.0;
+        double logHalfX = Math.Log(halfX);
+        double kPeakD = Math.Floor(0.5 * (double.Hypot(n, x) - n));
+        if (kPeakD < 0.0) kPeakD = 0.0;
 
-        double term = Math.Exp(logTerm0);
-        double sum = term;
+        double logPeak = ((n + (2.0 * kPeakD)) * logHalfX)
+            - FormulaSpecialMath.LogGamma(kPeakD + 1.0)
+            - FormulaSpecialMath.LogGamma(n + kPeakD + 1.0);
+        if (logPeak > 715.0) return double.PositiveInfinity;
+        if (logPeak < -760.0) return 0.0;
+
+        long kPeak = (long)kPeakD;
         double halfX2 = halfX * halfX;
-        for (int k = 1; k <= 500; k++)
+        double sum = 1.0;
+
+        double termUp = 1.0;
+        for (long k = kPeak + 1; ; k++)
         {
-            term *= halfX2 / ((double)k * (n + k));
-            sum += term;
-            if (double.IsInfinity(sum)) return double.PositiveInfinity;
-            if (term <= 1e-16 * sum) break;
+            termUp *= halfX2 / ((double)k * (n + k));
+            sum += termUp;
+            if (termUp <= 1e-16 * sum || termUp == 0.0) break;
         }
-        return sum;
+
+        double termDown = 1.0;
+        for (long k = kPeak; k >= 1; k--)
+        {
+            termDown *= ((double)k * (n + k)) / halfX2;
+            sum += termDown;
+            if (termDown <= 1e-16 * sum || termDown == 0.0) break;
+        }
+
+        double logResult = logPeak + Math.Log(sum);
+        if (logResult > 709.782712893384) return double.PositiveInfinity;
+        return Math.Exp(logResult);
     }
 
     internal static double ComputeBesselY(double x, int n)
@@ -571,9 +597,30 @@ internal static class FormulaEngineeringComplexBesselFunctions
                 s0 += e;
                 s1 += e * ch;
             }
-            double scale = Math.Exp(-x) * h;
-            k0 = scale * s0;
-            k1 = scale * s1;
+            if (n == 0) return Math.Exp(-x) * h * s0;
+            if (n == 1) return Math.Exp(-x) * h * s1;
+
+            double kPrevScaled = h * s0;
+            double kCurrScaled = h * s1;
+            double logScale = -x;
+            double logRescaleStep = Math.Log(1e100);
+            for (int k = 1; k < n; k++)
+            {
+                double kNextScaled = ((2.0 * k / x) * kCurrScaled) + kPrevScaled;
+                kPrevScaled = kCurrScaled;
+                kCurrScaled = kNextScaled;
+                if (kCurrScaled > 1e100)
+                {
+                    kPrevScaled *= 1e-100;
+                    kCurrScaled *= 1e-100;
+                    logScale += logRescaleStep;
+                }
+                else if (double.IsInfinity(kCurrScaled))
+                {
+                    return double.PositiveInfinity;
+                }
+            }
+            return kCurrScaled > 0.0 ? Math.Exp(logScale + Math.Log(kCurrScaled)) : 0.0;
         }
 
         if (n == 0) return k0;

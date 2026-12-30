@@ -40,7 +40,7 @@ internal static partial class PdfCanvasRenderer
         List<(List<RichLineSegment> Segments, double TotalWidthPt, double MaxFontPt)> wrappedLines =
             WrapRichParagraphRuns(p.RichRuns!, paraW, Math.Max(24.0, paraW - Math.Max(0.0, firstLineOffset)), p.FontSizePt);
 
-        if (p.SpaceBeforePt > 0.0 && cursorY > margins.TopPt + 1.0)
+        if (p.SpaceBeforePt > 0.0 && cursorY > c.BodyTopY + 1.0)
             cursorY += p.SpaceBeforePt;
 
         double totalHeight = 0.0;
@@ -50,8 +50,8 @@ internal static partial class PdfCanvasRenderer
         double blockH = totalHeight + (p.KeepWithNext ? 28.0 : 0.0);
         if ((p.KeepLinesTogether || p.KeepWithNext) &&
             cursorY + blockH > maxY &&
-            cursorY > margins.TopPt + 1.0 &&
-            totalHeight <= maxY - margins.TopPt)
+            cursorY > c.BodyTopY + 1.0 &&
+            totalHeight <= maxY - c.BodyTopY)
         {
             c = PushNewPage(canvases, size, margins, bg, wm);
             cursorY = c.BodyTopY;
@@ -70,7 +70,7 @@ internal static partial class PdfCanvasRenderer
             double effFs = Math.Max(p.FontSizePt, maxFs);
             double lh = effFs * p.LineHeightMultiplier;
 
-            if (cursorY + lh > maxY && cursorY > margins.TopPt + 1.0)
+            if (cursorY + lh > maxY && cursorY > c.BodyTopY + 1.0)
             {
                 if (inMcid) { PdfStructureTreeBuilder.EndMarkedContent(c.Stream); inMcid = false; }
                 c = PushNewPage(canvases, size, margins, bg, wm);
@@ -156,12 +156,17 @@ internal static partial class PdfCanvasRenderer
                     continue;
                 }
 
-                // Collect either a single CJK char, a whitespace run, or a non-whitespace Latin word
+                // Collect either a single CJK/surrogate-pair glyph, a whitespace run, or a non-whitespace Latin word
                 tokenBuf.Clear();
                 char first = text[idx];
                 if (first == ' ')
                 {
                     while (idx < text.Length && text[idx] == ' ') tokenBuf.Append(text[idx++]);
+                }
+                else if (char.IsHighSurrogate(first) && idx + 1 < text.Length && char.IsLowSurrogate(text[idx + 1]))
+                {
+                    tokenBuf.Append(text[idx++]);
+                    tokenBuf.Append(text[idx++]);
                 }
                 else if (first >= 0x2E80)
                 {
@@ -169,7 +174,7 @@ internal static partial class PdfCanvasRenderer
                 }
                 else
                 {
-                    while (idx < text.Length && text[idx] is not (' ' or '\n' or '\r') && text[idx] < 0x2E80)
+                    while (idx < text.Length && text[idx] is not (' ' or '\n' or '\r') && text[idx] < 0x2E80 && !char.IsHighSurrogate(text[idx]))
                         tokenBuf.Append(text[idx++]);
                 }
 
@@ -181,14 +186,17 @@ internal static partial class PdfCanvasRenderer
                     FlushLine();
                 }
 
-                // Split overly wide single token character-by-character if needed
-                if (pieceW > activeMaxW && piece.Length > 1)
+                // Split overly wide single token character-by-character if needed (preserving UTF-16 surrogate pairs)
+                if (pieceW > activeMaxW && piece.Length > 1 && !(piece.Length == 2 && char.IsSurrogatePair(piece, 0)))
                 {
                     var chunk = new StringBuilder();
                     double chunkW = 0.0;
                     for (int ci = 0; ci < piece.Length; ci++)
                     {
-                        double cw = PdfWriterEngine.MeasureCharWidth(piece[ci], fs, font);
+                        bool isPair = char.IsHighSurrogate(piece[ci]) && ci + 1 < piece.Length && char.IsLowSurrogate(piece[ci + 1]);
+                        double cw = isPair
+                            ? PdfWriterEngine.MeasureTextWidthPt(piece.Substring(ci, 2), fs, font)
+                            : PdfWriterEngine.MeasureCharWidth(piece[ci], fs, font);
                         if (chunk.Length > 0 && curW + chunkW + cw > activeMaxW)
                         {
                             AppendOrCoalesceSegment(curSegments, chunk.ToString(), chunkW, fs, font, run);
@@ -199,6 +207,11 @@ internal static partial class PdfCanvasRenderer
                             chunkW = 0.0;
                         }
                         chunk.Append(piece[ci]);
+                        if (isPair)
+                        {
+                            ci++;
+                            chunk.Append(piece[ci]);
+                        }
                         chunkW += cw;
                     }
                     if (chunk.Length > 0)

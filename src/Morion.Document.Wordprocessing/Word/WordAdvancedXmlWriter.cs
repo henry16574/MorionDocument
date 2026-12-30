@@ -299,7 +299,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.FootnoteReference:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations)
                 {
                     int fnId = ctx.NextFootnoteId++;
                     ctx.Footnotes.Add((fnId, run.FootnoteText ?? string.Empty));
@@ -311,7 +311,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.EndnoteReference:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations)
                 {
                     int enId = ctx.NextEndnoteId++;
                     ctx.Endnotes.Add((enId, run.EndnoteText ?? string.Empty));
@@ -351,7 +351,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.CommentRange:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations)
                 {
                     int cId = ctx.AllocateCommentId();
                     string idStr = cId.ToString(CultureInfo.InvariantCulture);
@@ -382,16 +382,24 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.RichCommentRange:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart && run.ThreadedCommentOptions is { } tcOpts)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations && run.ThreadedCommentOptions is { } tcOpts)
                 {
                     ctx.HasModernComments = true;
                     int cId = ctx.AllocateCommentId(run.ExplicitCommentId);
+                    if (run.ExplicitCommentId.HasValue)
+                    {
+                        ctx.RecordRequestedCommentIdMapping(run.ExplicitCommentId.Value, cId);
+                    }
+
                     string idStr = cId.ToString(CultureInfo.InvariantCulture);
                     string paraId = ctx.AllocateParaId();
                     string durableId = ctx.AllocateDurableId();
                     ctx.CommentIdToParaId[cId] = paraId;
-                    string? parentParaId = tcOpts.ParentCommentId.HasValue &&
-                                           ctx.CommentIdToParaId.TryGetValue(tcOpts.ParentCommentId.Value, out string? resolvedParent)
+                    int? resolvedParentId = tcOpts.ParentCommentId.HasValue
+                        ? ctx.ResolveMappedCommentId(tcOpts.ParentCommentId.Value)
+                        : null;
+                    string? parentParaId = resolvedParentId.HasValue &&
+                                           ctx.CommentIdToParaId.TryGetValue(resolvedParentId.Value, out string? resolvedParent)
                         ? resolvedParent
                         : null;
                     DateTime effectiveDate = tcOpts.DateUtc.HasValue
@@ -426,7 +434,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.RichFootnoteReference:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart && run.RichNoteParagraphs is { Count: > 0 } fnParas)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations && run.RichNoteParagraphs is { Count: > 0 } fnParas)
                 {
                     int fnId = ctx.NextFootnoteId++;
                     ctx.RichFootnotes.Add(new WordRichNoteEntry(fnId, fnParas));
@@ -437,7 +445,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.RichEndnoteReference:
-                if (ctx is not null && !ctx.IsHeaderOrFooterPart && run.RichNoteParagraphs is { Count: > 0 } enParas)
+                if (ctx is not null && !ctx.DisallowsNestedAnnotations && run.RichNoteParagraphs is { Count: > 0 } enParas)
                 {
                     int enId = ctx.NextEndnoteId++;
                     ctx.RichEndnotes.Add(new WordRichNoteEntry(enId, enParas));
@@ -470,15 +478,6 @@ internal static class WordAdvancedXmlWriter
 
     public static void EmitOptionalParts(WordBuildContext ctx)
     {
-        if (WordWaveThreeXmlWriter.NeedsSettingsPart(ctx))
-        {
-            ctx.Package.AddXmlPart(
-                "word/settings.xml",
-                WordWaveThreeXmlWriter.BuildFullSettingsXml(ctx),
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
-            ctx.Package.AddRelationship("word/document.xml", RelSettings, "settings.xml");
-        }
-
         if (ctx.HasFootnotes)
         {
             XDocument footnotesDoc = ctx.RichFootnotes.Count > 0
@@ -508,6 +507,15 @@ internal static class WordAdvancedXmlWriter
             ctx.Package.AddRelationship("word/document.xml", RelComments, "comments.xml");
         }
 
+        if (WordWaveThreeXmlWriter.NeedsSettingsPart(ctx))
+        {
+            ctx.Package.AddXmlPart(
+                "word/settings.xml",
+                WordWaveThreeXmlWriter.BuildFullSettingsXml(ctx),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
+            ctx.Package.AddRelationship("word/document.xml", RelSettings, "settings.xml");
+        }
+
         WordExtendedParityXmlWriter.EmitModernCommentAndPeopleParts(ctx);
         WordExtendedParityXmlWriter.EmitFontTablePart(ctx);
 
@@ -528,6 +536,79 @@ internal static class WordAdvancedXmlWriter
         {
             return;
         }
+
+        if (ctx.HasFootnotes)
+        {
+            const string footnotesPart = "word/footnotes.xml";
+            XDocument built = ctx.RichFootnotes.Count > 0
+                ? WordExtendedParityXmlWriter.BuildCombinedNotesXml(ctx, isEndnote: false)
+                : BuildFootnotesXml(ctx.Footnotes);
+            if (pkg.XmlParts.TryGetValue(footnotesPart, out XDocument? existingFn) && existingFn.Root is not null)
+            {
+                PropagateRootNamespaces(built.Root!, existingFn.Root);
+                foreach (XElement fn in built.Root!.Elements(W + "footnote"))
+                {
+                    if ((string?)fn.Attribute(W + "type") is "separator" or "continuationSeparator" or "continuationNotice") continue;
+                    existingFn.Root.Add(new XElement(fn));
+                }
+            }
+            else
+            {
+                pkg.XmlParts[footnotesPart] = built;
+            }
+
+            pkg.SetOverrideContentType(footnotesPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml");
+            EnsureTemplateDocumentRelationship(pkg, RelFootnotes, "footnotes.xml");
+        }
+
+        if (ctx.HasEndnotes)
+        {
+            const string endnotesPart = "word/endnotes.xml";
+            XDocument built = ctx.RichEndnotes.Count > 0
+                ? WordExtendedParityXmlWriter.BuildCombinedNotesXml(ctx, isEndnote: true)
+                : WordOoxmlParityXmlWriter.BuildEndnotesXml(ctx.Endnotes);
+            if (pkg.XmlParts.TryGetValue(endnotesPart, out XDocument? existingEn) && existingEn.Root is not null)
+            {
+                PropagateRootNamespaces(built.Root!, existingEn.Root);
+                foreach (XElement en in built.Root!.Elements(W + "endnote"))
+                {
+                    if ((string?)en.Attribute(W + "type") is "separator" or "continuationSeparator" or "continuationNotice") continue;
+                    existingEn.Root.Add(new XElement(en));
+                }
+            }
+            else
+            {
+                pkg.XmlParts[endnotesPart] = built;
+            }
+
+            pkg.SetOverrideContentType(endnotesPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml");
+            EnsureTemplateDocumentRelationship(pkg, RelEndnotes, "endnotes.xml");
+        }
+
+        if (ctx.HasComments)
+        {
+            const string commentsPart = "word/comments.xml";
+            XDocument built = (ctx.HasModernComments || ctx.RichComments.Count > 0)
+                ? WordExtendedParityXmlWriter.BuildCombinedCommentsXml(ctx)
+                : BuildCommentsXml(ctx.Comments);
+            if (pkg.XmlParts.TryGetValue(commentsPart, out XDocument? existingCm) && existingCm.Root is not null)
+            {
+                PropagateRootNamespaces(built.Root!, existingCm.Root);
+                foreach (XElement cm in built.Root!.Elements(W + "comment"))
+                {
+                    existingCm.Root.Add(new XElement(cm));
+                }
+            }
+            else
+            {
+                pkg.XmlParts[commentsPart] = built;
+            }
+
+            pkg.SetOverrideContentType(commentsPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml");
+            EnsureTemplateDocumentRelationship(pkg, RelComments, "comments.xml");
+        }
+
+        WordExtendedParityXmlWriter.FlushModernCommentAndPeoplePartsToTemplatePackage(ctx, pkg);
 
         if (ctx.HasPartsNeedingRelNamespace)
         {
@@ -568,71 +649,55 @@ internal static class WordAdvancedXmlWriter
             pkg.SetOverrideContentType(settingsPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
             EnsureTemplateDocumentRelationship(pkg, RelSettings, "settings.xml");
         }
+    }
 
-        if (ctx.Footnotes.Count > 0)
+    private static void PropagateRootNamespaces(XElement srcRoot, XElement dstRoot)
+    {
+        XNamespace mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+        foreach (XAttribute attr in srcRoot.Attributes())
         {
-            const string footnotesPart = "word/footnotes.xml";
-            XDocument built = BuildFootnotesXml(ctx.Footnotes);
-            if (pkg.XmlParts.TryGetValue(footnotesPart, out XDocument? existingFn) && existingFn.Root is not null)
+            if (attr.IsNamespaceDeclaration && dstRoot.Attribute(attr.Name) is null)
             {
-                foreach (XElement fn in built.Root!.Elements(W + "footnote"))
-                {
-                    if ((string?)fn.Attribute(W + "type") is "separator" or "continuationSeparator") continue;
-                    existingFn.Root.Add(new XElement(fn));
-                }
+                dstRoot.Add(new XAttribute(attr.Name, attr.Value));
             }
-            else
-            {
-                pkg.XmlParts[footnotesPart] = built;
-            }
-
-            pkg.SetOverrideContentType(footnotesPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml");
-            EnsureTemplateDocumentRelationship(pkg, RelFootnotes, "footnotes.xml");
         }
 
-        if (ctx.HasEndnotes)
+        string? srcIgnorable = (string?)srcRoot.Attribute(mc + "Ignorable");
+        if (string.IsNullOrWhiteSpace(srcIgnorable))
         {
-            const string endnotesPart = "word/endnotes.xml";
-            XDocument built = WordOoxmlParityXmlWriter.BuildEndnotesXml(ctx.Endnotes);
-            if (pkg.XmlParts.TryGetValue(endnotesPart, out XDocument? existingEn) && existingEn.Root is not null)
-            {
-                foreach (XElement en in built.Root!.Elements(W + "endnote"))
-                {
-                    if ((string?)en.Attribute(W + "type") is "separator" or "continuationSeparator") continue;
-                    existingEn.Root.Add(new XElement(en));
-                }
-            }
-            else
-            {
-                pkg.XmlParts[endnotesPart] = built;
-            }
-
-            pkg.SetOverrideContentType(endnotesPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml");
-            EnsureTemplateDocumentRelationship(pkg, RelEndnotes, "endnotes.xml");
+            return;
         }
 
-        if (ctx.HasComments)
+        if (dstRoot.Attribute(XNamespace.Xmlns + "mc") is null)
         {
-            const string commentsPart = "word/comments.xml";
-            XDocument built = BuildCommentsXml(ctx.Comments);
-            if (pkg.XmlParts.TryGetValue(commentsPart, out XDocument? existingCm) && existingCm.Root is not null)
-            {
-                foreach (XElement cm in built.Root!.Elements(W + "comment"))
-                {
-                    existingCm.Root.Add(new XElement(cm));
-                }
-            }
-            else
-            {
-                pkg.XmlParts[commentsPart] = built;
-            }
+            dstRoot.Add(new XAttribute(XNamespace.Xmlns + "mc", mc.NamespaceName));
+        }
 
-            pkg.SetOverrideContentType(commentsPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml");
-            EnsureTemplateDocumentRelationship(pkg, RelComments, "comments.xml");
+        var prefixes = new HashSet<string>(StringComparer.Ordinal);
+        string? existing = (string?)dstRoot.Attribute(mc + "Ignorable");
+        if (!string.IsNullOrWhiteSpace(existing))
+        {
+            foreach (string p in existing.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                prefixes.Add(p);
+            }
+        }
+
+        foreach (string p in srcIgnorable.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (dstRoot.GetNamespaceOfPrefix(p) is not null)
+            {
+                prefixes.Add(p);
+            }
+        }
+
+        if (prefixes.Count > 0)
+        {
+            dstRoot.SetAttributeValue(mc + "Ignorable", string.Join(' ', prefixes));
         }
     }
 
-    private static void EnsureTemplateDocumentRelationship(Templates.TemplatePackage pkg, string relType, string target)
+    internal static void EnsureTemplateDocumentRelationship(Templates.TemplatePackage pkg, string relType, string target)
     {
         XDocument rels = pkg.GetOrCreateRels("word/document.xml");
         bool exists = false;

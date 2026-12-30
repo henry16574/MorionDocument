@@ -230,8 +230,7 @@ public static class TemplateDataBinder
 
     internal static bool TryFindUnclosedSectionOpen(string text, out TagToken openToken)
     {
-        if (text.IndexOf("{{#", StringComparison.Ordinal) < 0 &&
-            text.IndexOf("{{^", StringComparison.Ordinal) < 0)
+        if (text.IndexOf("{{", StringComparison.Ordinal) < 0)
         {
             openToken = default;
             return false;
@@ -747,17 +746,17 @@ public static class TemplateDataBinder
         int xPos = dimSpec.IndexOfAny('x', 'X');
         if (xPos > 0)
         {
-            if (double.TryParse(dimSpec[..xPos].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) && w > 0)
+            if (double.TryParse(dimSpec[..xPos].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double w) && double.IsFinite(w) && w > 0)
             {
                 widthIn = w;
             }
 
-            if (double.TryParse(dimSpec[(xPos + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double h) && h > 0)
+            if (double.TryParse(dimSpec[(xPos + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double h) && double.IsFinite(h) && h > 0)
             {
                 heightIn = h;
             }
         }
-        else if (double.TryParse(dimSpec, NumberStyles.Float, CultureInfo.InvariantCulture, out double wOnly) && wOnly > 0)
+        else if (double.TryParse(dimSpec, NumberStyles.Float, CultureInfo.InvariantCulture, out double wOnly) && double.IsFinite(wOnly) && wOnly > 0)
         {
             widthIn = wOnly;
         }

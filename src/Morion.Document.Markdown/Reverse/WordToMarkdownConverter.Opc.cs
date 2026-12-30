@@ -28,10 +28,12 @@ internal static partial class WordToMarkdownConverter
                 foreach (XElement part in flat.Root.Elements(Pkg + "part"))
                 {
                     string name = ((string?)part.Attribute(Pkg + "name") ?? string.Empty).TrimStart('/');
-                    if (!string.IsNullOrEmpty(name))
+                    if (string.IsNullOrWhiteSpace(name))
                     {
-                        name = OoxmlXmlSecurity.NormalizeAndValidatePartPath(name);
+                        continue;
                     }
+
+                    name = OoxmlXmlSecurity.NormalizeAndValidatePartPath(name);
 
                     XElement? xmlData = part.Element(Pkg + "xmlData")?.Elements().FirstOrDefault();
                     if (xmlData is not null)
@@ -165,8 +167,10 @@ internal static partial class WordToMarkdownConverter
 
     private static string NormalizePartTarget(string baseDir, string target)
     {
-        if (target.StartsWith('/')) return target.TrimStart('/');
-        string combined = string.IsNullOrEmpty(baseDir) ? target : $"{baseDir}/{target}";
+        string normalizedTarget = target.Replace('\\', '/');
+        string combined = normalizedTarget.StartsWith('/')
+            ? normalizedTarget.TrimStart('/')
+            : (string.IsNullOrEmpty(baseDir) ? normalizedTarget : $"{baseDir}/{normalizedTarget}");
         var segments = new Stack<string>();
         foreach (string seg in combined.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {

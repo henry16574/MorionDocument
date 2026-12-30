@@ -6,7 +6,54 @@ namespace Morion.Document.Spreadsheet;
 
 internal static partial class FormulaDateTimeFunctions
 {
-    private const double MaxExcelSerial = 2958465.99999999;
+    private const double MaxExcelSerial = 2958465.9999999;
+    private const double MaxExcelSerial1904 = 2957003.9999999;
+
+    internal static double GetMaxExcelSerial(bool isDate1904) => isDate1904 ? MaxExcelSerial1904 : MaxExcelSerial;
+
+    private static int ExcelDaysInMonth(int year, int month, bool isDate1904) =>
+        month == 2 ? LastDayOfFeb(year, isDate1904) : DateTime.DaysInMonth(Math.Clamp(year, 1, 9999), month);
+
+    private static double ExcelDateToSerial(int year, int month, int day, bool isDate1904)
+    {
+        if (!isDate1904 && year == 1900 && month == 2 && day == 29)
+        {
+            return 60.0;
+        }
+        if (day == 0)
+        {
+            return ExcelDateToSerial(year, month, 1, isDate1904) - 1.0;
+        }
+        return SpreadsheetFormulaEvaluator.DateTimeToExcelSerial(
+            new DateTime(Math.Clamp(year, 1, 9999), month, day, 0, 0, 0, DateTimeKind.Unspecified),
+            isDate1904);
+    }
+
+    private static bool TryComputeExcelIsoWeekNum(double serial, bool isDate1904, out int isoWeek)
+    {
+        isoWeek = 0;
+        if (!double.IsFinite(serial) || serial < 0.0 || serial > GetMaxExcelSerial(isDate1904))
+        {
+            return false;
+        }
+
+        double whole = Math.Floor(serial);
+        if (!isDate1904 && whole <= 60.0)
+        {
+            // Excel 1900 calendar places 1900-01-01 (serial 1) on Sunday (ISO week 52 of 1899),
+            // 1900-01-02..1900-01-08 (serials 2..8) in ISO week 1, and merges with Gregorian at serial 61 (1900-03-01 Thu, week 9).
+            isoWeek = whole <= 1.0 ? 52 : (((int)whole - 2) / 7) + 1;
+            return true;
+        }
+
+        if (!SpreadsheetFormulaEvaluator.ExcelSerialToDateTime(serial, isDate1904, out DateTime dt))
+        {
+            return false;
+        }
+
+        isoWeek = ISOWeek.GetWeekOfYear(dt);
+        return true;
+    }
 
     private static readonly string[] DateParseFormats =
     [
@@ -42,7 +89,8 @@ internal static partial class FormulaDateTimeFunctions
         if (value.Kind == FormulaValueKind.Empty) { serial = 0.0; return true; }
         if (value.Kind == FormulaValueKind.Text)
         {
-            if (double.TryParse(value.TextValue.AsSpan().Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out serial))
+            if (double.TryParse(value.TextValue.AsSpan().Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out serial) &&
+                double.IsFinite(serial))
                 return true;
             return TryParseExcelDateString(value.TextValue, isDate1904, includeTime: true, out serial);
         }
@@ -68,7 +116,7 @@ internal static partial class FormulaDateTimeFunctions
             if (dt.Year < (isDate1904 ? 1904 : 1900)) return false;
             double full = SpreadsheetFormulaEvaluator.DateTimeToExcelSerial(includeTime ? dt : dt.Date, isDate1904);
             serial = includeTime ? full : Math.Floor(full);
-            return serial >= 0.0 && serial <= MaxExcelSerial;
+            return serial >= 0.0 && serial <= GetMaxExcelSerial(isDate1904);
         }
         return false;
     }
@@ -88,10 +136,14 @@ internal static partial class FormulaDateTimeFunctions
         return false;
     }
 
-    internal static int CalcDays360Us(double startSerial, double endSerial, bool isDate1904)
+    internal static bool TryCalcDays360Us(double startSerial, double endSerial, bool isDate1904, out int days)
     {
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1);
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2);
+        days = 0;
+        if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1) ||
+            !SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2))
+        {
+            return false;
+        }
 
         bool startEndOfFeb = m1 == 2 && d1 == LastDayOfFeb(y1, isDate1904);
         bool endEndOfFeb = m2 == 2 && d2 == LastDayOfFeb(y2, isDate1904);
@@ -101,42 +153,82 @@ internal static partial class FormulaDateTimeFunctions
         if (d1 == 31) d1 = 30;
         if (d2 == 31 && d1 == 30) d2 = 30;
 
-        return (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1);
+        days = (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1);
+        return true;
     }
 
-    internal static int CalcDays360Eu(double startSerial, double endSerial, bool isDate1904)
+    internal static int CalcDays360Us(double startSerial, double endSerial, bool isDate1904) =>
+        TryCalcDays360Us(startSerial, endSerial, isDate1904, out int days) ? days : 0;
+
+    internal static bool TryCalcDays360Eu(double startSerial, double endSerial, bool isDate1904, out int days)
     {
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1);
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2);
+        days = 0;
+        if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1) ||
+            !SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2))
+        {
+            return false;
+        }
+
         if (d1 == 31) d1 = 30;
         if (d2 == 31) d2 = 30;
-        return (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1);
+        days = (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1);
+        return true;
     }
 
-    internal static double CalcYearFrac(double startSerial, double endSerial, int basis, bool isDate1904)
-    {
-        if (startSerial > endSerial) (startSerial, endSerial) = (endSerial, startSerial);
-        if (startSerial == endSerial) return 0.0;
+    internal static int CalcDays360Eu(double startSerial, double endSerial, bool isDate1904) =>
+        TryCalcDays360Eu(startSerial, endSerial, isDate1904, out int days) ? days : 0;
 
-        return basis switch
+    internal static bool TryCalcYearFrac(double startSerial, double endSerial, int basis, bool isDate1904, out double yearFrac)
+    {
+        yearFrac = 0.0;
+        double maxSerial = GetMaxExcelSerial(isDate1904);
+        if (!double.IsFinite(startSerial) || !double.IsFinite(endSerial) ||
+            startSerial < 0.0 || startSerial > maxSerial || endSerial < 0.0 || endSerial > maxSerial)
         {
-            0 => CalcDays360Us(startSerial, endSerial, isDate1904) / 360.0,
-            2 => (endSerial - startSerial) / 360.0,
-            3 => (endSerial - startSerial) / 365.0,
-            4 => CalcDays360Eu(startSerial, endSerial, isDate1904) / 360.0,
-            _ => CalcYearFracActualActual(startSerial, endSerial, isDate1904)
-        };
+            return false;
+        }
+
+        if (startSerial > endSerial) (startSerial, endSerial) = (endSerial, startSerial);
+        if (startSerial == endSerial) return true;
+
+        switch (basis)
+        {
+            case 0:
+                if (!TryCalcDays360Us(startSerial, endSerial, isDate1904, out int usDays)) return false;
+                yearFrac = usDays / 360.0;
+                return true;
+            case 2:
+                yearFrac = (endSerial - startSerial) / 360.0;
+                return true;
+            case 3:
+                yearFrac = (endSerial - startSerial) / 365.0;
+                return true;
+            case 4:
+                if (!TryCalcDays360Eu(startSerial, endSerial, isDate1904, out int euDays)) return false;
+                yearFrac = euDays / 360.0;
+                return true;
+            default:
+                return TryCalcYearFracActualActual(startSerial, endSerial, isDate1904, out yearFrac);
+        }
     }
 
-    private static double CalcYearFracActualActual(double startSerial, double endSerial, bool isDate1904)
-    {
-        double actualDays = endSerial - startSerial;
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1);
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2);
+    internal static double CalcYearFrac(double startSerial, double endSerial, int basis, bool isDate1904) =>
+        TryCalcYearFrac(startSerial, endSerial, basis, isDate1904, out double yf) ? yf : double.NaN;
 
+    private static bool TryCalcYearFracActualActual(double startSerial, double endSerial, bool isDate1904, out double yearFrac)
+    {
+        yearFrac = 0.0;
+        if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(startSerial, isDate1904, out int y1, out int m1, out int d1) ||
+            !SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(endSerial, isDate1904, out int y2, out int m2, out int d2))
+        {
+            return false;
+        }
+
+        double actualDays = endSerial - startSerial;
         if (y1 == y2)
         {
-            return actualDays / (IsExcelLeapYear(y1, isDate1904) ? 366.0 : 365.0);
+            yearFrac = actualDays / (IsExcelLeapYear(y1, isDate1904) ? 366.0 : 365.0);
+            return true;
         }
 
         bool withinOneYear = y2 == y1 + 1 && (m2 < m1 || (m2 == m1 && d2 <= d1));
@@ -145,13 +237,15 @@ internal static partial class FormulaDateTimeFunctions
             bool includesFeb29 =
                 (IsExcelLeapYear(y1, isDate1904) && (m1 < 2 || (m1 == 2 && d1 <= 29))) ||
                 (IsExcelLeapYear(y2, isDate1904) && (m2 > 2 || (m2 == 2 && d2 == 29)));
-            return actualDays / (includesFeb29 ? 366.0 : 365.0);
+            yearFrac = actualDays / (includesFeb29 ? 366.0 : 365.0);
+            return true;
         }
 
         double totalDaysInYears = 0.0;
         for (int y = y1; y <= y2; y++) totalDaysInYears += IsExcelLeapYear(y, isDate1904) ? 366.0 : 365.0;
         double avgYearDays = totalDaysInYears / (y2 - y1 + 1);
-        return actualDays / avgYearDays;
+        yearFrac = actualDays / avgYearDays;
+        return true;
     }
 
     internal static bool AddCalendarMonths(
@@ -182,7 +276,7 @@ internal static partial class FormulaDateTimeFunctions
 
         DateTime dt = new((int)targetYear, targetMonth, targetDay, 0, 0, 0, DateTimeKind.Unspecified);
         serial = Math.Floor(SpreadsheetFormulaEvaluator.DateTimeToExcelSerial(dt, isDate1904));
-        return serial >= 0.0 && serial <= MaxExcelSerial;
+        return serial >= 0.0 && serial <= GetMaxExcelSerial(isDate1904);
     }
 
     private static bool IsExcelLeapYear(int year, bool isDate1904) =>

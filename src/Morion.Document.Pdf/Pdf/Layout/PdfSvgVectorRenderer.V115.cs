@@ -9,6 +9,7 @@ namespace Morion.Document.Pdf.Layout;
 internal static partial class PdfSvgVectorRenderer
 {
     private const int MaxUseRecursionDepth = 8;
+    private const int MaxPatternRecursionDepth = 4;
     private const int MaxPatternTilesPerAxis = 64;
 
     private static string StripCssComments(string css)
@@ -190,10 +191,12 @@ internal static partial class PdfSvgVectorRenderer
     {
         (double w, bool wPct) = ParsePatternDimension((string?)el.Attribute("width"), 0.0);
         (double h, bool hPct) = ParsePatternDimension((string?)el.Attribute("height"), 0.0);
-        if (w <= 0.0 || h <= 0.0) return;
+        if (!double.IsFinite(w) || !double.IsFinite(h) || !(w > 0.0) || !(h > 0.0)) return;
 
         (double x, bool xPct) = ParsePatternDimension((string?)el.Attribute("x"), 0.0);
         (double y, bool yPct) = ParsePatternDimension((string?)el.Attribute("y"), 0.0);
+        if (!double.IsFinite(x)) x = 0.0;
+        if (!double.IsFinite(y)) y = 0.0;
 
         bool userSpace = string.Equals(
             (string?)el.Attribute("patternUnits"),
@@ -219,7 +222,8 @@ internal static partial class PdfSvgVectorRenderer
         string t = raw.Trim();
         if (t.EndsWith('%'))
         {
-            return double.TryParse(t[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct)
+            return double.TryParse(t[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) &&
+                   double.IsFinite(pct)
                 ? (pct / 100.0, true)
                 : (fallback, false);
         }
@@ -322,6 +326,12 @@ internal static partial class PdfSvgVectorRenderer
 
         if (tileW <= 0.1 || tileH <= 0.1) return false;
 
+        if (t_svgCtx.ActivePatternIds.Count >= MaxPatternRecursionDepth ||
+            !t_svgCtx.ActivePatternIds.Add(patId))
+        {
+            return false;
+        }
+
         int cols = Math.Clamp((int)Math.Ceiling(bw / tileW), 1, MaxPatternTilesPerAxis);
         int rows = Math.Clamp((int)Math.Ceiling(bh / tileH), 1, MaxPatternTilesPerAxis);
 
@@ -348,6 +358,7 @@ internal static partial class PdfSvgVectorRenderer
         finally
         {
             t_svgCtx.ActiveFillPatternId = prevPat;
+            t_svgCtx.ActivePatternIds.Remove(patId);
             sb.Append("Q\n");
         }
 

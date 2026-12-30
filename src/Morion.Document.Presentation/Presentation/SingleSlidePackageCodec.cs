@@ -32,6 +32,7 @@ public static partial class SingleSlidePackageCodec
     private const string RelImage = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
     private const string RelChart = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
     private const string RelCoreProps = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+    internal const string RelDiagramData = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData";
 
     private const string CtSlide = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
     private const string CtSlideLayout = "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml";
@@ -319,6 +320,8 @@ public static partial class SingleSlidePackageCodec
         var copiedPartMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Dictionary<int, int>? legacyAuthorMap = null;
         Dictionary<string, string>? modernAuthorMap = null;
+        HashSet<string>? existingModernCommentIds = null;
+        List<string>? copiedDiagramDataParts = null;
 
         string srcRelsPath = TemplatePackage.BuildRelsPath(srcSlidePart);
         string srcSlideDir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(srcRelsPath);
@@ -368,7 +371,7 @@ public static partial class SingleSlidePackageCodec
                         targetDeckPkg.SetOverrideContentType(dstNotes, CtNotesSlide);
                         targetDeckPkg.AddRelationship(dstNotes, RelNotesMaster, TemplatePackage.BuildRelativeTarget("ppt/notesSlides", notesMaster));
                         targetDeckPkg.AddRelationship(dstNotes, RelSlide, TemplatePackage.BuildRelativeTarget("ppt/notesSlides", newSlidePart));
-                        CopyPartNonStructuralRelsToTemplatePackage(sldxPkg, targetDeckPkg, srcNotes, dstNotes, clonedNotesDoc, copiedPartMap);
+                        CopyPartNonStructuralRelsToTemplatePackage(sldxPkg, targetDeckPkg, srcNotes, dstNotes, clonedNotesDoc, copiedPartMap, srcSlidePart, newSlidePart);
                         newRid = targetDeckPkg.AddRelationship(newSlidePart, RelNotesSlide, TemplatePackage.BuildRelativeTarget("ppt/slides", dstNotes));
                     }
                 }
@@ -401,6 +404,8 @@ public static partial class SingleSlidePackageCodec
                         string dstModern = string.Create(CultureInfo.InvariantCulture, $"ppt/comments/modernComment{modernNum}.xml");
                         var clonedModern = new XDocument(srcModernDoc);
                         RemapModernCommentAuthorIds(clonedModern, modernAuthorMap);
+                        existingModernCommentIds ??= CollectExistingModernCommentIds(targetDeckPkg);
+                        DeduplicateModernCommentIds(clonedModern, existingModernCommentIds);
                         targetDeckPkg.XmlParts[dstModern] = clonedModern;
                         targetDeckPkg.SetOverrideContentType(dstModern, PresentationEnterpriseXmlWriter.CtModernComments);
                         newRid = targetDeckPkg.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstModern));
@@ -413,7 +418,13 @@ public static partial class SingleSlidePackageCodec
                         !OoxmlFormatCatalog.IsMacroPartName(resolved) &&
                         (sldxPkg.XmlParts.ContainsKey(resolved) || sldxPkg.BinaryParts.ContainsKey(resolved)))
                     {
-                        string dstPart = CopyArbitraryPartRecursiveToTemplatePackage(sldxPkg, targetDeckPkg, resolved, copiedPartMap);
+                        string dstPart = CopyArbitraryPartRecursiveToTemplatePackage(
+                            sldxPkg, targetDeckPkg, resolved, copiedPartMap, srcSlidePart, newSlidePart);
+                        if (string.Equals(type, RelDiagramData, StringComparison.Ordinal))
+                        {
+                            (copiedDiagramDataParts ??= new List<string>(2)).Add(dstPart);
+                        }
+
                         newRid = targetDeckPkg.AddRelationship(newSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", dstPart));
                     }
                     else
@@ -437,6 +448,11 @@ public static partial class SingleSlidePackageCodec
             {
                 RemapRelIdsSinglePass(slideDoc.Root, ridMap);
             }
+        }
+
+        if (ridMap.Count > 0 && copiedDiagramDataParts is not null)
+        {
+            RemapDiagramDataModelExtRelIds(targetDeckPkg, copiedDiagramDataParts, ridMap);
         }
 
         string presRelId = targetDeckPkg.AddRelationship(MainPart, RelSlide, string.Create(CultureInfo.InvariantCulture, $"slides/slide{nextSlideNum}.xml"));
@@ -532,6 +548,11 @@ public static partial class SingleSlidePackageCodec
             ?? srcPkg.XmlParts.Keys.FirstOrDefault(k => k.StartsWith("ppt/theme/theme", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
         XDocument themeDoc = srcThemePart is not null && srcPkg.XmlParts.TryGetValue(srcThemePart, out XDocument? td)
             ? new XDocument(td) : PresentationSupportXmlWriter.BuildThemeXml(new PresentationThemeBuilder());
+        if (srcThemePart is not null)
+        {
+            CopyPartNonStructuralRelsToWriter(srcPkg, dst, srcThemePart, "ppt/theme/theme1.xml", themeDoc, srcSlidePart, copiedPartMap, ref mediaCounter, ref genericCounter);
+        }
+
         dst.AddXmlPart("ppt/theme/theme1.xml", themeDoc, CtTheme);
         return srcLayoutPart ?? "ppt/slideLayouts/slideLayout1.xml";
     }
@@ -562,6 +583,11 @@ public static partial class SingleSlidePackageCodec
         string? srcNotesTheme = srcNotesMaster is not null ? FindRelTarget(srcPkg, srcNotesMaster, "Type", RelTheme, StringComparison.Ordinal) : null;
         XDocument notesThemeDoc = srcNotesTheme is not null && srcPkg.XmlParts.TryGetValue(srcNotesTheme, out XDocument? ntd)
             ? new XDocument(ntd) : PresentationSupportXmlWriter.BuildThemeXml(new PresentationThemeBuilder());
+        if (srcNotesTheme is not null)
+        {
+            CopyPartNonStructuralRelsToWriter(srcPkg, dst, srcNotesTheme, "ppt/theme/theme2.xml", notesThemeDoc, string.Empty, copiedPartMap, ref mediaCounter, ref genericCounter);
+        }
+
         dst.AddXmlPart("ppt/theme/theme2.xml", notesThemeDoc, CtTheme);
         dst.AddRelationship("ppt/notesMasters/notesMaster1.xml", RelTheme, "../theme/theme2.xml");
     }

@@ -170,6 +170,52 @@ public static partial class SingleSlidePackageCodec
         }
     }
 
+    internal static HashSet<string> CollectExistingModernCommentIds(TemplatePackage pkg)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, XDocument> kvp in pkg.XmlParts)
+        {
+            if (kvp.Value.Root is null || kvp.Value.Root.Name != P188 + "cmLst") continue;
+            foreach (XElement el in kvp.Value.Root.Descendants())
+            {
+                if (el.Name != P188 + "cm" && el.Name != P188 + "reply") continue;
+                string? id = (string?)el.Attribute("id");
+                if (!string.IsNullOrEmpty(id))
+                {
+                    ids.Add(id);
+                }
+            }
+        }
+
+        return ids;
+    }
+
+    internal static void DeduplicateModernCommentIds(XDocument modernCommentDoc, HashSet<string> existingIds)
+    {
+        if (modernCommentDoc.Root is null) return;
+        int seq = 0;
+        foreach (XElement el in modernCommentDoc.Root.Descendants())
+        {
+            if (el.Name != P188 + "cm" && el.Name != P188 + "reply") continue;
+            string? currentId = (string?)el.Attribute("id");
+            if (!string.IsNullOrEmpty(currentId) && existingIds.Add(currentId))
+            {
+                continue;
+            }
+
+            string freshId;
+            do
+            {
+                seq++;
+                freshId = DrawingMlEnumMaps.CreateDeterministicGuid(
+                    $"dedup-p188-{existingIds.Count}-{seq}-{currentId ?? string.Empty}");
+            }
+            while (!existingIds.Add(freshId));
+
+            el.SetAttributeValue("id", freshId);
+        }
+    }
+
     private static XDocument GetOrCreateLegacyCommentAuthorsPart(TemplatePackage destPkg)
     {
         string? existingPart = FindRelTarget(destPkg, MainPart, "Type", PresentationEnterpriseXmlWriter.RelCommentAuthors, StringComparison.Ordinal);

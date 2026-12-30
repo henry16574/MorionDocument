@@ -373,12 +373,25 @@ internal static partial class WordExtendedParityXmlWriter
     {
         string hRel = string.IsNullOrWhiteSpace(layout.HorizontalRelativeFrom) ? "column" : layout.HorizontalRelativeFrom;
         string vRel = string.IsNullOrWhiteSpace(layout.VerticalRelativeFrom) ? "paragraph" : layout.VerticalRelativeFrom;
-        long hOff = OoxmlUnits.InchesToEmu(layout.HorizontalOffsetInches);
-        long vOff = OoxmlUnits.InchesToEmu(layout.VerticalOffsetInches);
-        long distT = Math.Max(0L, OoxmlUnits.InchesToEmu(layout.DistTopInches));
-        long distB = Math.Max(0L, OoxmlUnits.InchesToEmu(layout.DistBottomInches));
-        long distL = Math.Max(0L, OoxmlUnits.InchesToEmu(layout.DistLeftInches));
-        long distR = Math.Max(0L, OoxmlUnits.InchesToEmu(layout.DistRightInches));
+        const double maxSafeInches = 1_000_000.0;
+        long hOff = double.IsFinite(layout.HorizontalOffsetInches)
+            ? OoxmlUnits.InchesToEmu(Math.Clamp(layout.HorizontalOffsetInches, -maxSafeInches, maxSafeInches))
+            : 0L;
+        long vOff = double.IsFinite(layout.VerticalOffsetInches)
+            ? OoxmlUnits.InchesToEmu(Math.Clamp(layout.VerticalOffsetInches, -maxSafeInches, maxSafeInches))
+            : 0L;
+        long distT = double.IsFinite(layout.DistTopInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(layout.DistTopInches, maxSafeInches)))
+            : 0L;
+        long distB = double.IsFinite(layout.DistBottomInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(layout.DistBottomInches, maxSafeInches)))
+            : 0L;
+        long distL = double.IsFinite(layout.DistLeftInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(layout.DistLeftInches, maxSafeInches)))
+            : 0L;
+        long distR = double.IsFinite(layout.DistRightInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(layout.DistRightInches, maxSafeInches)))
+            : 0L;
         string behindDoc = layout.WrapStyle == WordImageWrapStyle.BehindText ? "1" : "0";
         uint relHeight = 251658240u + zIndex;
 
@@ -461,8 +474,12 @@ internal static partial class WordExtendedParityXmlWriter
 
         wsp.Add(cNvSpPr);
 
-        long offX = includeCNvPr ? Math.Max(0L, OoxmlUnits.InchesToEmu(shape.GroupOffsetXInches)) : 0L;
-        long offY = includeCNvPr ? Math.Max(0L, OoxmlUnits.InchesToEmu(shape.GroupOffsetYInches)) : 0L;
+        long offX = includeCNvPr && double.IsFinite(shape.GroupOffsetXInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(shape.GroupOffsetXInches, 1_000_000.0)))
+            : 0L;
+        long offY = includeCNvPr && double.IsFinite(shape.GroupOffsetYInches)
+            ? Math.Max(0L, OoxmlUnits.InchesToEmu(Math.Min(shape.GroupOffsetYInches, 1_000_000.0)))
+            : 0L;
         var spPr = new XElement(Wps + "spPr",
             new XElement(A + "xfrm",
                 new XElement(A + "off", new XAttribute("x", offX.ToString(CultureInfo.InvariantCulture)), new XAttribute("y", offY.ToString(CultureInfo.InvariantCulture))),
@@ -475,9 +492,9 @@ internal static partial class WordExtendedParityXmlWriter
                 new XElement(A + "srgbClr", new XAttribute("val", DocumentColor.NormalizeHex(shape.FillColorHex)))));
         }
 
-        if (!string.IsNullOrWhiteSpace(shape.BorderColorHex) && shape.BorderWidthPt > 0)
+        if (!string.IsNullOrWhiteSpace(shape.BorderColorHex) && double.IsFinite(shape.BorderWidthPt) && shape.BorderWidthPt > 0.0)
         {
-            long lnW = Math.Max(6350L, OoxmlUnits.PointsToEmu(shape.BorderWidthPt));
+            long lnW = Math.Max(6350L, OoxmlUnits.PointsToEmu(Math.Min(shape.BorderWidthPt, 100_000_000.0)));
             spPr.Add(new XElement(A + "ln",
                 new XAttribute("w", lnW.ToString(CultureInfo.InvariantCulture)),
                 new XElement(A + "solidFill",

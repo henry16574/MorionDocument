@@ -119,9 +119,11 @@ internal static class FormulaTextSplitAndDbcsHelpers
         {
             FormulaValue iv = ctx.Eval(args[2], sheet).AsScalar();
             if (iv.IsError) return iv;
-            if (!iv.TryAsNumber(out double id)) return FormulaValue.FromError(FormulaValue.ValueError);
-            instanceNum = (int)Math.Truncate(id);
-            if (instanceNum == 0) return FormulaValue.FromError(FormulaValue.ValueError);
+            if (!iv.TryAsNumber(out double id) || !double.IsFinite(id)) return FormulaValue.FromError(FormulaValue.ValueError);
+            double idT = Math.Truncate(id);
+            if (idT == 0.0) return FormulaValue.FromError(FormulaValue.ValueError);
+            int maxMeaningful = text.Length + 2;
+            instanceNum = idT > maxMeaningful ? maxMeaningful : (idT < -maxMeaningful ? -maxMeaningful : (int)idT);
         }
 
         StringComparison comparison = StringComparison.Ordinal;
@@ -518,12 +520,16 @@ internal static class FormulaTextSplitAndDbcsHelpers
                 {
                     string d = delimiters[i];
                     if (d.Length == 0 || d.Length > endBound) continue;
-                    int maxStart = endBound - d.Length;
-                    int idx = text.LastIndexOf(d, maxStart, maxStart + 1, comparison);
-                    if (idx >= 0 && (bestIdx < 0 || idx > bestIdx || (idx == bestIdx && d.Length > bestLen)))
+                    int idx = text.LastIndexOf(d, endBound - 1, endBound, comparison);
+                    if (idx >= 0)
                     {
-                        bestIdx = idx;
-                        bestLen = d.Length;
+                        int candEnd = idx + d.Length;
+                        int bestEnd = bestIdx + bestLen;
+                        if (bestIdx < 0 || candEnd > bestEnd || (candEnd == bestEnd && d.Length > bestLen))
+                        {
+                            bestIdx = idx;
+                            bestLen = d.Length;
+                        }
                     }
                 }
                 if (bestIdx < 0) break;

@@ -51,7 +51,7 @@ internal static class FormulaTrigFunctions
         map["CSCH"] = static (c, s, a) => FormulaMathFunctions.UnaryMath(c, s, a, static x =>
             x == 0.0 ? FormulaValue.FromError(FormulaValue.DivZeroError) : FormulaValue.FromNumber(1.0 / Math.Sinh(x)));
         map["COTH"] = static (c, s, a) => FormulaMathFunctions.UnaryMath(c, s, a, static x =>
-            x == 0.0 ? FormulaValue.FromError(FormulaValue.DivZeroError) : FormulaValue.FromNumber(Math.Cosh(x) / Math.Sinh(x)));
+            x == 0.0 ? FormulaValue.FromError(FormulaValue.DivZeroError) : FormulaValue.FromNumber(1.0 / Math.Tanh(x)));
         map["ACOT"] = static (c, s, a) => FormulaMathFunctions.UnaryMath(c, s, a, static x =>
         {
             if (x == 0.0) return FormulaValue.FromNumber(Math.PI * 0.5);

@@ -77,7 +77,8 @@ internal static partial class MarkdownToHtmlConverter
         string source = markdown ?? string.Empty;
         MarkdownDocument ast = MorionMarkdown.Parse(source, MarkdownParseOptions.Default);
 
-        int estimatedChars = (source.Length * 3) + (options.WrapStandaloneHtmlDocument ? 4096 : 512);
+        int boundedLen = Math.Min(source.Length, MarkdownParseOptions.Default.MaxInputLength);
+        int estimatedChars = (boundedLen * 3) + (options.WrapStandaloneHtmlDocument ? 4096 : 512);
         HtmlRenderScratch scratch = RentScratch(estimatedChars, out bool pooled);
         try
         {

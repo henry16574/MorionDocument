@@ -248,14 +248,24 @@ internal static class SpreadsheetHtmlConverter
         foreach (XElement hl in wsRoot.Element(S + "hyperlinks")?.Elements(S + "hyperlink") ?? Enumerable.Empty<XElement>())
         {
             string? cRef = (string?)hl.Attribute("ref");
-            if (string.IsNullOrEmpty(cRef)) continue;
-            (int r, int c) = SpreadsheetReferenceHelper.ParseCellRef(cRef);
+            if (string.IsNullOrWhiteSpace(cRef) || !A1Range.TryParse(cRef.AsSpan().Trim(), out A1Range hlRange)) continue;
             string? rid = (string?)hl.Attribute(R + "id");
             string? location = (string?)hl.Attribute("location");
             string? url = !string.IsNullOrEmpty(rid) && sheetRels.TryGetValue(rid, out HtmlRelEntry rel)
                 ? HtmlExportShared.SanitizeLinkUrl(rel.Target)
                 : (!string.IsNullOrEmpty(location) ? "#" : null);
-            hyperlinks[(r, c)] = (url, (string?)hl.Attribute("tooltip"));
+            string? tooltip = (string?)hl.Attribute("tooltip");
+            int r1 = Math.Max(1, hlRange.Start.Row);
+            int c1 = Math.Max(1, hlRange.Start.Column);
+            int r2 = Math.Min(hlRange.End.Row, maxR);
+            int c2 = Math.Min(hlRange.End.Column, maxC);
+            for (int r = r1; r <= r2; r++)
+            {
+                for (int c = c1; c <= c2; c++)
+                {
+                    hyperlinks[(r, c)] = (url, tooltip);
+                }
+            }
         }
 
         Dictionary<(int Row, int Col), CfCellEffect> cfEffects = EvaluateConditionalFormatting(wsRoot, numericValues, displayTexts, styles, maxR, maxC);
@@ -495,7 +505,11 @@ internal static class SpreadsheetHtmlConverter
             var rangeNums = new List<((int R, int C) Pos, double Val)>();
             foreach (string rangeToken in sqref.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
-                (int r1, int c1, int r2, int c2) = SpreadsheetAnalyticsHelper.ParseRangeRef(rangeToken);
+                if (!A1Range.TryParse(rangeToken.AsSpan(), out A1Range cfRange)) continue;
+                int r1 = cfRange.Start.Row;
+                int c1 = cfRange.Start.Column;
+                int r2 = cfRange.End.Row;
+                int c2 = cfRange.End.Column;
                 if (r1 > maxRowBound || c1 > maxColBound) continue;
                 int cr1 = Math.Max(1, r1);
                 int cc1 = Math.Max(1, c1);
@@ -712,11 +726,17 @@ internal static class SpreadsheetHtmlConverter
         }
         if (t == "inlineStr")
         {
-            return (string.Concat(cEl.Descendants(S + "t").Select(x => x.Value)), false);
+            return (ExtractPlainTextSkippingPhonetic(cEl), false);
         }
         if (t == "b")
         {
             return (v == "1" ? "TRUE" : "FALSE", false);
+        }
+        if (t == "str" || t == "e")
+        {
+            if (v is not null) return (v, false);
+            if (cEl.Element(S + "f") is { } strF) return ("=" + strF.Value, false);
+            return (string.Empty, false);
         }
         if (cEl.Element(S + "f") is { } fEl && string.IsNullOrEmpty(v))
         {
@@ -825,14 +845,51 @@ internal static class SpreadsheetHtmlConverter
 
     private static string? ParseHeaderWatermarkText(string? oddHeader)
     {
-        if (string.IsNullOrWhiteSpace(oddHeader)) return null;
-        string s = oddHeader;
-        int idx = s.IndexOf("&K", StringComparison.Ordinal);
-        if (idx >= 0 && idx + 8 <= s.Length)
+        if (string.IsNullOrWhiteSpace(oddHeader) || !oddHeader.StartsWith("&C&\"", StringComparison.Ordinal))
         {
-            return s[(idx + 8)..].Trim();
+            return null;
         }
-        return s.Replace("&C", string.Empty, StringComparison.Ordinal).Trim();
+
+        int closeQuote = oddHeader.IndexOf('"', 4);
+        if (closeQuote < 0 || closeQuote + 2 >= oddHeader.Length || oddHeader[closeQuote + 1] != '&')
+        {
+            return null;
+        }
+
+        int pos = closeQuote + 2;
+        int sizeStart = pos;
+        while (pos < oddHeader.Length && char.IsAsciiDigit(oddHeader[pos])) pos++;
+        if (pos == sizeStart || pos + 8 > oddHeader.Length || oddHeader[pos] != '&' || oddHeader[pos + 1] != 'K')
+        {
+            return null;
+        }
+
+        for (int k = 0; k < 6; k++)
+        {
+            if (!Uri.IsHexDigit(oddHeader[pos + 2 + k])) return null;
+        }
+
+        string text = oddHeader[(pos + 8)..].Replace("&&", "&", StringComparison.Ordinal).Trim();
+        return text.Length > 0 ? text : null;
+    }
+
+    private static string ExtractPlainTextSkippingPhonetic(XElement container)
+    {
+        var sb = new StringBuilder();
+        foreach (XElement tEl in container.Descendants(S + "t"))
+        {
+            if (tEl.Ancestors(S + "rPh").Any()) continue;
+            sb.Append(tEl.Value);
+        }
+        return sb.ToString();
+    }
+
+    private static bool IsXmlToggleTrue(XElement? el)
+    {
+        if (el is null) return false;
+        string? val = (string?)el.Attribute("val");
+        return val is null || (!string.Equals(val, "0", StringComparison.Ordinal) &&
+                               !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase));
     }
 
     private static List<string> LoadSharedStrings(TemplatePackage pkg)
@@ -841,7 +898,7 @@ internal static class SpreadsheetHtmlConverter
         if (!pkg.XmlParts.TryGetValue("xl/sharedStrings.xml", out XDocument? sst) || sst.Root is null) return list;
         foreach (XElement si in sst.Root.Elements(S + "si"))
         {
-            list.Add(string.Concat(si.Descendants(S + "t").Select(t => t.Value)));
+            list.Add(ExtractPlainTextSkippingPhonetic(si));
         }
         return list;
     }
@@ -870,7 +927,7 @@ internal static class SpreadsheetHtmlConverter
         int fIdx = 0;
         foreach (XElement f in doc.Root.Element(S + "fonts")?.Elements(S + "font") ?? Enumerable.Empty<XElement>())
         {
-            fonts[fIdx++] = (f.Element(S + "b") is not null, f.Element(S + "i") is not null, (string?)f.Element(S + "color")?.Attribute("rgb"));
+            fonts[fIdx++] = (IsXmlToggleTrue(f.Element(S + "b")), IsXmlToggleTrue(f.Element(S + "i")), (string?)f.Element(S + "color")?.Attribute("rgb"));
         }
 
         int fillIdx = 0;
@@ -900,7 +957,7 @@ internal static class SpreadsheetHtmlConverter
             string? fillHex = (string?)pf?.Element(S + "fgColor")?.Attribute("rgb")
                 ?? (string?)pf?.Element(S + "bgColor")?.Attribute("rgb");
             XElement? dFont = dxf.Element(S + "font");
-            dxfs.Add((fillHex, (string?)dFont?.Element(S + "color")?.Attribute("rgb"), dFont?.Element(S + "b") is not null));
+            dxfs.Add((fillHex, (string?)dFont?.Element(S + "color")?.Attribute("rgb"), IsXmlToggleTrue(dFont?.Element(S + "b"))));
         }
 
         return new StyleMap(fonts, fills, numFmts, xfs, dxfs);

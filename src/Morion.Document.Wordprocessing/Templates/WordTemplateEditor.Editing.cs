@@ -258,6 +258,7 @@ public sealed partial class WordTemplateEditor
         var pb = new WordParagraphBuilder();
         configure(pb);
         WordBuildContext ctx = CreateTemplateBuildContext(MainPartPath);
+        ctx.ReserveExplicitCommentIdsFromParagraph(pb);
         XElement newP = WordXmlWriter.BuildParagraphElement(pb, ctx.Document, ctx: ctx);
         WordAdvancedXmlWriter.FlushToTemplatePackage(ctx);
         if (before) targetP.AddBeforeSelf(newP);
@@ -309,7 +310,7 @@ public sealed partial class WordTemplateEditor
     private WordDocumentBuilder CreatePageSetupSnapshot()
     {
         var doc = new WordDocumentBuilder();
-        XElement? sectPr = GetBodyElement().Descendants(W + "sectPr").LastOrDefault();
+        XElement? sectPr = GetAllSectionsInOrder().LastOrDefault();
         if (sectPr is null) return doc;
 
         XElement? pgSz = sectPr.Element(W + "pgSz");
@@ -333,14 +334,21 @@ public sealed partial class WordTemplateEditor
         }
 
         string? textDirVal = (string?)sectPr.Element(W + "textDirection")?.Attribute(W + "val");
-        bool sectionBidi = sectPr.Element(W + "bidi") is not null;
+        XElement? bidiEl = sectPr.Element(W + "bidi");
+        string? bidiVal = (string?)bidiEl?.Attribute(W + "val");
+        bool sectionBidi = bidiEl is not null &&
+                           !string.Equals(bidiVal, "0", StringComparison.Ordinal) &&
+                           !string.Equals(bidiVal, "false", StringComparison.OrdinalIgnoreCase) &&
+                           !string.Equals(bidiVal, "off", StringComparison.OrdinalIgnoreCase);
         WordWritingDirection dir = WordWritingDirectionHelper.FromOoxml(textDirVal, sectionBidi);
         doc.WithPageSetup(p => p.WithWritingDirection(dir));
         return doc;
     }
 
     private static double ParseTwipsInches(XAttribute? attr, double fallback) =>
-        int.TryParse((string?)attr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tw) ? tw / 1440.0 : fallback;
+        double.TryParse((string?)attr, NumberStyles.Float, CultureInfo.InvariantCulture, out double tw) && double.IsFinite(tw)
+            ? Math.Abs(tw) / 1440.0
+            : fallback;
 
     private void EnsureDocumentRootNamespaces()
     {
@@ -407,7 +415,7 @@ public sealed partial class WordTemplateEditor
             return null;
         }
 
-        foreach (XElement sectPr in GetBodyElement().Descendants(W + "sectPr"))
+        foreach (XElement sectPr in GetAllSectionsInOrder())
         {
             foreach (XElement refEl in sectPr.Elements(refName))
             {
@@ -444,7 +452,7 @@ public sealed partial class WordTemplateEditor
 
     private void EnsureSectionReference(XName refName, string rid)
     {
-        foreach (XElement sectPr in GetBodyElement().Descendants(W + "sectPr"))
+        foreach (XElement sectPr in GetAllSectionsInOrder())
         {
             XElement? defaultRef = sectPr.Elements(refName).FirstOrDefault(e =>
             {

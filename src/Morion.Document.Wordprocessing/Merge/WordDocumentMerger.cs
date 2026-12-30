@@ -14,7 +14,7 @@ namespace Morion.Document.Merge;
 /// preserving per-document sections, headers/footers, conflicting style definitions, numbering,
 /// footnotes, endnotes, comments, custom XML parts, and deterministic unique IDs.
 /// </summary>
-public static class WordDocumentMerger
+public static partial class WordDocumentMerger
 {
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -89,10 +89,22 @@ public static class WordDocumentMerger
         public int NextCustomXmlNum;
         public HashSet<string> UsedBookmarkNames { get; }
         public HashSet<string> ExistingCustomXmlItemIds { get; }
+        public HashSet<string> UsedParaIds { get; }
+        public HashSet<string> UsedDurableIds { get; }
+        private uint _nextParaIdSeed = 0x2A3B4C50u;
+        private uint _nextDurableIdSeed = 0x31425360u;
 
         public MergeState(TemplatePackage basePkg)
         {
-            ScanBasePackageState(basePkg, out MaxDocPrId, out MaxBookmarkId, out MaxRevisionId, out List<string> bookmarks, out List<string> itemIds);
+            ScanBasePackageState(
+                basePkg,
+                out MaxDocPrId,
+                out MaxBookmarkId,
+                out MaxRevisionId,
+                out List<string> bookmarks,
+                out List<string> itemIds,
+                out List<string> paraIds,
+                out List<string> durableIds);
             MaxFootnoteId = FindMaxWordAnnotationId(basePkg, FootnotesPartPath, "footnote");
             MaxEndnoteId = FindMaxWordAnnotationId(basePkg, EndnotesPartPath, "endnote");
             MaxCommentId = FindMaxWordAnnotationId(basePkg, CommentsPartPath, "comment");
@@ -101,6 +113,44 @@ public static class WordDocumentMerger
             NextCustomXmlNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "customXml/item", ".xml");
             UsedBookmarkNames = new HashSet<string>(bookmarks, StringComparer.OrdinalIgnoreCase);
             ExistingCustomXmlItemIds = new HashSet<string>(itemIds, StringComparer.OrdinalIgnoreCase);
+            UsedParaIds = new HashSet<string>(paraIds, StringComparer.OrdinalIgnoreCase);
+            UsedDurableIds = new HashSet<string>(durableIds, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public string AllocateUniqueParaId()
+        {
+            while (true)
+            {
+                _nextParaIdSeed = (_nextParaIdSeed + 1u) & 0x7FFFFFFFu;
+                if (_nextParaIdSeed == 0u)
+                {
+                    _nextParaIdSeed = 1u;
+                }
+
+                string candidate = _nextParaIdSeed.ToString("X8", CultureInfo.InvariantCulture);
+                if (UsedParaIds.Add(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        public string AllocateUniqueDurableId()
+        {
+            while (true)
+            {
+                _nextDurableIdSeed = (_nextDurableIdSeed + 1u) & 0x7FFFFFFFu;
+                if (_nextDurableIdSeed == 0u)
+                {
+                    _nextDurableIdSeed = 1u;
+                }
+
+                string candidate = _nextDurableIdSeed.ToString("X8", CultureInfo.InvariantCulture);
+                if (UsedDurableIds.Add(candidate))
+                {
+                    return candidate;
+                }
+            }
         }
     }
 
@@ -126,7 +176,7 @@ public static class WordDocumentMerger
 
             PropagateRootNamespacesAndIgnorable(srcDoc.Root, baseDoc.Root);
 
-            Dictionary<int, int> numIdMap = MergeNumbering(srcPkg, basePkg, docIdx);
+            Dictionary<int, int> numIdMap = MergeNumbering(srcPkg, basePkg, docIdx, state);
             Dictionary<string, string> styleIdMap = MergeStyles(srcPkg, basePkg, numIdMap, docIdx);
             MergeSettings(srcPkg, basePkg);
 
@@ -145,6 +195,7 @@ public static class WordDocumentMerger
                 docIdx, state, styleIdMap, numIdMap, bookmarkIdMap, bookmarkNameMap, revisionIdMap, ref state.MaxEndnoteId);
             Dictionary<int, int> commentIdMap = MergeComments(
                 srcPkg, basePkg, docIdx, state, styleIdMap, numIdMap, bookmarkIdMap, bookmarkNameMap, revisionIdMap);
+            MergePeople(srcPkg, basePkg);
 
             XElement? srcTrailingSectPr = srcBody.Elements(W + "sectPr").LastOrDefault();
             if (trailingSectPr is not null && srcTrailingSectPr is not null)
@@ -532,69 +583,6 @@ public static class WordDocumentMerger
         }
     }
 
-    private static Dictionary<int, int> MergeNumbering(TemplatePackage srcPkg, TemplatePackage basePkg, int docIdx)
-    {
-        var numIdMap = new Dictionary<int, int>();
-        if (!srcPkg.XmlParts.TryGetValue(NumberingPartPath, out XDocument? srcNumDoc) || srcNumDoc.Root is null) return numIdMap;
-        if (!basePkg.XmlParts.TryGetValue(NumberingPartPath, out XDocument? baseNumDoc) || baseNumDoc.Root is null)
-        {
-            basePkg.XmlParts[NumberingPartPath] = new XDocument(srcNumDoc);
-            basePkg.SetOverrideContentType(NumberingPartPath, NumberingContentType);
-            MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, RelNumbering, "numbering.xml");
-            return numIdMap;
-        }
-
-        PropagateRootNamespacesAndIgnorable(srcNumDoc.Root, baseNumDoc.Root);
-        XElement baseRoot = baseNumDoc.Root;
-        int maxAbstractId = baseRoot.Elements(W + "abstractNum")
-            .Select(e => int.TryParse((string?)e.Attribute(W + "abstractNumId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0)
-            .DefaultIfEmpty(0).Max();
-        int maxNumId = baseRoot.Elements(W + "num")
-            .Select(e => int.TryParse((string?)e.Attribute(W + "numId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0)
-            .DefaultIfEmpty(0).Max();
-
-        var abstractIdMap = new Dictionary<int, int>();
-        XElement? firstBaseNum = baseRoot.Elements(W + "num").FirstOrDefault();
-        XElement? macAtCleanup = baseRoot.Element(W + "numIdMacAtCleanup");
-
-        foreach (XElement srcAbs in srcNumDoc.Root.Elements(W + "abstractNum"))
-        {
-            if (!int.TryParse((string?)srcAbs.Attribute(W + "abstractNumId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldAbsId))
-                continue;
-
-            int newAbsId = ++maxAbstractId;
-            abstractIdMap[oldAbsId] = newAbsId;
-            var clonedAbs = new XElement(srcAbs);
-            clonedAbs.SetAttributeValue(W + "abstractNumId", newAbsId.ToString(CultureInfo.InvariantCulture));
-            if (clonedAbs.Element(W + "nsid") is { } nsid)
-            {
-                uint deterministicNsid = ((uint)(docIdx & 0xFF) << 24) | ((uint)newAbsId & 0x00FFFFFFu);
-                nsid.SetAttributeValue(W + "val", deterministicNsid.ToString("X8", CultureInfo.InvariantCulture));
-            }
-            if (firstBaseNum is not null) firstBaseNum.AddBeforeSelf(clonedAbs);
-            else if (macAtCleanup is not null) macAtCleanup.AddBeforeSelf(clonedAbs);
-            else baseRoot.Add(clonedAbs);
-        }
-
-        foreach (XElement srcNum in srcNumDoc.Root.Elements(W + "num"))
-        {
-            if (!int.TryParse((string?)srcNum.Attribute(W + "numId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldNumId))
-                continue;
-
-            int newNumId = ++maxNumId;
-            numIdMap[oldNumId] = newNumId;
-            var clonedNum = new XElement(srcNum);
-            clonedNum.SetAttributeValue(W + "numId", newNumId.ToString(CultureInfo.InvariantCulture));
-            XElement? absRef = clonedNum.Element(W + "abstractNumId");
-            if (absRef is not null) MergePackageHelpers.RemapIntAttribute(absRef, W + "val", abstractIdMap);
-
-            if (macAtCleanup is not null) macAtCleanup.AddBeforeSelf(clonedNum);
-            else baseRoot.Add(clonedNum);
-        }
-
-        return numIdMap;
-    }
-
     private static void MergeSettings(TemplatePackage srcPkg, TemplatePackage basePkg)
     {
         if (!srcPkg.XmlParts.TryGetValue(SettingsPartPath, out XDocument? srcSettings) || srcSettings.Root is null) return;
@@ -616,125 +604,27 @@ public static class WordDocumentMerger
         }
     }
 
-    private static Dictionary<int, int> MergeNotes(
-        TemplatePackage srcPkg, TemplatePackage basePkg,
-        string partPath, string itemLocalName, string contentType, string relType, string relTarget,
-        int docIdx, MergeState state,
-        Dictionary<string, string> styleIdMap, Dictionary<int, int> numIdMap,
-        Dictionary<int, int> bookmarkIdMap, Dictionary<string, string> bookmarkNameMap,
-        Dictionary<int, int> revisionIdMap, ref int maxNoteId)
-    {
-        var map = new Dictionary<int, int>();
-        if (!srcPkg.XmlParts.TryGetValue(partPath, out XDocument? srcDoc) || srcDoc.Root is null) return map;
-
-        List<XElement> srcItems = srcDoc.Root.Elements(W + itemLocalName)
-            .Where(n => (string?)n.Attribute(W + "type") is not ("separator" or "continuationSeparator" or "continuationNotice") &&
-                        int.TryParse((string?)n.Attribute(W + "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-            .ToList();
-        if (srcItems.Count == 0) return map;
-
-        XDocument baseNotes = EnsureNotesPart(basePkg, partPath, itemLocalName + "s", itemLocalName, contentType, relType, relTarget);
-        PropagateRootNamespacesAndIgnorable(srcDoc.Root, baseNotes.Root);
-        Dictionary<string, string> noteRidMap = CopySimplePartRelationships(srcPkg, basePkg, partPath, partPath, docIdx, state);
-        var emptyMap = new Dictionary<int, int>();
-
-        foreach (XElement item in srcItems)
-        {
-            int oldId = int.Parse((string)item.Attribute(W + "id")!, NumberStyles.Integer, CultureInfo.InvariantCulture);
-            int newId = ++maxNoteId;
-            map[oldId] = newId;
-            var cloned = new XElement(item);
-            cloned.SetAttributeValue(W + "id", newId.ToString(CultureInfo.InvariantCulture));
-            RemapClonedElement(
-                cloned, noteRidMap, styleIdMap, numIdMap, emptyMap, emptyMap, emptyMap,
-                bookmarkIdMap, bookmarkNameMap, revisionIdMap, state);
-            baseNotes.Root!.Add(cloned);
-        }
-
-        return map;
-    }
-
-    private static Dictionary<int, int> MergeComments(
-        TemplatePackage srcPkg, TemplatePackage basePkg, int docIdx, MergeState state,
-        Dictionary<string, string> styleIdMap, Dictionary<int, int> numIdMap,
-        Dictionary<int, int> bookmarkIdMap, Dictionary<string, string> bookmarkNameMap,
-        Dictionary<int, int> revisionIdMap)
-    {
-        var map = new Dictionary<int, int>();
-        if (!srcPkg.XmlParts.TryGetValue(CommentsPartPath, out XDocument? srcDoc) || srcDoc.Root is null) return map;
-
-        List<XElement> srcItems = srcDoc.Root.Elements(W + "comment").ToList();
-        if (srcItems.Count == 0) return map;
-
-        XDocument baseComments = EnsureCommentsPart(basePkg);
-        PropagateRootNamespacesAndIgnorable(srcDoc.Root, baseComments.Root);
-        Dictionary<string, string> commentRidMap = CopySimplePartRelationships(srcPkg, basePkg, CommentsPartPath, CommentsPartPath, docIdx, state);
-        var emptyMap = new Dictionary<int, int>();
-
-        foreach (XElement comment in srcItems)
-        {
-            if (!int.TryParse((string?)comment.Attribute(W + "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldId))
-                continue;
-
-            int newId = ++state.MaxCommentId;
-            map[oldId] = newId;
-            var cloned = new XElement(comment);
-            cloned.SetAttributeValue(W + "id", newId.ToString(CultureInfo.InvariantCulture));
-            RemapClonedElement(
-                cloned, commentRidMap, styleIdMap, numIdMap, emptyMap, emptyMap, emptyMap,
-                bookmarkIdMap, bookmarkNameMap, revisionIdMap, state);
-            baseComments.Root!.Add(cloned);
-        }
-
-        return map;
-    }
-
-    private static XDocument EnsureNotesPart(
-        TemplatePackage basePkg, string partPath, string rootLocalName, string itemLocalName,
-        string contentType, string relType, string relTarget)
-    {
-        if (basePkg.XmlParts.TryGetValue(partPath, out XDocument? existing) && existing.Root is not null) return existing;
-
-        static XElement MakeSep(string itemName, string type, string id, string elemName) =>
-            new(W + itemName, new XAttribute(W + "type", type), new XAttribute(W + "id", id),
-                new XElement(W + "p",
-                    new XElement(W + "pPr", new XElement(W + "spacing",
-                        new XAttribute(W + "after", "0"), new XAttribute(W + "line", "240"), new XAttribute(W + "lineRule", "auto"))),
-                    new XElement(W + "r", new XElement(W + elemName))));
-
-        var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"),
-            new XElement(W + rootLocalName, new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName), new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName),
-                MakeSep(itemLocalName, "separator", "-1", "separator"),
-                MakeSep(itemLocalName, "continuationSeparator", "0", "continuationSeparator")));
-
-        basePkg.XmlParts[partPath] = doc;
-        basePkg.SetOverrideContentType(partPath, contentType);
-        MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, relType, relTarget);
-        return doc;
-    }
-
-    private static XDocument EnsureCommentsPart(TemplatePackage basePkg)
-    {
-        if (basePkg.XmlParts.TryGetValue(CommentsPartPath, out XDocument? existing) && existing.Root is not null) return existing;
-
-        var doc = new XDocument(new XDeclaration("1.0", "utf-8", "yes"),
-            new XElement(W + "comments", new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName), new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName)));
-        basePkg.XmlParts[CommentsPartPath] = doc;
-        basePkg.SetOverrideContentType(CommentsPartPath, CommentsContentType);
-        MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, RelComments, "comments.xml");
-        return doc;
-    }
-
     private static void RemapClonedElement(
         XElement root, Dictionary<string, string> ridMap, Dictionary<string, string> styleIdMap,
         Dictionary<int, int> numIdMap, Dictionary<int, int> footnoteIdMap, Dictionary<int, int> endnoteIdMap,
         Dictionary<int, int> commentIdMap, Dictionary<int, int> bookmarkIdMap,
         Dictionary<string, string> bookmarkNameMap, Dictionary<int, int> revisionIdMap,
-        MergeState state)
+        MergeState state,
+        bool remapParaIds = true)
     {
         MergePackageHelpers.RemapRelAttributes(root, ridMap, R);
         foreach (XElement el in root.DescendantsAndSelf())
         {
+            if (remapParaIds)
+            {
+                XAttribute? paraIdAttr = FindLocalAttr(el, "paraId");
+                if (paraIdAttr is not null && !string.IsNullOrWhiteSpace(paraIdAttr.Value) &&
+                    !state.UsedParaIds.Add(paraIdAttr.Value))
+                {
+                    paraIdAttr.Value = state.AllocateUniqueParaId();
+                }
+            }
+
             string local = el.Name.LocalName;
             if (el.Name == Wp + "docPr" || local == "cNvPr")
             {
@@ -808,7 +698,9 @@ public static class WordDocumentMerger
              string.Equals(tokens[0], "PAGEREF", StringComparison.OrdinalIgnoreCase)) &&
             bookmarkNameMap.TryGetValue(tokens[1], out string? mapped))
         {
-            int idx = raw.IndexOf(tokens[1], StringComparison.OrdinalIgnoreCase);
+            int cmdIdx = raw.IndexOf(tokens[0], StringComparison.OrdinalIgnoreCase);
+            int searchStart = cmdIdx >= 0 ? cmdIdx + tokens[0].Length : 0;
+            int idx = raw.IndexOf(tokens[1], searchStart, StringComparison.OrdinalIgnoreCase);
             if (idx >= 0)
             {
                 TemplateXmlHelpers.SetTextPreservingWhitespace(
@@ -854,13 +746,17 @@ public static class WordDocumentMerger
         out int maxBookmarkId,
         out int maxRevisionId,
         out List<string> bookmarkNames,
-        out List<string> customXmlItemIds)
+        out List<string> customXmlItemIds,
+        out List<string> paraIds,
+        out List<string> durableIds)
     {
         maxDocPrId = 0;
         maxBookmarkId = 0;
         maxRevisionId = 0;
         bookmarkNames = new List<string>();
         customXmlItemIds = new List<string>();
+        paraIds = new List<string>();
+        durableIds = new List<string>();
 
         foreach (KeyValuePair<string, XDocument> kvp in pkg.XmlParts)
         {
@@ -879,6 +775,19 @@ public static class WordDocumentMerger
             if (!kvp.Key.StartsWith("word/", StringComparison.OrdinalIgnoreCase)) continue;
             foreach (XElement el in kvp.Value.Root.Descendants())
             {
+                foreach (XAttribute attr in el.Attributes())
+                {
+                    string attrLocal = attr.Name.LocalName;
+                    if (attrLocal is "paraId" or "paraIdParent")
+                    {
+                        if (!string.IsNullOrWhiteSpace(attr.Value)) paraIds.Add(attr.Value);
+                    }
+                    else if (attrLocal == "durableId")
+                    {
+                        if (!string.IsNullOrWhiteSpace(attr.Value)) durableIds.Add(attr.Value);
+                    }
+                }
+
                 if (el.Name == Wp + "docPr" || el.Name.LocalName == "cNvPr")
                 {
                     if (uint.TryParse((string?)el.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out uint v) && v > maxDocPrId)

@@ -93,13 +93,13 @@ internal static class WordTableXmlWriter
             double sum = 0;
             for (int c = 0; c < colCount; c++)
             {
-                sum += c < pcts.Length && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
+                sum += c < pcts.Length && double.IsFinite(pcts[c]) && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
             }
 
             int assigned = 0;
             for (int c = 0; c < colCount; c++)
             {
-                double pct = c < pcts.Length && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
+                double pct = c < pcts.Length && double.IsFinite(pcts[c]) && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
                 int w = c == colCount - 1
                     ? Math.Max(240, totalWidthTwips - assigned)
                     : Math.Max(240, (int)Math.Round(totalWidthTwips * (pct / sum)));

@@ -214,6 +214,7 @@ public sealed partial class WorkbookTemplateEditor
         {
             // 2D expansion: fill vertically along source columns first, then horizontally across remaining columns.
             FillVertically(wsDoc, source, target.Start.Row, target.End.Row, sharedStrings, ref wroteFormula);
+            sharedStrings = ReadSharedStringsSnapshot();
             var expandedVertical = new A1Range(
                 new A1CellAddress(target.Start.Row, source.Start.Column),
                 new A1CellAddress(target.End.Row, source.End.Column));
@@ -445,8 +446,8 @@ public sealed partial class WorkbookTemplateEditor
         cell.Add(new XElement(S + "f", ExcelFormulaXmlCompatibility.AddXmlCompatibilityPrefixes(clean)));
         if (ExcelFormulaXmlCompatibility.IsDynamicArrayFormula(clean))
         {
-            cell.SetAttributeValue("cm", "1");
-            ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            int cm = ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            cell.SetAttributeValue("cm", cm.ToString(CultureInfo.InvariantCulture));
         }
     }
 
@@ -484,7 +485,16 @@ public sealed partial class WorkbookTemplateEditor
         if (cEl is null) return default;
 
         string? styleAttr = (string?)cEl.Attribute("s");
-        string? fText = cEl.Element(S + "f")?.Value;
+        XElement? fEl = cEl.Element(S + "f");
+        string? fText = fEl?.Value;
+        if (string.IsNullOrWhiteSpace(fText) &&
+            fEl is not null &&
+            string.Equals((string?)fEl.Attribute("t"), "shared", StringComparison.OrdinalIgnoreCase) &&
+            (string?)fEl.Attribute("si") is { Length: > 0 } siAttr)
+        {
+            fText = ResolveSharedFormulaText(wsDoc, siAttr, row1Based, col1Based);
+        }
+
         if (!string.IsNullOrWhiteSpace(fText))
         {
             return new AutofillSourceCell(AutofillCellKind.Formula, 0.0, null, false, fText.Trim(), styleAttr);
@@ -504,7 +514,8 @@ public sealed partial class WorkbookTemplateEditor
 
         if (string.Equals(tAttr, "inlineStr", StringComparison.Ordinal))
         {
-            string inlineText = string.Concat(cEl.Element(S + "is")?.Descendants(S + "t").Select(t => t.Value) ?? Enumerable.Empty<string>());
+            XElement? isEl = cEl.Element(S + "is");
+            string inlineText = isEl is not null ? ExtractPlainTextSkippingPhonetic(isEl) : string.Empty;
             return new AutofillSourceCell(AutofillCellKind.Text, 0.0, inlineText, false, null, styleAttr);
         }
 
@@ -534,6 +545,48 @@ public sealed partial class WorkbookTemplateEditor
         return new AutofillSourceCell(AutofillCellKind.Empty, 0.0, null, false, null, styleAttr);
     }
 
+    private static string? ResolveSharedFormulaText(XDocument wsDoc, string siAttr, int targetRow, int targetCol)
+    {
+        XElement? sheetData = wsDoc.Root?.Element(S + "sheetData");
+        if (sheetData is null) return null;
+
+        foreach (XElement otherCell in sheetData.Descendants(S + "c"))
+        {
+            XElement? otherF = otherCell.Element(S + "f");
+            if (otherF is null ||
+                !string.Equals((string?)otherF.Attribute("t"), "shared", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals((string?)otherF.Attribute("si"), siAttr, StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(otherF.Value))
+            {
+                continue;
+            }
+
+            string? masterRef = (string?)otherCell.Attribute("r");
+            if (string.IsNullOrWhiteSpace(masterRef) || !A1CellAddress.TryParse(masterRef, out A1CellAddress masterAddr))
+            {
+                continue;
+            }
+
+            return A1FormulaReferenceRewriter.TranslateFormula(
+                otherF.Value.Trim(),
+                targetRow - masterAddr.Row,
+                targetCol - masterAddr.Column);
+        }
+
+        return null;
+    }
+
+    private static string ExtractPlainTextSkippingPhonetic(XElement container)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (XElement tEl in container.Descendants(S + "t"))
+        {
+            if (tEl.Ancestors(S + "rPh").Any()) continue;
+            sb.Append(tEl.Value);
+        }
+        return sb.ToString();
+    }
+
     private List<string> ReadSharedStringsSnapshot()
     {
         var list = new List<string>();
@@ -541,7 +594,7 @@ public sealed partial class WorkbookTemplateEditor
         {
             foreach (XElement si in sstDoc.Root.Elements(S + "si"))
             {
-                list.Add(string.Concat(si.Descendants(S + "t").Select(t => t.Value)));
+                list.Add(ExtractPlainTextSkippingPhonetic(si));
             }
         }
         return list;

@@ -86,7 +86,12 @@ public sealed class PresentationTitleSlideBuilder
     /// <summary>Performs the background color operation.</summary>
     public PresentationTitleSlideBuilder BackgroundColor(string hex) { BackgroundHex = DocumentColor.NormalizeHex(hex); BackgroundOptions = null; return this; }
     /// <summary>Performs the background gradient operation.</summary>
-    public PresentationTitleSlideBuilder BackgroundGradient(string startHex, string endHex, double angleDegrees = 135.0) { BackgroundOptions = DocumentBackgroundOptions.CreateGradient(startHex, endHex, angleDegrees); return this; }
+    public PresentationTitleSlideBuilder BackgroundGradient(string startHex, string endHex, double angleDegrees = 135.0)
+    {
+        PresentationTypographyHelper.ThrowIfNotFinite(angleDegrees);
+        BackgroundOptions = DocumentBackgroundOptions.CreateGradient(startHex, endHex, angleDegrees);
+        return this;
+    }
     /// <summary>Performs the background image operation.</summary>
     public PresentationTitleSlideBuilder BackgroundImage(byte[] imageBytes, double opacity = 1.0) { BackgroundOptions = DocumentBackgroundOptions.CreateImage(imageBytes, opacity); return this; }
     /// <summary>Performs the background image operation.</summary>
@@ -177,7 +182,12 @@ public sealed partial class PresentationSlideBuilder
     /// <summary>Performs the background color operation.</summary>
     public PresentationSlideBuilder BackgroundColor(string hex) { BackgroundHex = DocumentColor.NormalizeHex(hex); BackgroundOptions = null; return this; }
     /// <summary>Performs the background gradient operation.</summary>
-    public PresentationSlideBuilder BackgroundGradient(string startHex, string endHex, double angleDegrees = 135.0) { BackgroundOptions = DocumentBackgroundOptions.CreateGradient(startHex, endHex, angleDegrees); return this; }
+    public PresentationSlideBuilder BackgroundGradient(string startHex, string endHex, double angleDegrees = 135.0)
+    {
+        PresentationTypographyHelper.ThrowIfNotFinite(angleDegrees);
+        BackgroundOptions = DocumentBackgroundOptions.CreateGradient(startHex, endHex, angleDegrees);
+        return this;
+    }
     /// <summary>Performs the background image operation.</summary>
     public PresentationSlideBuilder BackgroundImage(byte[] imageBytes, double opacity = 1.0) { BackgroundOptions = DocumentBackgroundOptions.CreateImage(imageBytes, opacity); return this; }
     /// <summary>Performs the background image operation.</summary>
@@ -192,6 +202,7 @@ public sealed partial class PresentationSlideBuilder
     /// <summary>Performs the title operation.</summary>
     public PresentationSlideBuilder Title(string title, string? colorHex = null, double fontSizePt = 26.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(fontSizePt);
         TitleText = title;
         TitleColorHex = string.IsNullOrEmpty(colorHex) ? null : DocumentColor.NormalizeHex(colorHex);
         TitleFontSizePt = fontSizePt;
@@ -207,6 +218,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches,
         Action<SlideTextBoxBuilder>? configure = null)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var style = new SlideTextBoxBuilder();
         if (AppliedTheme is not null) style.ApplyThemeDefaults(AppliedTheme);
         configure?.Invoke(style);
@@ -224,6 +239,10 @@ public sealed partial class PresentationSlideBuilder
         Action<SlideBulletsBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(items);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var style = new SlideBulletsBuilder();
         if (AppliedTheme is not null) style.ApplyThemeDefaults(AppliedTheme);
         configure?.Invoke(style);
@@ -240,6 +259,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches,
         Action<SlideShapeBuilder>? configure = null)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var style = new SlideShapeBuilder();
         if (AppliedTheme is not null) style.ApplyThemeDefaults(AppliedTheme);
         configure?.Invoke(style);
@@ -275,6 +298,14 @@ public sealed partial class PresentationSlideBuilder
         double? bodyFontSizePt = null,
         double cornerRadiusPt = PresentationTypographyHelper.DefaultRoundRectCornerRadiusPt)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(cornerRadiusPt);
+        if (titleFontSizePt.HasValue) PresentationTypographyHelper.ThrowIfNotFinitePositive(titleFontSizePt.Value);
+        if (bodyFontSizePt.HasValue) PresentationTypographyHelper.ThrowIfNotFinitePositive(bodyFontSizePt.Value);
+
         string accent = DocumentColor.NormalizeHex(accentHex, AppliedTheme?.Colors.Primary ?? DocumentFluentPalette.BrandPrimary);
         string fill = DocumentColor.NormalizeHex(fillHex, AppliedTheme?.Colors.Card ?? DocumentFluentPalette.SurfaceCard);
         string border = AppliedTheme?.Colors.StrokeSubtle ?? DocumentFluentPalette.StrokeSubtle;
@@ -333,6 +364,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches = 4.6)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var tbl = new SlideTableBuilder();
         if (AppliedTheme is not null) tbl.ApplyThemeDefaults(AppliedTheme);
         configure(tbl);
@@ -390,6 +425,10 @@ public sealed partial class PresentationSlideBuilder
         DocumentImageEffectOptions? effects)
     {
         ArgumentNullException.ThrowIfNull(bytes);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxWInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxHInches);
         OoxmlImageInfo info = OoxmlImageHelper.Inspect(bytes);
         Elements.Add(new SlideImageModel(bytes, info, xInches, yInches, maxWInches, maxHInches, effects));
         return this;
@@ -436,8 +475,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches = 4.8)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
 
         var chart = new ChartBuilder();
         if (AppliedTheme is not null) chart.WithTheme(AppliedTheme);
@@ -455,6 +496,10 @@ public sealed partial class PresentationSlideBuilder
         Action<SlideRichTextBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var richText = new SlideRichTextBuilder();
         if (AppliedTheme is not null) richText.DefaultColor(AppliedTheme.Colors.TextPrimary);
         configure(richText);
@@ -473,6 +518,10 @@ public sealed partial class PresentationSlideBuilder
         string? textColorHex = null)
     {
         ArgumentNullException.ThrowIfNull(text);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         string fill = DocumentColor.NormalizeHex(fillHex, AppliedTheme?.Colors.PrimaryTint ?? DocumentFluentPalette.BrandPrimaryTint);
         string defaultFg = AppliedTheme?.Colors.Primary ?? DocumentFluentPalette.BrandPrimary;
         string fg = !string.IsNullOrWhiteSpace(textColorHex)
@@ -515,7 +564,11 @@ public sealed partial class PresentationSlideBuilder
         double widthPt = 1.5,
         bool endArrow = true)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        PresentationTypographyHelper.ThrowIfNotFinite(x1Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(y1Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(x2Inches);
+        PresentationTypographyHelper.ThrowIfNotFinite(y2Inches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(widthPt);
         string color = DocumentColor.NormalizeHex(colorHex, AppliedTheme?.Colors.Primary ?? DocumentFluentPalette.BrandPrimary);
         Elements.Add(new SlideConnectorModel(x1Inches, y1Inches, x2Inches, y2Inches, color, widthPt, endArrow));
         return this;
@@ -531,6 +584,10 @@ public sealed partial class PresentationSlideBuilder
         Action<MathEquationOptionsBuilder>? configure = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(latex);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(hInches);
         var builder = new MathEquationOptionsBuilder().FontSize(20.0);
         if (AppliedTheme is not null) builder.Color(AppliedTheme.Colors.TextPrimary);
         configure?.Invoke(builder);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace Morion.Document.Spreadsheet;
 
@@ -155,29 +154,8 @@ internal static class FormulaMathFunctions
             if (dv.IsError) return dv;
             if (!nv.TryAsNumber(out double num) || !dv.TryAsNumber(out double digD))
                 return FormulaValue.FromError(FormulaValue.ValueError);
-
-            int digits = (int)Math.Truncate(digD);
-            Span<char> g15Buf = stackalloc char[32];
-            if (digits is >= -14 and <= 14 && Math.Abs(num) < 1e14 &&
-                num.TryFormat(g15Buf, out int g15Len, "G15", CultureInfo.InvariantCulture) &&
-                decimal.TryParse(g15Buf[..g15Len], NumberStyles.Float, CultureInfo.InvariantCulture, out decimal dec))
-            {
-                decimal f = Pow10Dec(Math.Abs(digits));
-                decimal scaled = digits >= 0 ? dec * f : dec / f;
-                decimal trunc = decimal.Truncate(scaled);
-                return FormulaValue.FromNumber((double)(digits >= 0 ? trunc / f : trunc * f));
-            }
-
-            double factor = Math.Pow(10.0, digits);
-            return FormulaValue.FromNumber(Math.Truncate(num * factor) / factor);
+            return SpreadsheetFormulaEvaluator.RoundDoubleCore(num, digD, mode: -1);
         }, ctx.Options.MaxArrayElements);
-    }
-
-    private static decimal Pow10Dec(int exp)
-    {
-        decimal r = 1m;
-        for (int i = 0; i < exp; i++) r *= 10m;
-        return r;
     }
 
     private static FormulaValue FnQuotient(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args) =>
@@ -205,7 +183,6 @@ internal static class FormulaMathFunctions
     {
         if (args.Count is < 2 or > 3) return FormulaValue.FromError(FormulaValue.ValueError);
         FormulaValue criteria = ctx.Eval(args[1], sheet);
-        if (criteria.IsError) return criteria;
         var prepared = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(criteria);
 
         if (ctx.TryResolveReference(args[0], sheet, out FormulaReference critRef, out string? cErr) && critRef.Areas.Count == 1)
@@ -290,7 +267,6 @@ internal static class FormulaMathFunctions
                 return FormulaValue.FromError(FormulaValue.ValueError);
 
             FormulaValue critVal = ctx.Eval(args[2], sheet);
-            if (critVal.IsError) return critVal;
             var prep = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(critVal);
 
             WorksheetReadData sumWs = directSumWs!;
@@ -330,7 +306,6 @@ internal static class FormulaMathFunctions
                 return FormulaValue.FromError(FormulaValue.ValueError);
 
             FormulaValue cv = ctx.Eval(args[2 + p * 2], sheet);
-            if (cv.IsError) return cv;
             critRanges[p] = cr;
             criteriaPreps[p] = SpreadsheetFormulaEvaluator.PreparedCriteria.Create(cv);
         }
@@ -610,14 +585,14 @@ internal static class FormulaMathFunctions
             else
             {
                 FormulaValue val = ctx.Eval(dataArgs[i], sheet);
-                if (val.IsError) { if (!ignoreErrors) return val; continue; }
+                if (val.IsError) { if (!ignoreErrors && fnNum != 2) return val; continue; }
                 if (val.Kind == FormulaValueKind.Array && val.RawArray is { } arr)
                 {
                     for (int r = 0; r < arr.GetLength(0); r++)
                         for (int c = 0; c < arr.GetLength(1); c++)
                         {
                             FormulaValue el = arr[r, c];
-                            if (el.IsError) { if (!ignoreErrors) return el; continue; }
+                            if (el.IsError) { if (!ignoreErrors && fnNum != 2) return el; continue; }
                             if (el.Kind == FormulaValueKind.Number) nums.Add(el.NumberValue);
                         }
                 }

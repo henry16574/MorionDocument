@@ -552,6 +552,8 @@ public sealed class SlideCustomGeometryBuilder
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthRadius);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightRadius);
+        PresentationTypographyHelper.ThrowIfNotFinite(startAngleDegrees);
+        PresentationTypographyHelper.ThrowIfNotFinite(swingAngleDegrees);
         int stAng = (int)Math.Round(startAngleDegrees * 60000.0);
         int swAng = (int)Math.Round(swingAngleDegrees * 60000.0);
         Commands.Add(new CustomArcToCommand(widthRadius, heightRadius, stAng, swAng));

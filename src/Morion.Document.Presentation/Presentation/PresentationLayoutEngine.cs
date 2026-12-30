@@ -51,7 +51,7 @@ internal static partial class PresentationLayoutEngine
         string bgHex = !string.IsNullOrWhiteSpace(spec.BackgroundColorHex) ? spec.BackgroundColorHex! : colors.Canvas;
         pres.AddSlide(s =>
         {
-            s.LayoutIndex1Based = Math.Clamp(spec.LayoutIndex1Based, 1, PresentationSupportXmlWriter.StandardLayoutCatalog.Count);
+            s.LayoutIndex1Based = Math.Max(1, spec.LayoutIndex1Based);
             if (!string.IsNullOrWhiteSpace(spec.BackgroundColorHex))
             {
                 s.BackgroundColor(spec.BackgroundColorHex!);

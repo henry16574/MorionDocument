@@ -39,7 +39,7 @@ public static class PdfMathVectorRenderer
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(fontRegistry);
-        double resolvedSize = System.Math.Max(6.0, fontSizePt);
+        double resolvedSize = double.IsFinite(fontSizePt) ? System.Math.Max(6.0, fontSizePt) : 12.0;
         LayoutBox box = Layout(node, resolvedSize, fontRegistry, null, "111111");
         return (box.Width, box.Ascent, box.Descent);
     }
@@ -62,7 +62,14 @@ public static class PdfMathVectorRenderer
         PdfFontFamilyRegistry fontRegistry,
         string? customFontFamily = null)
     {
-        double resolvedSize = System.Math.Clamp(fontSizePt, 6.0, 48.0);
+        if (!double.IsFinite(boxX) || !double.IsFinite(boxY) ||
+            !double.IsFinite(boxW) || !double.IsFinite(boxH) ||
+            boxW <= 0.0 || boxH <= 0.0)
+        {
+            return;
+        }
+
+        double resolvedSize = double.IsFinite(fontSizePt) ? System.Math.Clamp(fontSizePt, 6.0, 48.0) : 12.0;
         string normColor = DocumentColor.NormalizeHex(colorHex, "111111");
         LayoutBox box = Layout(node, resolvedSize, fontRegistry, customFontFamily, normColor);
 
@@ -73,9 +80,15 @@ public static class PdfMathVectorRenderer
             reservedNumW = MeasureText(eqNum, resolvedSize * 0.85, fontRegistry, customFontFamily, bold: false, italic: false) + 12.0;
         }
 
+        double boxWidth = double.IsFinite(box.Width) ? System.Math.Max(1.0, box.Width) : 1.0;
+        double boxHeight = double.IsFinite(box.TotalHeight) ? System.Math.Max(1.0, box.TotalHeight) : resolvedSize;
         double availW = System.Math.Max(12.0, boxW - reservedNumW - 8.0);
         double availH = System.Math.Max(12.0, boxH - 4.0);
-        double scale = System.Math.Min(1.0, System.Math.Min(availW / System.Math.Max(1.0, box.Width), availH / System.Math.Max(1.0, box.TotalHeight)));
+        double scale = System.Math.Min(1.0, System.Math.Min(availW / boxWidth, availH / boxHeight));
+        if (!double.IsFinite(scale) || scale <= 0.0)
+        {
+            scale = 1.0;
+        }
 
         double scaledW = box.Width * scale;
         double startX = alignment switch

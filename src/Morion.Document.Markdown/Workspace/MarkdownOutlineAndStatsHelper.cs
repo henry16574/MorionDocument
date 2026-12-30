@@ -32,7 +32,7 @@ internal static class MarkdownOutlineAndStatsHelper
         MarkdownDocument doc = MorionMarkdown.Parse(text, MarkdownParseOptions.Default);
 
         int chars = text.Length;
-        int lines = string.IsNullOrEmpty(text) ? 1 : text.Count(static c => c == '\n') + 1;
+        int lines = CountLinesNormalized(text);
         string plain = MorionMarkdown.ToPlainText(doc);
         int words = CountWords(plain);
 
@@ -316,8 +316,9 @@ internal static class MarkdownOutlineAndStatsHelper
         {
             string normalizedUrl = url.Replace('\\', '/');
 
-            // Reject UNC paths, drive-rooted/absolute paths, or NUL bytes so untrusted Markdown cannot read arbitrary host files.
+            // Reject UNC paths, drive-rooted/absolute paths, NTFS ADS colons, or NUL bytes so untrusted Markdown cannot read arbitrary host files.
             if (normalizedUrl.Contains('\0') ||
+                normalizedUrl.Contains(':') ||
                 normalizedUrl.StartsWith("//", StringComparison.Ordinal) ||
                 Path.IsPathRooted(url) ||
                 Path.IsPathRooted(normalizedUrl))
@@ -633,6 +634,34 @@ internal static class MarkdownOutlineAndStatsHelper
                     break;
             }
         }
+    }
+
+    private static int CountLinesNormalized(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 1;
+        }
+
+        int lines = 1;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\r')
+            {
+                lines++;
+                if (i + 1 < text.Length && text[i + 1] == '\n')
+                {
+                    i++;
+                }
+            }
+            else if (c == '\n')
+            {
+                lines++;
+            }
+        }
+
+        return lines;
     }
 
     private static int CountWords(string plain)

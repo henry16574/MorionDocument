@@ -24,7 +24,7 @@ internal static partial class WordUtf8DocumentWriter
         }
 
         int colCount = ComputeSimpleColumnCount(table);
-        int totalWidthTwips = (int)Math.Round(doc.PageSetup.ContentWidthTwips * (table.WidthPercentValue / 100.0));
+        int totalWidthTwips = Math.Max(480, (int)Math.Round(doc.PageSetup.ContentWidthTwips * (table.WidthPercentValue / 100.0)));
         Span<int> stackWidths = colCount <= 16 ? stackalloc int[16] : default;
         int[]? heapWidths = colCount > 16 ? new int[colCount] : null;
         Span<int> colWidths = heapWidths is not null ? heapWidths.AsSpan() : stackWidths[..colCount];
@@ -381,13 +381,13 @@ internal static partial class WordUtf8DocumentWriter
             double sum = 0;
             for (int c = 0; c < colCount; c++)
             {
-                sum += c < pcts.Length && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
+                sum += c < pcts.Length && double.IsFinite(pcts[c]) && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
             }
 
             int assigned = 0;
             for (int c = 0; c < colCount; c++)
             {
-                double pct = c < pcts.Length && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
+                double pct = c < pcts.Length && double.IsFinite(pcts[c]) && pcts[c] > 0 ? pcts[c] : (100.0 / colCount);
                 int width = c == colCount - 1
                     ? Math.Max(240, totalWidthTwips - assigned)
                     : Math.Max(240, (int)Math.Round(totalWidthTwips * (pct / sum)));

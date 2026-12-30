@@ -4,6 +4,30 @@
 
 本文件記錄 **Morion Document** 各正式發行版本的新增套件、核心架構升級與相容性變更。
 
+## `v1.1.0`（2026-12-31）— 記憶體大幅最佳化、`Morion.Graphics 1.1.1` 同步與三輪深度稽核
+
+`v1.1.0` 為向後相容之維護、記憶體效率、安全加固與正確性發行版本，涵蓋全部 **10 個模組化純託管 `.NET 10` NativeAOT 套件**（純託管 Release DLL 總計 **7.58 MB** / `7,767.0 KB` / `7,953,408 bytes`，`566` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,444` 個公開成員），維持 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`、`<IsAotCompatible>true</IsAotCompatible>`、`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，以及 **`9 / 10` 個套件嚴格 `0` 外部 NuGet 相依**。
+
+### 1. 記憶體與配置大幅最佳化（`PDF`、`Graphics`、`Word`）
+- **PDF 排版與寫入器**：導入精簡附加模型、單行純文字快路徑與池化 Latin-1／壓縮串流緩衝，顯著降低堆積配置 —— `Pdf_Report_500Rows` **`12.57 MB → 2.23 MB`（`-82.3%`）**、`Pdf_Invoice_1Page` **`814.9 KB → 228.1 KB`（`-72.0%`）**、`PDF Invoice × 400` 批次 **`329.8 MB → 96.6 MB`（1T）／`319.0 MB → 90.5 MB`（16T）**。
+- **`GraphicsRenderWorkspacePool` 與新增釋放 API**：以 `System.Threading.Lock` 保護之 `BoundedWorkspacePool` 取代無上限 `[ThreadStatic]` 緩衝（含版本化租約 Handle 與 `IsFaulted` 棄置），並新增公開方法 **`PdfGraphics.ReleasePooledWorkspaces()`**。
+- **Core 與 Word 精簡讀取模型**：於 `DocumentColor` 加入 64 槽無鎖 `#RRGGBB` 正規化快取，並實作位元封裝之 `WordReadRun` / `WordReadParagraph`。
+
+### 2. `Morion.Graphics 1.1.1` 升級與打包組態衛生
+- **生態系版本同步（`1.1.0 → 1.1.1`）**：全面更新 `Directory.Packages.props`、套件 README、根目錄 README 與 `docs/` 內所有 `Morion.Graphics` 參考至 **`1.1.1`**。
+- **預設 `PackageReference` + 條件式本機原始碼切換**：`Morion.Document.Graphics` 與相關測試專案改為預設引用 `<PackageReference Include="Morion.Graphics" />`（`1.1.1`），僅於傳入 `-p:UseLocalMorionGraphics=true` 時切換至兄弟原始碼專案。
+- **根治方案層級 Release 組態傳遞**：於 `Directory.Build.props` 加入 `<ShouldUnsetParentConfigurationAndPlatform Condition="'$(ShouldUnsetParentConfigurationAndPlatform)' == ''">false</ShouldUnsetParentConfigurationAndPlatform>`，確保 `dotnet build MorionDocument.sln -c Release` 正確以 `Release` 組態編譯外部 `ProjectReference`（避免退回 `Debug`）。
+
+### 3. 三輪輪換視角深度稽核（全 10 套件累計修正 `350+` 處已確認隱藏缺陷）
+- **安全防線加固**：修補 CMS 分離式 `eContent` 簽章偽造與不可信 `SigningTimeUtc` 撤銷回溯繞過（PAdES）；修正 ZipSlip 尾斜線繞過與 `FlateBomb` 吞例外問題；封鎖 Windows `.docm.` 尾點與 Excel 4.0 XLM `xl/macrosheets/` 巨集繞過；補齊 SVG `<pattern>` 與 CSS `@media` 遞迴深度上限；強化 Markdown URL XSS 白名單與單引號工作表名 `"` 危險公式封鎖繞過。
+- **Core、PDF、HTML5、BiDi、PDF/UA、AcroForm、XFA 與真密文**：修正 `0x7F` DEL 無窮迴圈／OOM、`RenderFlowTable` 無窮迴圈、`/GoTo` 連結誤拒多簽／B-LTA、`IsDryRun` 污染、`BlockDecoration` 逐頁 `After` 預留、`PdfObjectSerializer` `< 0.0005` 小數歸零、SVG 巢狀 `<tspan>` 與 `<style>` CSS 層疊、CSS 後代回溯與覆蓋、阿拉伯數字 BiDi 方向，並新增 **`PdfLayoutTextRun.OriginXPt`**。
+- **OOXML（`OoxmlCommon`、`Wordprocessing`、`Spreadsheet`、`Presentation`、`Morion.Document`）**：修正 `PooledUtf8XmlWriter` 擴容回捲損毀、`WordTrackChangesService` 保留 `instrText`/非文字 run 與 `w14:paraId` 去重、多列模板迴圈深度感知、`WorkbookMerger.RichData` SPB／陣列／樣式合併與結構化表格 `[1]` 誤改、**`FormulaEvaluationOptions.Use1904DateSystem`** 傳遞與 `*IF/*IFS`/`FORECAST.ETS`/`TEXT`/`GETPIVOTDATA`/`BESSELK`/`A1FormulaReferenceRewriter` 修正，以及 PPTX `AddSlide`/`DuplicateSlide` SmartArt/圖表/現代註解 GUID、佔位符繼承、WCAG 漸層對比與控制字元一致性。
+- **Markdown 與 Mermaid（`Markdown.Core` & `Markdown`）**：將 $O(N^2)$ 強調／數學／括號掃描與遞迴圖／心智圖排版重構為線性／迭代演算法；修正無空白與撇號 Mermaid 流程圖邊、雙欄 PDF 閱讀順序、XXE 安全 Flat OPC 偵測與 `AssetsDirectoryName` 路徑跳脫。
+
+### 4. 全綠實證驗收（`v1.1.0`）
+- **9 組** MSTest **`2,279 / 2,279` 全數通過**（Document `1,459` + Markdown.Core `168` + Presentation.Standalone `167` + Pdf.Standalone `163` + Graphics `98` [含 4 層跨 ISA 降級矩陣] + Markdown `90` + Spreadsheet.Standalone `72` + Wordprocessing.Standalone `57` + Graphics.Standalone `5`；較 `v1.0.0` 新增 **`+619`** 項回歸測試，`0` 警告、`0` 失敗、`0` 跳過）。
+- **`86 / 86`** `--verify`、**`24 / 24`** `--fidelity`（`18/18` 對等／PSNR／SSIM + `6/6` 公開標準套件、`12/12` `OpenXmlValidator` `schemaErrors=0`）、實機 `win-x64` `PublishAot=true` 冒煙測試通過（`0` `IL2xxx`/`IL3xxx`），並完成 `Pack-And-Test.ps1` 全 10 個 `1.1.0` `.nupkg`/`.snupkg` 打包驗證。
+
 ## `v1.0.0`（2026-12-27）— 初始正式版（GA）
 
 `v1.0.0` 為 **Morion Document** 生態系首次正式版發佈，採用 **十套件模組化純託管 `.NET 10` NativeAOT 架構**（純託管 Release DLL 總計 **7.35 MB** / `7,529.5 KB` / `7,710,208 bytes`，`544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員），全數強制啟用 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`、`<IsAotCompatible>true</IsAotCompatible>`、`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，**`9 / 10` 個套件維持嚴格 `0` 外部 NuGet 相依**。

@@ -2,7 +2,7 @@
 
 ![Built with Gemini Neon](https://img.shields.io/badge/Built%20with-Gemini%20Neon-8E75B2?style=flat-square&logo=googlegemini&logoColor=white)
 
-> 本文件為獨立 NuGet 函式庫工作區 `Morion Document`（`src/Morion.Document*`、**`Morion.Document 1.0.0`**）之**唯一權威官方契約 (Official Standalone Library Contract)**，同時規範其獨立發佈、NativeAOT 零相依工程邊界、`.NET 10` 效能紅線、ECMA-376 與 PDF 1.7/2.0 雙向轉換對齊品質、全公用 API 強制 `CS1591` XML 文件與 `0` 檔案超限，以及文件同步治理。多格式 GUI 編輯器與桌面應用（`Morion.DocumentEditor.*` 與 `Morion.Office.*`）已獨立維護於兄弟工作區 `..\Morion Office`。
+> 本文件為獨立 NuGet 函式庫工作區 `Morion Document`（`src/Morion.Document*`、**`Morion.Document 1.1.0`**）之**唯一權威官方契約 (Official Standalone Library Contract)**，同時規範其獨立發佈、NativeAOT 零相依工程邊界、`.NET 10` 效能紅線、ECMA-376 與 PDF 1.7/2.0 雙向轉換對齊品質、全公用 API 強制 `CS1591` XML 文件與 `0` 檔案超限，以及文件同步治理。多格式 GUI 編輯器與桌面應用（`Morion.DocumentEditor.*` 與 `Morion.Office.*`）已獨立維護於兄弟工作區 `..\Morion Office`。
 
 ---
 
@@ -10,30 +10,30 @@
 
 ### 1. 獨立產品定位、十套件拓樸與零耦合分層邊界
 
-`Morion.Document` 是一套可獨立發佈至公開或企業 NuGet 來源的純 `.NET 10` (C# 14) 統一文件引擎，以 **十套件無環分層架構**（全數維持版本 `1.0.0` 與既有 `Morion.Document.*` 命名空間，其中 **9 / 10 套件零外部 NuGet 相依**）置於本工作區 `src/`、`tests/`、`benchmarks/`、`docs/`、`scripts/`，編譯期僅在偵測到 `..\MorionData\local-nupkgs`（或 `MORION_LOCAL_NUPKG_FEED`）存在時輸出／同步 `.nupkg` / `.snupkg` 供兄弟工作區離線引用：
+`Morion.Document` 是一套可獨立發佈至公開或企業 NuGet 來源的純 `.NET 10` (C# 14) 統一文件引擎，以 **十套件無環分層架構**（全數維持版本 `1.1.0` 與既有 `Morion.Document.*` 命名空間，其中 **9 / 10 套件零外部 NuGet 相依**）置於本工作區 `src/`、`tests/`、`benchmarks/`、`docs/`、`scripts/`，編譯期僅在偵測到 `..\MorionData\local-nupkgs`（或 `MORION_LOCAL_NUPKG_FEED`）存在時輸出／同步 `.nupkg` / `.snupkg` 供兄弟工作區離線引用：
 
 | # | 套件 | 直接相依 | `.cs` 檔數 | Release DLL | 獨立門面 |
 | :---: | :--- | :--- | ---: | ---: | :--- |
-| 1 | `Morion.Document.Core` | *無*（`0` 外部相依） | `25` | `350.5 KB` (`358,912 B`) | — |
-| 2 | `Morion.Document.OoxmlCommon` | `Core` | `51` | `462.5 KB` (`473,600 B`) | — |
-| 3 | `Morion.Document.Wordprocessing` | `Core`, `OoxmlCommon` | `59` | `862.5 KB` (`883,200 B`) | `MorionWord` |
-| 4 | `Morion.Document.Presentation` | `Core`, `OoxmlCommon` | `61` | `1,190.5 KB` (`1,219,072 B`) | `MorionPresentation` |
-| 5 | `Morion.Document.Spreadsheet` | `Core`, `OoxmlCommon` | `123` | `1,879.5 KB` (`1,924,608 B`) | `MorionSpreadsheet` |
-| 6 | `Morion.Document.Pdf` | **僅 `Core`**（零 OOXML） | `124` | `1,549.0 KB` (`1,586,176 B`) | `MorionPdf` |
-| 7 | `Morion.Document`（傘狀） | 上述全部 6 套件 | `39` | `272.0 KB` (`278,528 B`) | `MorionDocument` |
-| 8 | `Morion.Document.Graphics` | **僅 `Pdf`** + `Morion.Graphics` | `10` | `63.5 KB` (`65,024 B`) | `PdfGraphics` |
-| 9 | `Morion.Document.Markdown.Core` | *無*（`0` 外部相依） | `31` | `565.0 KB` (`578,560 B`) | `MorionMarkdown` |
-| 10 | `Morion.Document.Markdown` | `Morion.Document`, `Markdown.Core` | `21` | `334.5 KB` (`342,528 B`) | `MorionMarkdownDocument` |
+| 1 | `Morion.Document.Core` | *無*（`0` 外部相依） | `25` | `352.0 KB` (`360,448 B`) | — |
+| 2 | `Morion.Document.OoxmlCommon` | `Core` | `51` | `472.5 KB` (`483,840 B`) | — |
+| 3 | `Morion.Document.Wordprocessing` | `Core`, `OoxmlCommon` | `63` | `898.5 KB` (`920,064 B`) | `MorionWord` |
+| 4 | `Morion.Document.Presentation` | `Core`, `OoxmlCommon` | `64` | `1,218.5 KB` (`1,247,744 B`) | `MorionPresentation` |
+| 5 | `Morion.Document.Spreadsheet` | `Core`, `OoxmlCommon` | `130` | `1,964.5 KB` (`2,011,648 B`) | `MorionSpreadsheet` |
+| 6 | `Morion.Document.Pdf` | **僅 `Core`**（零 OOXML） | `129` | `1,595.5 KB` (`1,633,792 B`) | `MorionPdf` |
+| 7 | `Morion.Document`（傘狀） | 上述全部 6 套件 | `39` | `277.0 KB` (`283,648 B`) | `MorionDocument` |
+| 8 | `Morion.Document.Graphics` | **僅 `Pdf`** + `Morion.Graphics` | `10` | `75.0 KB` (`76,800 B`) | `PdfGraphics` |
+| 9 | `Morion.Document.Markdown.Core` | *無*（`0` 外部相依） | `34` | `574.0 KB` (`587,776 B`) | `MorionMarkdown` |
+| 10 | `Morion.Document.Markdown` | `Morion.Document`, `Markdown.Core` | `21` | `339.5 KB` (`347,648 B`) | `MorionMarkdownDocument` |
 
-- **獨立部署體積**：純 PDF（`Core`+`Pdf`）= `1,899.5 KB`（約 `1.86 MB`）；僅 Word = `1,675.5 KB`（約 `1.64 MB`）；僅 PPT = `2,003.5 KB`（約 `1.96 MB`）；僅 Excel = `2,692.5 KB`（約 `2.63 MB`）；獨立 `Markdown.Core` = `565.0 KB`（NativeAOT `2.49 MB`）；全部 10 套件整合 = `7,529.5 KB`（`7,710,208 bytes` / `7.35 MB`，共 `544` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,439` 個公開成員）。
+- **獨立部署體積**：純 PDF（`Core`+`Pdf`）= `1,947.5 KB`（約 `1.90 MB`）；僅 Word = `1,723.0 KB`（約 `1.68 MB`）；僅 PPT = `2,043.0 KB`（約 `2.00 MB`）；僅 Excel = `2,789.0 KB`（約 `2.72 MB`）；獨立 `Markdown.Core` = `574.0 KB`（NativeAOT `2.49 MB`）；全部 10 套件整合 = `7,767.0 KB`（`7,953,408 bytes` / `7.58 MB`，共 `566` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,444` 個公開成員）。
 - **C# 14 `extension(...)` 相容性橋接**：
   - `OoxmlThemePackageExtensions`（`OoxmlCommon`）：為純 `Core` 之 `OoxmlTheme` 補上 `Load`/`LoadFromOfficeFile`/`ToThmxBytes`/`SaveThmx`/`ToThemeXml`，並提供公開 `EnsureRegistered()` 與 `[ModuleInitializer]` 註冊 `IOoxmlThemePackageCodec`（純 PDF 模式載入非 JSON 主題拋出 `NotSupportedException` 並提示明確解決方案）。
   - `PresentationSlideInspector`（`Presentation`）：以 `extension(OoxmlPackageInspector)` 提供 `InspectPresentationSlides(string|byte[]|Stream)`，保留 `OoxmlPackageInspector` 主體於 `OoxmlCommon`。
   - `PdfWordTableExtensions`（`Morion.Document` 傘狀）：將 `WordTableBuilder` 橋接至純 `PdfTableBuilder` 之 `AddTable` / `AddPositionedTable` / `Table`（底層委派至 `AddFlowTable` / `AddPositionedFlowTable` / `FlowTable`，並於 `configure` 前繼承主題 `WordTablePreset`）。
-- **純 BCL 零外部 NuGet 相依（`9 / 10` 套件）**：`Core`、`OoxmlCommon`、`Wordprocessing`、`Presentation`、`Spreadsheet`、`Pdf`、傘狀 `Morion.Document`、`Markdown.Core` 與 `Markdown` 全部 9 份 `.csproj` 嚴格維持 `0` 個外部 `<PackageReference>`，完全基於 `.NET 10` BCL 實作（僅 `Morion.Document.Graphics` 引用 `Morion.Graphics 1.1.0`）。
+- **純 BCL 零外部 NuGet 相依（`9 / 10` 套件）**：`Core`、`OoxmlCommon`、`Wordprocessing`、`Presentation`、`Spreadsheet`、`Pdf`、傘狀 `Morion.Document`、`Markdown.Core` 與 `Markdown` 全部 9 份 `.csproj` 嚴格維持 `0` 個外部 `<PackageReference>`，完全基於 `.NET 10` BCL 實作（僅 `Morion.Document.Graphics` 引用 `Morion.Graphics 1.1.1`）。
 - **零宿主與框架耦合**：嚴禁引用 `MorionAiva.*`、WinUI / WPF / Avalonia / GDI+ / SkiaSharp / Office COM Interop / LibreOffice 或任何非跨平台原生活動程式庫。
 - **品牌中立獨立封裝**：`Authors` / `Company` 維持品牌中立 (`Morion`)、`MITNC-1.0` 授權（`<PackageLicenseFile>LICENSE</PackageLicenseFile>`）、內嵌獨立雙語 `README.md` (`<PackageReadmeFile>README.md</PackageReadmeFile>`)、決定性建置 (`<Deterministic>true</Deterministic>`)、XML 說明文件 (`<GenerateDocumentationFile>true</GenerateDocumentationFile>`) 與符號套件 (`.snupkg`)。
-- **可插拔點陣影像邊界（`v1.0.0`）**：`Morion.Document` 核心已移除所有內建點陣編解碼器（PNG/JPEG/BMP/GIF/WebP）與點陣特效實作，改提供零相依 `IDocumentImageCodecProvider`、`IDocumentImageEffectProvider` 與 `DocumentGraphicsRegistry`（含不覆寫既有實作的 `RegisterIfUnset`）。未載入 `Morion.Document.Graphics`（或未註冊自訂實作）時呼叫點陣操作一律拋出 `NotSupportedException`。`Morion.Document.Graphics`（`v1.0.0`）透過 `[assembly: MorionPluginInitializer]` 由 `Morion.Graphics.SourceGen` 於編譯期自動探索並呼叫 `MorionDocumentGraphicsBootstrap.RegisterIfUnset()` 註冊預設 `Morion.Graphics 1.1.0` 實作（亦支援 `<MorionAutoRegister>false</MorionAutoRegister>` 關閉），並可透過 `MorionDocumentGraphicsBootstrap.Register(...)` 即時抽換。
+- **可插拔點陣影像邊界（`v1.1.0`）**：`Morion.Document` 核心已移除所有內建點陣編解碼器（PNG/JPEG/BMP/GIF/WebP）與點陣特效實作，改提供零相依 `IDocumentImageCodecProvider`、`IDocumentImageEffectProvider` 與 `DocumentGraphicsRegistry`（含不覆寫既有實作的 `RegisterIfUnset`）。未載入 `Morion.Document.Graphics`（或未註冊自訂實作）時呼叫點陣操作一律拋出 `NotSupportedException`。`Morion.Document.Graphics`（`v1.1.0`）透過 `[assembly: MorionPluginInitializer]` 由 `Morion.Graphics.SourceGen` 於編譯期自動探索並呼叫 `MorionDocumentGraphicsBootstrap.RegisterIfUnset()` 註冊預設 `Morion.Graphics 1.1.1` 實作（亦支援 `<MorionAutoRegister>false</MorionAutoRegister>` 關閉），並可透過 `MorionDocumentGraphicsBootstrap.Register(...)` 即時抽換。
 - **統一靜態入口 (`public static partial class MorionDocument`)**：依領域拆分為 `MorionDocument.cs`、`MorionDocument.Async.cs`、`MorionDocument.ReadAndStream.cs`、`MorionDocument.TemplateBinding.cs`、`MorionDocument.WordRevisions.cs`、`MorionDocument.PdfAdvanced.cs`、`MorionDocument.PdfAdvanced.P3.cs`、`MorionDocument.PdfEnterprise.cs` (+ `.Async.cs`，合規預檢 `AuditPdfConformance` / OCG 圖層 `ReadPdfOptionalLayers` & `SetPdfOptionalLayerVisibility` / `/StructTreeRoot` 讀取 `ReadPdfStructureTree` / PAdES LTV `/DSS` & `/DocTimeStamp`)、`MorionDocument.PdfPhase2.cs`、`MorionDocument.PdfReverse.cs` 與 **`MorionDocument.CSharpExport.cs` (+ `.Async.cs`)**（Word/Excel/PowerPoint/PDF 反編譯為 `Morion.Document` Fluent C# 程式碼之 `ConvertToCSharp*` / `SaveAsCSharp*`），嚴格啟用 **`CS1591`** 零警告並確保全數手寫 `.cs` 檔均低於 `850` 行。
 
 ### 2. 編譯期安全、NativeAOT 零反射與 `.NET 10` 效能標準
@@ -103,7 +103,7 @@
 
 ## 不可違反設計紅線 (Design Invariants)
 
-1. **零外部 NuGet 相依與零宿主耦合紅線**：全部 9 個純託管套件（`Core`、`OoxmlCommon`、`Wordprocessing`、`Presentation`、`Spreadsheet`、`Pdf`、`Morion.Document`、`Markdown.Core`、`Markdown`）之 `.csproj` 嚴禁加入任何外部 `<PackageReference>`（僅測試專案允許 MSTest、NSubstitute 與 `DocumentFormat.OpenXml` 驗證用 SDK；`Graphics` 僅條件式引用 `Morion.Graphics 1.1.0`），嚴禁引用 SkiaSharp、GDI+、WinUI、Avalonia、COM Interop 或任何原生 DLL；`Pdf`、`Graphics` 與 `Markdown.Core` 嚴禁引用任何 OOXML 套件。
+1. **零外部 NuGet 相依與零宿主耦合紅線**：全部 9 個純託管套件（`Core`、`OoxmlCommon`、`Wordprocessing`、`Presentation`、`Spreadsheet`、`Pdf`、`Morion.Document`、`Markdown.Core`、`Markdown`）之 `.csproj` 嚴禁加入任何外部 `<PackageReference>`（僅測試專案允許 MSTest、NSubstitute 與 `DocumentFormat.OpenXml` 驗證用 SDK；`Graphics` 僅條件式引用 `Morion.Graphics 1.1.1`），嚴禁引用 SkiaSharp、GDI+、WinUI、Avalonia、COM Interop 或任何原生 DLL；`Pdf`、`Graphics` 與 `Markdown.Core` 嚴禁引用任何 OOXML 套件。
 2. **純 `.NET 10` Safe NativeAOT 與零反射紅線**：強制維持 `TargetFramework=net10.0`、`LangVersion=14.0`、`IsAotCompatible=true`、`EnableAotAnalyzer=true`、`EnableTrimAnalyzer=true`、`EnableSingleFileAnalyzer=true`、`AllowUnsafeBlocks=false`、`TreatWarningsAsErrors=true`、`Deterministic=true`；所有公開 API 嚴禁反射序列化或動態屬性反射（須用顯式委派、`TemplateDataModel` 或 SourceGen）。
 3. **`.NET 10` 效能與串流記憶體紅線**：固定規則與查表須用 `FrozenDictionary`/`FrozenSet`、`SearchValues`、`ReadOnlySpan` + `GetAlternateLookup`；50,000+ 列試算表讀寫必須走零 `XDocument` 串流管線 (`StreamingWorkbookWriter`/`StreamingWorkbookReader`)，不得退回全量 DOM 載入。
 4. **嚴格 10 非巨集格式與 XXE 安全紅線**：所有入口與驗證器必須徹底拒斥 `.docm`/`.dotm`/`.xlsm`/`.xltm`/`.xlam`/`.pptm`/`.potm`/`.ppam`/`.ppsm`/`.sldm`/`.xlsb` 與內部 `vbaProject.bin`/`vbaData.xml`；所有 XML 讀取（含 SVG）強制 `DtdProcessing.Prohibit` 與 `XmlResolver = null`。

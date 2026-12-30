@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -143,7 +144,10 @@ internal sealed class PdfEmbeddedFontManager
 
         if (subsetGid != 0 && sourceCodePoint > 0)
         {
-            _codePointToSubsetGid.TryAdd(sourceCodePoint, subsetGid);
+            if (extraCodePoints is not { Length: > 0 } && oldGid == Font.GetGlyphId(sourceCodePoint))
+            {
+                _codePointToSubsetGid.TryAdd(sourceCodePoint, subsetGid);
+            }
             if (!_subsetGidToCodePoints.ContainsKey(subsetGid))
             {
                 if (extraCodePoints is { Length: > 0 })
@@ -202,28 +206,160 @@ internal sealed class PdfEmbeddedFontManager
         double fontSizePt = 12.0)
     {
         if (Font is null || string.IsNullOrEmpty(text)) return "<> Tj";
+        var sb = new StringBuilder(text.Length * 4 + 8);
+        AppendPdfTextShowOperator(sb, text, enableKerning, openTypeFeatures, enableLigatures, fontSizePt);
+        return sb.ToString();
+    }
 
-        var runes = new List<int>(text.Length);
-        foreach (Rune rune in text.EnumerateRunes())
-            if (rune.Value >= 0x20) runes.Add(rune.Value);
+    public void AppendPdfTextShowOperator(
+        StringBuilder sb,
+        string text,
+        bool enableKerning = true,
+        PdfOpenTypeFeatures openTypeFeatures = PdfOpenTypeFeatures.None,
+        bool enableLigatures = false,
+        double fontSizePt = 12.0)
+    {
+        if (Font is null || string.IsNullOrEmpty(text))
+        {
+            sb.Append("<> Tj");
+            return;
+        }
 
-        if (runes.Count == 0) return "<> Tj";
-
-        var rawGids = new ushort[runes.Count];
-        for (int i = 0; i < runes.Count; i++)
-            rawGids[i] = Font.GetGlyphId(runes[i]);
-
-        ushort[] oldGids;
-        int[]?[]? extraCodePoints = null;
         bool useSeqSubst = Font.FeatureTable.HasAnyMultipleSubstitutions ||
             (Font.FeatureTable.HasAnyLigatureSubstitutions &&
              (enableLigatures ||
               openTypeFeatures.HasFlag(PdfOpenTypeFeatures.DiscretionaryLigatures) ||
               openTypeFeatures.HasFlag(PdfOpenTypeFeatures.ComplexScriptShaping)));
 
+        bool useMarkPos = openTypeFeatures.HasFlag(PdfOpenTypeFeatures.MarkPositioning) ||
+                          openTypeFeatures.HasFlag(PdfOpenTypeFeatures.MarkToMark);
+
+        if (useSeqSubst || useMarkPos)
+        {
+            AppendPdfTextShowOperatorShaped(sb, text, enableKerning, openTypeFeatures, enableLigatures, fontSizePt, useSeqSubst, useMarkPos);
+            return;
+        }
+
+        int maxRunes = text.Length;
+        int[]? rentedRunes = maxRunes > 64 ? ArrayPool<int>.Shared.Rent(maxRunes) : null;
+        ushort[]? rentedGids = maxRunes > 64 ? ArrayPool<ushort>.Shared.Rent(maxRunes) : null;
+        try
+        {
+            Span<int> runes = rentedRunes is not null ? rentedRunes.AsSpan(0, maxRunes) : stackalloc int[maxRunes];
+            Span<ushort> oldGids = rentedGids is not null ? rentedGids.AsSpan(0, maxRunes) : stackalloc ushort[maxRunes];
+            int count = 0;
+            foreach (Rune rune in text.EnumerateRunes())
+            {
+                if (rune.Value >= 0x20)
+                {
+                    runes[count] = rune.Value;
+                    ushort rawGid = Font.GetGlyphId(rune.Value);
+                    oldGids[count] = openTypeFeatures != PdfOpenTypeFeatures.None
+                        ? Font.FeatureTable.ApplyFeatureChain(rawGid, openTypeFeatures)
+                        : rawGid;
+                    count++;
+                }
+            }
+
+            if (count == 0)
+            {
+                sb.Append("<> Tj");
+                return;
+            }
+
+            if (!enableKerning || !Font.HasKerningPairs || count <= 1)
+            {
+                sb.Append('<');
+                for (int i = 0; i < count; i++)
+                    AppendHex4(sb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints: null));
+                sb.Append("> Tj");
+                return;
+            }
+
+            int adjCount = count - 1;
+            int[]? rentedAdj = adjCount > 64 ? ArrayPool<int>.Shared.Rent(adjCount) : null;
+            try
+            {
+                Span<int> adjustments = rentedAdj is not null ? rentedAdj.AsSpan(0, adjCount) : stackalloc int[adjCount];
+                bool anyKern = false;
+                for (int i = 0; i < adjCount; i++)
+                {
+                    int adj = Font.GetKerningAdjustment1000(oldGids[i], oldGids[i + 1]);
+                    adjustments[i] = adj;
+                    if (adj != 0) anyKern = true;
+                }
+
+                if (!anyKern)
+                {
+                    sb.Append('<');
+                    for (int i = 0; i < count; i++)
+                        AppendHex4(sb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints: null));
+                    sb.Append("> Tj");
+                    return;
+                }
+
+                sb.Append("[ <");
+                Span<char> numBuf = stackalloc char[16];
+                for (int i = 0; i < count; i++)
+                {
+                    AppendHex4(sb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints: null));
+                    if (i < adjCount && adjustments[i] != 0)
+                    {
+                        sb.Append("> ");
+                        if ((-adjustments[i]).TryFormat(numBuf, out int nw, provider: CultureInfo.InvariantCulture))
+                            sb.Append(numBuf[..nw]);
+                        else
+                            sb.Append((-adjustments[i]).ToString(CultureInfo.InvariantCulture));
+                        sb.Append(" <");
+                    }
+                }
+                sb.Append("> ] TJ");
+            }
+            finally
+            {
+                if (rentedAdj is not null)
+                    ArrayPool<int>.Shared.Return(rentedAdj);
+            }
+        }
+        finally
+        {
+            if (rentedRunes is not null)
+                ArrayPool<int>.Shared.Return(rentedRunes);
+            if (rentedGids is not null)
+                ArrayPool<ushort>.Shared.Return(rentedGids);
+        }
+    }
+
+    private void AppendPdfTextShowOperatorShaped(
+        StringBuilder sb,
+        string text,
+        bool enableKerning,
+        PdfOpenTypeFeatures openTypeFeatures,
+        bool enableLigatures,
+        double fontSizePt,
+        bool useSeqSubst,
+        bool useMarkPos)
+    {
+        var runes = new List<int>(text.Length);
+        foreach (Rune rune in text.EnumerateRunes())
+            if (rune.Value >= 0x20) runes.Add(rune.Value);
+
+        if (runes.Count == 0)
+        {
+            sb.Append("<> Tj");
+            return;
+        }
+
+        var rawGids = new ushort[runes.Count];
+        for (int i = 0; i < runes.Count; i++)
+            rawGids[i] = Font!.GetGlyphId(runes[i]);
+
+        ushort[] oldGids;
+        int[]?[]? extraCodePoints = null;
+
         if (useSeqSubst)
         {
-            List<SubstitutedGlyphEntry> seq = Font.FeatureTable.ApplySequenceSubstitutions(
+            List<SubstitutedGlyphEntry> seq = Font!.FeatureTable.ApplySequenceSubstitutions(
                 runes, rawGids, openTypeFeatures, enableLigatures);
             runes = new List<int>(seq.Count);
             oldGids = new ushort[seq.Count];
@@ -241,25 +377,24 @@ internal sealed class PdfEmbeddedFontManager
             for (int i = 0; i < runes.Count; i++)
             {
                 oldGids[i] = openTypeFeatures != PdfOpenTypeFeatures.None
-                    ? Font.FeatureTable.ApplyFeatureChain(rawGids[i], openTypeFeatures)
+                    ? Font!.FeatureTable.ApplyFeatureChain(rawGids[i], openTypeFeatures)
                     : rawGids[i];
             }
         }
 
-        if (openTypeFeatures.HasFlag(PdfOpenTypeFeatures.MarkPositioning) ||
-            openTypeFeatures.HasFlag(PdfOpenTypeFeatures.MarkToMark))
+        if (useMarkPos)
         {
-            return BuildOpenTypeShapedShowOperators(runes, oldGids, extraCodePoints, enableKerning, openTypeFeatures, fontSizePt);
+            sb.Append(BuildOpenTypeShapedShowOperators(runes, oldGids, extraCodePoints, enableKerning, openTypeFeatures, fontSizePt));
+            return;
         }
 
-        if (!enableKerning || !Font.HasKerningPairs || runes.Count <= 1)
+        if (!enableKerning || !Font!.HasKerningPairs || runes.Count <= 1)
         {
-            var plainSb = new StringBuilder(runes.Count * 4 + 5);
-            plainSb.Append('<');
+            sb.Append('<');
             for (int i = 0; i < runes.Count; i++)
-                AppendHex4(plainSb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints?[i]));
-            plainSb.Append("> Tj");
-            return plainSb.ToString();
+                AppendHex4(sb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints?[i]));
+            sb.Append("> Tj");
+            return;
         }
 
         var adjustments = new int[runes.Count - 1];
@@ -273,15 +408,13 @@ internal sealed class PdfEmbeddedFontManager
 
         if (!anyKern)
         {
-            var plainSb = new StringBuilder(runes.Count * 4 + 5);
-            plainSb.Append('<');
+            sb.Append('<');
             for (int i = 0; i < runes.Count; i++)
-                AppendHex4(plainSb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints?[i]));
-            plainSb.Append("> Tj");
-            return plainSb.ToString();
+                AppendHex4(sb, RegisterDirectGlyph(oldGids[i], runes[i], extraCodePoints?[i]));
+            sb.Append("> Tj");
+            return;
         }
 
-        var sb = new StringBuilder(runes.Count * 8);
         sb.Append("[ <");
         for (int i = 0; i < runes.Count; i++)
         {
@@ -290,7 +423,6 @@ internal sealed class PdfEmbeddedFontManager
                 sb.Append("> ").Append((-adjustments[i]).ToString(CultureInfo.InvariantCulture)).Append(" <");
         }
         sb.Append("> ] TJ");
-        return sb.ToString();
     }
 
     private string BuildOpenTypeShapedShowOperators(

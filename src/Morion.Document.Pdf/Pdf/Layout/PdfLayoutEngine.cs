@@ -37,23 +37,69 @@ internal static partial class PdfLayoutEngine
         public bool IsDryRun { get; set; }
         public bool StopPagingTriggered { get; set; }
         public int ArtifactDepth { get; set; }
+        public string? ActiveArtifactType { get; set; }
         public int MultiPageRowDepth { get; set; }
         public bool IsRightToLeft { get; set; }
         public PdfStructureTreeBuilder? StructTree { get; init; }
         public List<Action<PdfTextSpanBuilder>> DefaultTextStyleStack { get; } = [];
+        private PdfTextSpanBuilder? _cachedDefaultSpan;
+        private bool _defaultSpanDirty = true;
+
+        public void PushDefaultTextStyle(Action<PdfTextSpanBuilder> styleAction)
+        {
+            DefaultTextStyleStack.Add(styleAction);
+            _defaultSpanDirty = true;
+        }
+
+        public void PopDefaultTextStyle()
+        {
+            DefaultTextStyleStack.RemoveAt(DefaultTextStyleStack.Count - 1);
+            _defaultSpanDirty = true;
+        }
+
+        public PdfTextSpanBuilder? GetCascadedDefaultSpan()
+        {
+            if (!_defaultSpanDirty) return _cachedDefaultSpan;
+            _defaultSpanDirty = false;
+            if (DefaultTextStyleStack.Count == 0)
+            {
+                _cachedDefaultSpan = null;
+                return null;
+            }
+
+            var seed = new PdfTextSpanBuilder(string.Empty);
+            for (int i = 0; i < DefaultTextStyleStack.Count; i++)
+                DefaultTextStyleStack[i](seed);
+            _cachedDefaultSpan = seed;
+            return seed;
+        }
         public List<string> ActiveOptionalLayerStack { get; } = [];
         public List<ActiveBlockDecorationFrame> ActiveBlockDecorations { get; } = [];
-        public double ActiveBlockFooterReservePt { get; set; }
         public bool InBlockDecorationHook { get; set; }
         public double MaxContentBottomY { get; set; }
 
-        internal readonly record struct ActiveBlockDecorationFrame(
-            PdfLayoutNode? Before,
-            PdfLayoutNode? After,
-            double XPt,
-            double AvailWidthPt,
-            double BeforeHeightPt,
-            double AfterHeightPt);
+        internal sealed class ActiveBlockDecorationFrame(
+            PdfLayoutNode? before,
+            PdfLayoutNode? after,
+            double xPt,
+            double availWidthPt,
+            double afterHeightPt)
+        {
+            public PdfLayoutNode? Before { get; } = before;
+            public PdfLayoutNode? After { get; } = after;
+            public double XPt { get; } = xPt;
+            public double AvailWidthPt { get; } = availWidthPt;
+            public double AfterHeightPt { get; } = afterHeightPt;
+            public Dictionary<int, double> PageBeforeHeights { get; } = [];
+            public Dictionary<int, double> PageAfterHeights { get; } = [];
+            public HashSet<int> EmittedAfterPages { get; } = [];
+
+            public double GetBeforeHeightForPage(int pageIndex) =>
+                PageBeforeHeights.TryGetValue(pageIndex, out double h) ? h : 0.0;
+
+            public double GetAfterHeightForPage(int pageIndex) =>
+                PageAfterHeights.TryGetValue(pageIndex, out double h) ? h : 0.0;
+        }
 
         public string? EnterOptionalLayer(string layerId)
         {
@@ -79,6 +125,20 @@ internal static partial class PdfLayoutEngine
             ActiveOptionalLayerStack.RemoveAt(ActiveOptionalLayerStack.Count - 1);
         }
 
+        public void CloseActiveOptionalLayers()
+        {
+            if (IsDryRun || ActiveOptionalLayerStack.Count == 0) return;
+            for (int i = ActiveOptionalLayerStack.Count - 1; i >= 0; i--)
+                CurrentCanvas.Stream.Append("EMC\n");
+        }
+
+        public void OpenActiveOptionalLayers()
+        {
+            if (IsDryRun || ActiveOptionalLayerStack.Count == 0) return;
+            for (int i = 0; i < ActiveOptionalLayerStack.Count; i++)
+                CurrentCanvas.Stream.Append("/OC ").Append(ActiveOptionalLayerStack[i]).Append(" BDC\n");
+        }
+
         public int CurrentPageIndex
         {
             get
@@ -95,9 +155,21 @@ internal static partial class PdfLayoutEngine
         {
             get
             {
+                int curPage = CurrentPageIndex;
                 double sum = 0.0;
                 for (int i = 0; i < ActiveBlockDecorations.Count; i++)
-                    sum += ActiveBlockDecorations[i].BeforeHeightPt;
+                    sum += ActiveBlockDecorations[i].GetBeforeHeightForPage(curPage);
+                return sum;
+            }
+        }
+        public double ActiveBlockFooterReservePt
+        {
+            get
+            {
+                int curPage = CurrentPageIndex;
+                double sum = 0.0;
+                for (int i = 0; i < ActiveBlockDecorations.Count; i++)
+                    sum += ActiveBlockDecorations[i].GetAfterHeightForPage(curPage);
                 return sum;
             }
         }
@@ -137,20 +209,28 @@ internal static partial class PdfLayoutEngine
                 return CurrentCanvas;
             }
 
-            if (!InBlockDecorationHook && ActiveBlockDecorations.Count > 0 && !IsDryRun)
+            if (!InBlockDecorationHook && ActiveBlockDecorations.Count > 0)
             {
                 InBlockDecorationHook = true;
                 try
                 {
                     int oldPageIdx = CurrentPageIndex;
-                    double ftrY = CurrentCanvas.BodyBottomY - ActiveBlockFooterReservePt;
-                    for (int i = ActiveBlockDecorations.Count - 1; i >= 0; i--)
+                    double bottomCursor = CurrentCanvas.BodyBottomY;
+                    for (int i = 0; i < ActiveBlockDecorations.Count; i++)
                     {
                         ActiveBlockDecorationFrame f = ActiveBlockDecorations[i];
                         if (f.After is not null)
                         {
-                            RenderAtomic(f.After, f.XPt, ftrY, f.AvailWidthPt, f.AfterHeightPt, this, oldPageIdx);
-                            ftrY += f.AfterHeightPt;
+                            double ah = f.PageAfterHeights.TryGetValue(oldPageIdx, out double cachedAh)
+                                ? cachedAh
+                                : MeasureHeight(f.After, f.AvailWidthPt, this, oldPageIdx);
+                            f.PageAfterHeights[oldPageIdx] = ah;
+                            double drawY = Math.Max(CurrentCanvas.BodyTopY, bottomCursor - ah);
+                            if (f.EmittedAfterPages.Add(oldPageIdx))
+                            {
+                                RenderAtomic(f.After, f.XPt, drawY, f.AvailWidthPt, ah, this, oldPageIdx);
+                            }
+                            bottomCursor = drawY;
                         }
                     }
                 }
@@ -160,11 +240,7 @@ internal static partial class PdfLayoutEngine
                 }
             }
 
-            if (!IsDryRun && ActiveOptionalLayerStack.Count > 0)
-            {
-                for (int i = ActiveOptionalLayerStack.Count - 1; i >= 0; i--)
-                    CurrentCanvas.Stream.Append("EMC\n");
-            }
+            CloseActiveOptionalLayers();
 
             int nextIdx = CurrentPageIndex + 1;
             PdfPageCanvas target;
@@ -190,11 +266,7 @@ internal static partial class PdfLayoutEngine
                 CursorY = bodyTop;
             }
 
-            if (!IsDryRun && ActiveOptionalLayerStack.Count > 0)
-            {
-                for (int i = 0; i < ActiveOptionalLayerStack.Count; i++)
-                    CurrentCanvas.Stream.Append("/OC ").Append(ActiveOptionalLayerStack[i]).Append(" BDC\n");
-            }
+            OpenActiveOptionalLayers();
 
             if (!InBlockDecorationHook && ActiveBlockDecorations.Count > 0)
             {
@@ -207,10 +279,24 @@ internal static partial class PdfLayoutEngine
                         ActiveBlockDecorationFrame f = ActiveBlockDecorations[i];
                         if (f.Before is not null)
                         {
-                            if (!IsDryRun)
-                                RenderAtomic(f.Before, f.XPt, CursorY, f.AvailWidthPt, f.BeforeHeightPt, this, newPageIdx);
-                            CursorY += f.BeforeHeightPt;
-                            TrackCursorY(CursorY);
+                            if (f.PageBeforeHeights.TryGetValue(newPageIdx, out double existingBeforeH))
+                            {
+                                CursorY += existingBeforeH;
+                                TrackCursorY(CursorY);
+                            }
+                            else
+                            {
+                                double pageBeforeH = MeasureHeight(f.Before, f.AvailWidthPt, this, newPageIdx);
+                                f.PageBeforeHeights[newPageIdx] = pageBeforeH;
+                                RenderAtomic(f.Before, f.XPt, CursorY, f.AvailWidthPt, pageBeforeH, this, newPageIdx);
+                                CursorY += pageBeforeH;
+                                TrackCursorY(CursorY);
+                            }
+                        }
+
+                        if (f.After is not null && !f.PageAfterHeights.ContainsKey(newPageIdx))
+                        {
+                            f.PageAfterHeights[newPageIdx] = MeasureHeight(f.After, f.AvailWidthPt, this, newPageIdx);
                         }
                     }
                 }
@@ -237,7 +323,8 @@ internal static partial class PdfLayoutEngine
         int totalPages,
         Action<PdfLayoutContainer> configure,
         bool isHeader,
-        PdfFontFamilyRegistry fontRegistry)
+        PdfFontFamilyRegistry fontRegistry,
+        PdfDocumentBuilder? document = null)
     {
         var container = new PdfLayoutContainer();
         configure(container);
@@ -248,9 +335,10 @@ internal static partial class PdfLayoutEngine
         int pageNum = pageIndex + 1;
         Func<string, string> tokenReplacer = s => ReplaceComposedTokens(s, pageNum, totalPages, canvas.SectionRanges);
 
+        PdfDocumentBuilder effectiveDoc = document ?? new PdfDocumentBuilder();
         var ctx = new LayoutContext
         {
-            Document = new PdfDocumentBuilder(),
+            Document = effectiveDoc,
             FontRegistry = fontRegistry,
             Canvases = [canvas],
             CurrentCanvas = canvas,
@@ -261,8 +349,16 @@ internal static partial class PdfLayoutEngine
             FirstPageFooterReservePt = 0,
             OtherPageFooterReservePt = 0,
             IsRepeatingRegion = true,
+            TotalPagesHint = Math.Max(1, totalPages),
             TokenReplacer = tokenReplacer
         };
+        if (effectiveDoc.DefaultTextStyleAction is not null)
+            ctx.PushDefaultTextStyle(effectiveDoc.DefaultTextStyleAction);
+        if (canvas.SectionRanges is not null)
+        {
+            foreach (KeyValuePair<string, PdfSectionPageRange> kv in canvas.SectionRanges)
+                ctx.SectionRanges[kv.Key] = kv.Value;
+        }
 
         // For ShowOnce inside repeating header/footer, skip rendering on pages > 1
         double measuredH = MeasureHeight(node, contentW, ctx, pageIndex);
@@ -279,7 +375,8 @@ internal static partial class PdfLayoutEngine
         Action<PdfLayoutContainer>? action,
         double contentW,
         double baseMarginPt,
-        PdfFontFamilyRegistry fontRegistry)
+        PdfFontFamilyRegistry fontRegistry,
+        PdfDocumentBuilder doc)
     {
         if (action is null) return 0.0;
         var container = new PdfLayoutContainer();
@@ -287,25 +384,34 @@ internal static partial class PdfLayoutEngine
         PdfLayoutNode node = container.BuildNode();
 
         var dummyCanvas = new PdfPageCanvas(595.28, 841.89, new PdfMargins(), null, null, true);
-        var ctx = new LayoutContext
+        try
         {
-            Document = new PdfDocumentBuilder(),
-            FontRegistry = fontRegistry,
-            Canvases = [dummyCanvas],
-            CurrentCanvas = dummyCanvas,
-            PageSize = PdfPageSize.A4Portrait,
-            Margins = new PdfMargins(),
-            FirstPageHeaderReservePt = 0,
-            OtherPageHeaderReservePt = 0,
-            FirstPageFooterReservePt = 0,
-            OtherPageFooterReservePt = 0,
-            TokenReplacer = static s => PdfCanvasRenderer.ReplacePageTokens(s, 999, 999)
-        };
+            var ctx = new LayoutContext
+            {
+                Document = doc,
+                FontRegistry = fontRegistry,
+                Canvases = [dummyCanvas],
+                CurrentCanvas = dummyCanvas,
+                PageSize = PdfPageSize.A4Portrait,
+                Margins = new PdfMargins(),
+                FirstPageHeaderReservePt = 0,
+                OtherPageHeaderReservePt = 0,
+                FirstPageFooterReservePt = 0,
+                OtherPageFooterReservePt = 0,
+                TokenReplacer = static s => PdfCanvasRenderer.ReplacePageTokens(s, 999, 999)
+            };
+            if (doc.DefaultTextStyleAction is not null)
+                ctx.PushDefaultTextStyle(doc.DefaultTextStyleAction);
 
-        double h = MeasureHeight(node, contentW, ctx, 0);
-        if (h <= 0.01) return 0.0;
-        double padTop = Math.Max(12.0, baseMarginPt * 0.35);
-        return padTop + h + 8.0;
+            double h = MeasureHeight(node, contentW, ctx, 0);
+            if (h <= 0.01) return 0.0;
+            double padTop = Math.Max(12.0, baseMarginPt * 0.35);
+            return padTop + h + 8.0;
+        }
+        finally
+        {
+            dummyCanvas.ReturnPooledStream();
+        }
     }
 
     internal static double MeasureHeight(PdfLayoutNode node, double availWidthPt, LayoutContext ctx, int pageIndex)
@@ -327,14 +433,7 @@ internal static partial class PdfLayoutEngine
             case PdfEnsureSpaceNode es:
                 return MeasureHeight(es.Child, availWidthPt, ctx, pageIndex);
             case PdfRichTextNode rt:
-            {
-                List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
-                    rt.GetWrappedLines(
-                        availWidthPt, ctx.FontRegistry, ctx.TokenReplacer,
-                        ctx.IsRightToLeft, ctx.DefaultTextStyleStack,
-                        (el, maxW) => MeasureInlineElementBox(el, maxW, ctx, pageIndex));
-                return PdfLayoutRichTextRenderer.MeasureTotalHeight(lines, rt.Builder.SpaceAfterPt);
-            }
+                return MeasureRichTextHeight(rt, availWidthPt, ctx, pageIndex);
             case PdfImageNode img:
             {
                 (_, double dh) = ComputeImageDrawSize(img, availWidthPt, ctx.FullPageBodyHeight);
@@ -483,63 +582,8 @@ internal static partial class PdfLayoutEngine
                 return;
             }
             case PdfRichTextNode rt:
-            {
-                List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
-                    rt.GetWrappedLines(
-                        availWidthPt, ctx.FontRegistry, ctx.TokenReplacer,
-                        ctx.IsRightToLeft, ctx.DefaultTextStyleStack,
-                        (el, maxW) => MeasureInlineElementBox(el, maxW, ctx, ctx.CurrentPageIndex));
-                TextAlignment effAlign = PdfLayoutRichTextRenderer.ResolveEffectiveAlignment(rt.Builder, ctx.IsRightToLeft);
-                int lineIdx = 0;
-                while (lineIdx < lines.Count)
-                {
-                    int start = lineIdx;
-                    double used = 0.0;
-                    while (lineIdx < lines.Count && (used + lines[lineIdx].LineHeightPt <= ctx.RemainingHeight || (lineIdx == start && ctx.IsAtPageTop)))
-                    {
-                        used += lines[lineIdx].LineHeightPt;
-                        lineIdx++;
-                    }
-
-                    if (lineIdx == start)
-                    {
-                        int beforePage = ctx.CurrentPageIndex;
-                        double beforeY = ctx.CursorY;
-                        ctx.AdvancePage();
-                        if (ctx.CurrentPageIndex == beforePage && Math.Abs(ctx.CursorY - beforeY) < 0.01)
-                        {
-                            // ContinuousPageMode or non-advancing page: emit at least one line to prevent infinite loop.
-                            lineIdx = start + 1;
-                        }
-                        else
-                        {
-                            continue;
-                        }
-                    }
-
-                    int curPageIdx = ctx.CurrentPageIndex;
-                    BeginRichTextTaggedScopeIfNeeded(ctx, curPageIdx, string.Empty);
-                    try
-                    {
-                        ctx.CursorY = PdfLayoutRichTextRenderer.DrawLines(
-                            ctx.CurrentCanvas.Stream, ctx.CurrentCanvas.HeightPt, curPageIdx,
-                            xPt, availWidthPt, ctx.CursorY, lines, start, lineIdx - start,
-                            effAlign, ctx.FontRegistry, ctx.CurrentCanvas.LinkAnnotations, ctx.ResolveSectionPage,
-                            (el, ix, iy, iw, ih) => RenderAtomic(el, ix, iy, iw, ih, ctx, curPageIdx));
-                    }
-                    finally
-                    {
-                        EndMarkedContentIfNeeded(ctx);
-                    }
-                    ctx.TrackCursorY(ctx.CursorY);
-
-                    if (lineIdx < lines.Count) ctx.AdvancePage();
-                }
-
-                ctx.CursorY = Math.Min(ctx.BodyBottomY, ctx.CursorY + rt.Builder.SpaceAfterPt);
-                ctx.TrackCursorY(ctx.CursorY);
+                RenderRichTextFlow(rt, xPt, availWidthPt, ctx);
                 return;
-            }
             case PdfTableNode tbl:
             {
                 PdfPageCanvas cur = ctx.CurrentCanvas;
@@ -573,9 +617,10 @@ internal static partial class PdfLayoutEngine
             case PdfEmptyNode or PdfPageBreakNode or PdfSpacerNode:
                 return;
             case PdfHorizontalLineNode hl:
-                if (ctx.StructTree is not null && !ctx.IsDryRun) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
+                if (ctx.IsDryRun) return;
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
                 PdfWriterEngine.DrawDashedLineTopDown(canvas.Stream, canvas.HeightPt, xPt, yTopPt + 3.0, xPt + availWidthPt, yTopPt + 3.0, hl.ColorHex, hl.ThicknessPt, hl.DashLengthPt, hl.GapLengthPt);
-                if (ctx.StructTree is not null && !ctx.IsDryRun) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
                 return;
             case PdfShowOnceNode so:
                 if (ctx.IsRepeatingRegion && pageIndex > 0) return;
@@ -628,6 +673,7 @@ internal static partial class PdfLayoutEngine
                 return;
             case PdfEquationNode eq:
             {
+                if (ctx.IsDryRun) return;
                 MathRowNode ast = MathLatexParser.Parse(eq.Latex);
                 double boxH = Math.Max(22.0, boxHeightPt);
                 if (!string.IsNullOrWhiteSpace(eq.Options.BackgroundHex))
@@ -638,7 +684,7 @@ internal static partial class PdfLayoutEngine
                 }
                 if (ctx.StructTree is not null && !ctx.IsDryRun)
                 {
-                    if (ctx.ArtifactDepth > 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream);
+                    if (ctx.ArtifactDepth > 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, ctx.ActiveArtifactType);
                     else ctx.StructTree.BeginLeafMcid(canvas.Stream, pageIndex, "Formula", actualText: eq.Latex);
                 }
                 double boxY = canvas.HeightPt - yTopPt - boxH;
@@ -651,6 +697,7 @@ internal static partial class PdfLayoutEngine
             }
             case PdfImageNode img:
             {
+                if (ctx.IsDryRun) return;
                 (double dw, double dh) = ComputeImageDrawSize(img, availWidthPt, ctx.FullPageBodyHeight);
                 BeginImageTaggedScopeIfNeeded(ctx, pageIndex, altText: null);
                 try
@@ -684,6 +731,7 @@ internal static partial class PdfLayoutEngine
             }
             case PdfSvgNode svg:
             {
+                if (ctx.IsDryRun) return;
                 (double dw, double dh) = ComputeScaledBox(svg.WidthPt, svg.HeightPt, availWidthPt, ctx.FullPageBodyHeight);
                 Func<double, string>? svgOpacity = ctx.Document.PdfAConformanceLevel is PdfAConformanceLevel.PdfA1b or PdfAConformanceLevel.PdfA1a
                     ? null
@@ -701,6 +749,7 @@ internal static partial class PdfLayoutEngine
             }
             case PdfChartNode ch:
             {
+                if (ctx.IsDryRun) return;
                 (double dw, double dh) = ComputeScaledBox(ch.WidthPt, ch.HeightPt, availWidthPt, ctx.FullPageBodyHeight);
                 BeginImageTaggedScopeIfNeeded(ctx, pageIndex, string.IsNullOrWhiteSpace(ch.Chart.ChartTitle) ? "Chart" : ch.Chart.ChartTitle);
                 try
@@ -715,6 +764,7 @@ internal static partial class PdfLayoutEngine
             }
             case PdfTableNode tbl:
             {
+                if (ctx.IsDryRun) return;
                 double tableW = availWidthPt * (tbl.Table.WidthPercentValue / 100.0);
                 PdfCanvasRenderer.RenderTableSlice(canvas, tbl.Table, xPt, yTopPt, tableW, 0, tbl.Table.Rows.Count);
                 return;
@@ -722,37 +772,6 @@ internal static partial class PdfLayoutEngine
             default:
                 RenderExtendedAtomic(node, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex);
                 return;
-        }
-    }
-
-    internal static void RenderRichTextAtomic(
-        PdfRichTextNode rt,
-        double xPt,
-        double yTopPt,
-        double availWidthPt,
-        LayoutContext ctx,
-        int pageIndex,
-        TextAlignment? alignmentOverride = null)
-    {
-        PdfPageCanvas canvas = ctx.CurrentCanvas;
-        List<PdfLayoutRichTextRenderer.WrappedRichLine> lines =
-            rt.GetWrappedLines(
-                availWidthPt, ctx.FontRegistry, ctx.TokenReplacer,
-                ctx.IsRightToLeft, ctx.DefaultTextStyleStack,
-                (el, maxW) => MeasureInlineElementBox(el, maxW, ctx, pageIndex));
-        TextAlignment effAlign = alignmentOverride ?? PdfLayoutRichTextRenderer.ResolveEffectiveAlignment(rt.Builder, ctx.IsRightToLeft);
-        BeginRichTextTaggedScopeIfNeeded(ctx, pageIndex, string.Empty);
-        try
-        {
-            PdfLayoutRichTextRenderer.DrawLines(
-                canvas.Stream, canvas.HeightPt, pageIndex,
-                xPt, availWidthPt, yTopPt, lines, 0, lines.Count,
-                effAlign, ctx.FontRegistry, canvas.LinkAnnotations, ctx.ResolveSectionPage,
-                (el, ix, iy, iw, ih) => RenderAtomic(el, ix, iy, iw, ih, ctx, pageIndex));
-        }
-        finally
-        {
-            EndMarkedContentIfNeeded(ctx);
         }
     }
 

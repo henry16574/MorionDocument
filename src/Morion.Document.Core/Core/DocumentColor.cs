@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Morion.Document;
 
@@ -8,6 +9,9 @@ namespace Morion.Document;
 /// </summary>
 public static class DocumentColor
 {
+    private sealed record HexCacheEntry(string Input, string Output);
+
+    private static readonly HexCacheEntry?[] HexCache = new HexCacheEntry?[64];
     private static readonly double[] SrgbLinearLut = BuildSrgbLinearLut();
 
     /// <summary>
@@ -17,9 +21,22 @@ public static class DocumentColor
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string NormalizeHex(string? hex, string fallback = "000000")
     {
-        if (hex is not null && hex.Length == 6 && IsAllUpperHex6(hex))
+        if (hex is not null)
         {
-            return hex;
+            if (hex.Length == 6 && IsAllUpperHex6(hex))
+            {
+                return hex;
+            }
+
+            if (hex.Length == 7 && hex[0] == '#')
+            {
+                int slot = (hex[1] * 31 + hex[3] * 17 + hex[5] * 7 + hex[6]) & 63;
+                HexCacheEntry? entry = Volatile.Read(ref HexCache[slot]);
+                if (entry is not null && string.Equals(entry.Input, hex, StringComparison.Ordinal))
+                {
+                    return entry.Output;
+                }
+            }
         }
 
         return NormalizeHexSlow(hex, fallback);
@@ -78,7 +95,14 @@ public static class DocumentColor
             normalized[i] = c;
         }
 
-        return new string(normalized);
+        string result = new string(normalized);
+        if (hex.Length == 7 && hex[0] == '#')
+        {
+            int slot = (hex[1] * 31 + hex[3] * 17 + hex[5] * 7 + hex[6]) & 63;
+            Volatile.Write(ref HexCache[slot], new HexCacheEntry(hex, result));
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -148,10 +172,24 @@ public static class DocumentColor
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryNormalizeHex(string? hex, out string normalized)
     {
-        if (hex is not null && hex.Length == 6 && IsAllUpperHex6(hex))
+        if (hex is not null)
         {
-            normalized = hex;
-            return true;
+            if (hex.Length == 6 && IsAllUpperHex6(hex))
+            {
+                normalized = hex;
+                return true;
+            }
+
+            if (hex.Length == 7 && hex[0] == '#')
+            {
+                int slot = (hex[1] * 31 + hex[3] * 17 + hex[5] * 7 + hex[6]) & 63;
+                HexCacheEntry? entry = Volatile.Read(ref HexCache[slot]);
+                if (entry is not null && string.Equals(entry.Input, hex, StringComparison.Ordinal))
+                {
+                    normalized = entry.Output;
+                    return true;
+                }
+            }
         }
 
         return TryNormalizeHexSlow(hex, out normalized);
@@ -216,6 +254,12 @@ public static class DocumentColor
         }
 
         normalized = new string(buf);
+        if (hex.Length == 7 && hex[0] == '#')
+        {
+            int slot = (hex[1] * 31 + hex[3] * 17 + hex[5] * 7 + hex[6]) & 63;
+            Volatile.Write(ref HexCache[slot], new HexCacheEntry(hex, normalized));
+        }
+
         return true;
     }
 

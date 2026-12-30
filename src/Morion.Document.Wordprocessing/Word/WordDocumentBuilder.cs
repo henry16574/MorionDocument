@@ -73,9 +73,14 @@ public sealed partial class WordDocumentBuilder
         double fontSizePt = 10.5,
         string colorHex = DocumentFluentPalette.TextPrimary)
     {
+        if (!double.IsFinite(fontSizePt) || !(fontSizePt > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(fontSizePt), fontSizePt, "Default font size must be a positive finite number.");
+        }
+
         DefaultEastAsiaFont = string.IsNullOrWhiteSpace(eastAsiaFont) ? "Microsoft JhengHei" : eastAsiaFont;
         DefaultAsciiFont = string.IsNullOrWhiteSpace(asciiFont) ? "Segoe UI" : asciiFont;
-        DefaultFontSizePt = fontSizePt > 0 ? fontSizePt : 10.5;
+        DefaultFontSizePt = fontSizePt;
         DefaultTextColorHex = DocumentColor.NormalizeHex(colorHex);
         return this;
     }

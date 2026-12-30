@@ -51,9 +51,15 @@ internal static partial class WordToMarkdownConverter
         int paragraphCount = 0;
         int tableCount = 0;
         int equationCount = 0;
+        bool inList = false;
 
         EmitBodyContainer(body, rawParts, rels, styleHeadings, orderedLists, options, assets, warnings, sb,
-            ref headingCount, ref paragraphCount, ref tableCount, ref equationCount);
+            ref headingCount, ref paragraphCount, ref tableCount, ref equationCount, ref inList);
+
+        if (inList)
+        {
+            sb.AppendLine();
+        }
 
         EmitFootnotes(xmlParts, sb);
         EmitEndnotes(xmlParts, sb);
@@ -83,24 +89,31 @@ internal static partial class WordToMarkdownConverter
         ref int headingCount,
         ref int paragraphCount,
         ref int tableCount,
-        ref int equationCount)
+        ref int equationCount,
+        ref bool inList)
     {
         foreach (XElement child in container.Elements())
         {
             if (child.Name == W + "p")
             {
                 paragraphCount++;
-                EmitParagraph(child, rawParts, rels, styleHeadings, orderedLists, options, assets, warnings, sb, ref headingCount, ref equationCount);
+                EmitParagraph(child, rawParts, rels, styleHeadings, orderedLists, options, assets, warnings, sb, ref headingCount, ref equationCount, ref inList);
             }
             else if (child.Name == W + "tbl")
             {
+                if (inList)
+                {
+                    sb.AppendLine();
+                    inList = false;
+                }
+
                 tableCount++;
                 EmitTable(child, rawParts, rels, options, assets, warnings, sb, ref equationCount);
             }
             else if (child.Name == W + "sdt" && child.Element(W + "sdtContent") is { } sdtContent)
             {
                 EmitBodyContainer(sdtContent, rawParts, rels, styleHeadings, orderedLists, options, assets, warnings, sb,
-                    ref headingCount, ref paragraphCount, ref tableCount, ref equationCount);
+                    ref headingCount, ref paragraphCount, ref tableCount, ref equationCount, ref inList);
             }
         }
     }
@@ -116,7 +129,8 @@ internal static partial class WordToMarkdownConverter
         List<string> warnings,
         StringBuilder sb,
         ref int headingCount,
-        ref int equationCount)
+        ref int equationCount,
+        ref bool inList)
     {
         XElement? pPr = p.Element(W + "pPr");
         string? styleVal = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
@@ -131,6 +145,12 @@ internal static partial class WordToMarkdownConverter
                 string latex = MorionDocument.OmmlToLatex(eq);
                 if (!string.IsNullOrWhiteSpace(latex))
                 {
+                    if (inList)
+                    {
+                        sb.AppendLine();
+                        inList = false;
+                    }
+
                     equationCount++;
                     sb.AppendLine("$$").AppendLine(latex.Trim()).AppendLine("$$").AppendLine();
                     return;
@@ -146,21 +166,34 @@ internal static partial class WordToMarkdownConverter
 
         if (headingLevel > 0)
         {
+            if (inList)
+            {
+                sb.AppendLine();
+                inList = false;
+            }
+
             headingCount++;
             sb.Append('#', Math.Clamp(headingLevel, 1, 6)).Append(' ').AppendLine(lineText).AppendLine();
             return;
         }
 
         XElement? numPr = pPr?.Element(W + "numPr");
-        if (numPr is not null)
+        string numId = (string?)numPr?.Element(W + "numId")?.Attribute(W + "val") ?? string.Empty;
+        if (numPr is not null && !string.IsNullOrEmpty(numId) && !string.Equals(numId, "0", StringComparison.Ordinal))
         {
-            string numId = (string?)numPr.Element(W + "numId")?.Attribute(W + "val") ?? string.Empty;
             int ilvl = int.TryParse((string?)numPr.Element(W + "ilvl")?.Attribute(W + "val"), CultureInfo.InvariantCulture, out int lvl) ? Math.Clamp(lvl, 0, 8) : 0;
             bool ordered = orderedLists.TryGetValue((numId, ilvl), out bool isOrd)
                 ? isOrd
                 : (orderedLists.TryGetValue((numId, 0), out bool isOrd0) && isOrd0);
             sb.Append(' ', ilvl * 2).Append(ordered ? "1. " : "- ").AppendLine(lineText);
+            inList = true;
             return;
+        }
+
+        if (inList)
+        {
+            sb.AppendLine();
+            inList = false;
         }
 
         if (IsBlockquoteParagraph(pPr, styleVal, out int quoteDepth))
@@ -463,9 +496,9 @@ internal static partial class WordToMarkdownConverter
 
         sb.Append(lead);
         string formatted = core.ToString();
-        if (isMono && !formatted.Contains('`', StringComparison.Ordinal))
+        if (isMono)
         {
-            formatted = $"`{formatted}`";
+            formatted = FormatInlineCodeSpan(formatted);
             if (highlight) formatted = $"=={formatted}==";
             if (strike) formatted = $"~~{formatted}~~";
         }
@@ -481,6 +514,33 @@ internal static partial class WordToMarkdownConverter
         }
 
         sb.Append(formatted).Append(trail);
+    }
+
+    internal static string FormatInlineCodeSpan(string code)
+    {
+        if (!code.Contains('`', StringComparison.Ordinal))
+        {
+            return $"`{code}`";
+        }
+
+        int maxRun = 0;
+        int currentRun = 0;
+        for (int i = 0; i < code.Length; i++)
+        {
+            if (code[i] == '`')
+            {
+                currentRun++;
+                if (currentRun > maxRun) maxRun = currentRun;
+            }
+            else
+            {
+                currentRun = 0;
+            }
+        }
+
+        string fence = new('`', maxRun + 1);
+        bool needsPad = code[0] == '`' || code[^1] == '`' || (code[0] == ' ' && code[^1] == ' ');
+        return needsPad ? $"{fence} {code} {fence}" : $"{fence}{code}{fence}";
     }
 
     internal static void SplitOuterWhitespace(
@@ -652,6 +712,6 @@ internal static partial class WordToMarkdownConverter
         string fileName = string.Create(CultureInfo.InvariantCulture, $"img_{num:D2}{ext}");
         string relPath = $"{options.AssetsDirectoryName}/{fileName}";
         assets.Add(new MarkdownDocumentAsset(relPath, fileName, contentType, imgBytes));
-        sb.Append("![").Append(escapedAlt ?? fileName).Append("](").Append(relPath).Append(')');
+        sb.Append("![").Append(escapedAlt ?? fileName).Append("](").Append(FormatMarkdownLinkDestination(relPath)).Append(')');
     }
 }

@@ -57,17 +57,8 @@ public sealed partial class WordTemplateEditor
         string dataPart = OoxmlPackageValidator.ResolveTargetPath(docDir, dmTarget);
         XDocument dataDoc = _package.GetRequiredXml(dataPart);
 
-        XDocument? drawingDoc = null;
-        List<string> drawingParts = relsDoc.Root.Elements()
-            .Where(e => e.Name.LocalName == "Relationship" &&
-                        string.Equals((string?)e.Attribute("Type"), SmartArtXmlCodec.DrawingRelType, StringComparison.Ordinal) &&
-                        !string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
-            .Select(e => OoxmlPackageValidator.ResolveTargetPath(docDir, (string?)e.Attribute("Target") ?? string.Empty))
-            .ToList();
-        if (diagramIndex < drawingParts.Count && _package.XmlParts.TryGetValue(drawingParts[diagramIndex], out XDocument? dDoc))
-        {
-            drawingDoc = dDoc;
-        }
+        (string? drawingPartPath, XDocument? drawingDoc) = ResolveDiagramDrawingPart(
+            dataDoc, dataPart, relsDoc.Root, docDir, diagramIndex);
 
         bool updated = SmartArtXmlCodec.UpdateNodeText(dataDoc, drawingDoc, nodeIndex, newText);
         if (!updated)
@@ -76,11 +67,88 @@ public sealed partial class WordTemplateEditor
         }
 
         _package.MarkDirty(dataPart);
-        if (drawingDoc is not null && diagramIndex < drawingParts.Count)
+        if (drawingDoc is not null && !string.IsNullOrEmpty(drawingPartPath))
         {
-            _package.MarkDirty(drawingParts[diagramIndex]);
+            _package.MarkDirty(drawingPartPath);
         }
 
         return this;
+    }
+
+    private (string? PartPath, XDocument? Doc) ResolveDiagramDrawingPart(
+        XDocument dataDoc,
+        string dataPartPath,
+        XElement relsRoot,
+        string docDir,
+        int fallbackIndex)
+    {
+        var relMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var drawingParts = new List<string>();
+        foreach (XElement rel in relsRoot.Elements())
+        {
+            if (rel.Name.LocalName != "Relationship") continue;
+            if (string.Equals((string?)rel.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase)) continue;
+            string? id = (string?)rel.Attribute("Id");
+            string? target = (string?)rel.Attribute("Target");
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(target)) continue;
+
+            string resolved = OoxmlPackageValidator.ResolveTargetPath(docDir, target);
+            relMap[id] = resolved;
+            if (string.Equals((string?)rel.Attribute("Type"), SmartArtXmlCodec.DrawingRelType, StringComparison.Ordinal))
+            {
+                drawingParts.Add(resolved);
+            }
+        }
+
+        // 1. Prefer explicit MS-ODRAWXML dsp:dataModelExt/@relId reference when present.
+        string? dspRelId = dataDoc.Descendants()
+            .Where(e => e.Name.LocalName == "dataModelExt")
+            .Select(e => e.Attributes().FirstOrDefault(a => a.Name.LocalName == "relId")?.Value)
+            .FirstOrDefault(static id => !string.IsNullOrEmpty(id));
+        if (!string.IsNullOrEmpty(dspRelId) &&
+            relMap.TryGetValue(dspRelId, out string? linkedPath) &&
+            _package.XmlParts.TryGetValue(linkedPath, out XDocument? linkedDoc))
+        {
+            return (linkedPath, linkedDoc);
+        }
+
+        // 2. Match sibling numbered part (e.g. word/diagrams/data2.xml -> word/diagrams/drawing2.xml).
+        string fileName = Path.GetFileName(dataPartPath);
+        if (fileName.StartsWith("data", StringComparison.OrdinalIgnoreCase))
+        {
+            string dir = Path.GetDirectoryName(dataPartPath)?.Replace('\\', '/') ?? string.Empty;
+            string siblingName = "drawing" + fileName[4..];
+            string siblingPath = string.IsNullOrEmpty(dir) ? siblingName : $"{dir}/{siblingName}";
+            if (_package.XmlParts.TryGetValue(siblingPath, out XDocument? siblingDoc))
+            {
+                return (siblingPath, siblingDoc);
+            }
+        }
+
+        // 3. Deterministic fallback by sorted drawing part index, avoiding drawing parts that belong to another numbered data part.
+        drawingParts.Sort(StringComparer.OrdinalIgnoreCase);
+        if (fallbackIndex < drawingParts.Count)
+        {
+            string candidatePath = drawingParts[fallbackIndex];
+            string candidateName = Path.GetFileName(candidatePath);
+            if (candidateName.StartsWith("drawing", StringComparison.OrdinalIgnoreCase))
+            {
+                string candidateDir = Path.GetDirectoryName(candidatePath)?.Replace('\\', '/') ?? string.Empty;
+                string siblingDataName = "data" + candidateName[7..];
+                string siblingDataPath = string.IsNullOrEmpty(candidateDir) ? siblingDataName : $"{candidateDir}/{siblingDataName}";
+                if (!string.Equals(siblingDataPath, dataPartPath, StringComparison.OrdinalIgnoreCase) &&
+                    _package.XmlParts.ContainsKey(siblingDataPath))
+                {
+                    return (null, null);
+                }
+            }
+
+            if (_package.XmlParts.TryGetValue(candidatePath, out XDocument? fallbackDoc))
+            {
+                return (candidatePath, fallbackDoc);
+            }
+        }
+
+        return (null, null);
     }
 }

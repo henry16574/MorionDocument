@@ -125,7 +125,6 @@ internal static class HtmlToPdfTableAndInlineCompiler
                     .Bold(st.Bold)
                     .Italic(st.Italic)
                     .Monospace(st.Monospace)
-                    .Underline(st.Underline)
                     .Strikethrough(st.Strikethrough)
                     .Overline(st.Overline)
                     .Superscript(st.Superscript)
@@ -138,6 +137,7 @@ internal static class HtmlToPdfTableAndInlineCompiler
                     sb.BackgroundColor(st.InlineBackgroundHex);
                 if (!string.IsNullOrWhiteSpace(href))
                     sb.Hyperlink(href);
+                sb.Underline(st.Underline);
             }
         });
 
@@ -164,7 +164,9 @@ internal static class HtmlToPdfTableAndInlineCompiler
                 if (!string.IsNullOrWhiteSpace(altFallback))
                 {
                     PdfTextSpanBuilder altSpan = rich.Span(altFallback).FontSize(style.FontSizePt).Color(style.ColorHex);
-                    if (!string.IsNullOrWhiteSpace(href)) altSpan.Hyperlink(href);
+                    if (!string.IsNullOrWhiteSpace(href))
+                        altSpan.Hyperlink(href);
+                    altSpan.Underline(style.Underline);
                 }
                 return;
             }
@@ -231,8 +233,13 @@ internal static class HtmlToPdfTableAndInlineCompiler
 
                 string collapsed = CollapseWhitespace(tn.Text);
                 if (collapsed.Length == 0) continue;
-                if (collapsed == " " && (output.Count == 0 || (output[^1].MediaElement is null && (output[^1].Text.EndsWith(' ') || output[^1].Text.EndsWith('\n')))))
-                    continue;
+                bool prevEndsWithSpaceOrBreak = output.Count == 0 ||
+                    (output[^1].MediaElement is null && (output[^1].Text.EndsWith(' ') || output[^1].Text.EndsWith('\n')));
+                if (prevEndsWithSpaceOrBreak && collapsed[0] == ' ')
+                {
+                    collapsed = collapsed.Length == 1 ? string.Empty : collapsed[1..];
+                    if (collapsed.Length == 0) continue;
+                }
                 output.Add(new InlineSpanItem(collapsed, parentStyle, activeHref));
             }
             else if (node is HtmlElementNode ce)
@@ -257,9 +264,7 @@ internal static class HtmlToPdfTableAndInlineCompiler
                 string? href = activeHref;
                 if (ce.TagName == "a")
                 {
-                    string? rawHref = ce.GetAttr("href");
-                    if (!string.IsNullOrWhiteSpace(rawHref) && !rawHref.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
-                        href = rawHref.Trim();
+                    href = TrySanitizeHyperlinkHref(ce.GetAttr("href"), out string safeHref) ? safeHref : null;
                 }
 
                 ancestors.Add(ce);
@@ -269,6 +274,55 @@ internal static class HtmlToPdfTableAndInlineCompiler
         }
     }
 
+    internal static bool TrySanitizeHyperlinkHref(string? rawHref, out string safeHref)
+    {
+        safeHref = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawHref))
+            return false;
+
+        var cleanSb = new StringBuilder(rawHref.Length);
+        var schemeProbeSb = new StringBuilder(rawHref.Length);
+        foreach (char c in rawHref)
+        {
+            if (c < 0x20 || c == 0x7F)
+                continue;
+            cleanSb.Append(c);
+            if (c > 0x20 && !char.IsWhiteSpace(c))
+                schemeProbeSb.Append(c);
+        }
+
+        string trimmed = cleanSb.ToString().Trim();
+        if (trimmed.Length == 0)
+            return false;
+
+        string probe = schemeProbeSb.ToString();
+        if (probe.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) ||
+            probe.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase) ||
+            probe.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        safeHref = trimmed;
+        return true;
+    }
+
+    private sealed record PreparedTableCell(
+        HtmlElementNode CellElement,
+        HtmlCssComputedStyle CellStyle,
+        uint ColSpan,
+        uint RowSpan);
+
+    private sealed record PreparedTableRow(
+        HtmlElementNode RowElement,
+        HtmlCssComputedStyle RowStyle,
+        List<PreparedTableCell> Cells);
+
+    private sealed record PreparedTableSection(
+        HtmlElementNode? SectionElement,
+        HtmlCssComputedStyle SectionStyle,
+        List<PreparedTableRow> Rows);
+
     public static void CompileTable(
         PdfLayoutContainer container,
         HtmlElementNode tableEl,
@@ -277,36 +331,49 @@ internal static class HtmlToPdfTableAndInlineCompiler
         HtmlCompileContext ctx,
         double availWidthPt)
     {
-        var headerRows = new List<HtmlElementNode>();
-        var bodyRows = new List<HtmlElementNode>();
-        var footerRows = new List<HtmlElementNode>();
+        var headerSections = new List<PreparedTableSection>();
+        var bodySections = new List<PreparedTableSection>();
+        var footerSections = new List<PreparedTableSection>();
         HtmlElementNode? captionEl = FindDirectCaption(tableEl);
-
-        CollectTableRows(tableEl, headerRows, bodyRows, footerRows);
-        if (headerRows.Count == 0 && bodyRows.Count > 1 && IsAllHeaderCellsRow(bodyRows[0]))
-        {
-            headerRows.Add(bodyRows[0]);
-            bodyRows.RemoveAt(0);
-        }
-
-        if (headerRows.Count == 0 && bodyRows.Count == 0 && footerRows.Count == 0)
-            return;
-
-        int colCount = ComputeColumnCount([.. headerRows, .. bodyRows, .. footerRows]);
-        if (colCount <= 0) return;
-
-        bool defaultCellBorder = tableEl.Attributes.TryGetValue("border", out string? bAttr) && bAttr != "0";
-        double?[] explicitColWidths = ExtractExplicitColumnWidths(
-            tableEl,
-            headerRows.Count > 0 ? headerRows[0] : (bodyRows.Count > 0 ? bodyRows[0] : footerRows[0]),
-            colCount, ctx, availWidthPt);
 
         ancestors.Add(tableEl);
         try
         {
+            CollectAndPrepareTableSections(
+                tableEl, ancestors, tableStyle, ctx, availWidthPt,
+                headerSections, bodySections, footerSections);
+
+            if (headerSections.Count == 0 && bodySections.Count > 0 &&
+                bodySections[0].Rows.Count > 1 && IsAllHeaderCellsRow(bodySections[0].Rows[0]))
+            {
+                PreparedTableSection firstBody = bodySections[0];
+                PreparedTableRow promotedRow = firstBody.Rows[0];
+                firstBody.Rows.RemoveAt(0);
+                headerSections.Add(new PreparedTableSection(firstBody.SectionElement, firstBody.SectionStyle, [promotedRow]));
+            }
+
+            if (headerSections.Count == 0 && bodySections.Count == 0 && footerSections.Count == 0)
+                return;
+
+            int colCount = 0;
+            foreach (PreparedTableSection sec in headerSections)
+                colCount = Math.Max(colCount, ComputeSectionColumnCount(sec.Rows));
+            foreach (PreparedTableSection sec in bodySections)
+                colCount = Math.Max(colCount, ComputeSectionColumnCount(sec.Rows));
+            foreach (PreparedTableSection sec in footerSections)
+                colCount = Math.Max(colCount, ComputeSectionColumnCount(sec.Rows));
+            if (colCount <= 0)
+                return;
+
+            bool defaultCellBorder = tableEl.Attributes.TryGetValue("border", out string? bAttr) && bAttr != "0";
+            PreparedTableRow? firstVisibleRow = FindFirstNonEmptyRow(headerSections)
+                ?? FindFirstNonEmptyRow(bodySections)
+                ?? FindFirstNonEmptyRow(footerSections);
+            double?[] explicitColWidths = ExtractExplicitColumnWidths(tableEl, firstVisibleRow, colCount, ctx, availWidthPt);
+
             void EmitTableOnly(PdfLayoutContainer tblTarget)
             {
-                tblTarget.SemanticTable().LayoutTable(tbl =>
+                tblTarget.LayoutTable(tbl =>
                 {
                     tbl.ColumnsDefinition(cols =>
                     {
@@ -319,20 +386,28 @@ internal static class HtmlToPdfTableAndInlineCompiler
                         }
                     });
 
-                    if (headerRows.Count > 0)
+                    if (headerSections.Count > 0)
                     {
-                        tbl.Header(sec => PopulateTableSection(sec, headerRows, ancestors, tableStyle, ctx, availWidthPt, defaultCellBorder));
+                        tbl.Header(sec =>
+                        {
+                            uint headerRowNum = 1;
+                            foreach (PreparedTableSection hSec in headerSections)
+                                PopulateTableSection(sec.Cell, hSec, ref headerRowNum, ancestors, ctx, availWidthPt, defaultCellBorder);
+                        });
                     }
 
                     uint bodyRowNum = 1;
-                    foreach (HtmlElementNode tr in bodyRows)
-                    {
-                        PopulateTableRow(tbl.Cell, tr, bodyRowNum++, ancestors, tableStyle, ctx, availWidthPt, defaultCellBorder);
-                    }
+                    foreach (PreparedTableSection bSec in bodySections)
+                        PopulateTableSection(tbl.Cell, bSec, ref bodyRowNum, ancestors, ctx, availWidthPt, defaultCellBorder);
 
-                    if (footerRows.Count > 0)
+                    if (footerSections.Count > 0)
                     {
-                        tbl.Footer(sec => PopulateTableSection(sec, footerRows, ancestors, tableStyle, ctx, availWidthPt, defaultCellBorder));
+                        tbl.Footer(sec =>
+                        {
+                            uint footerRowNum = 1;
+                            foreach (PreparedTableSection fSec in footerSections)
+                                PopulateTableSection(sec.Cell, fSec, ref footerRowNum, ancestors, ctx, availWidthPt, defaultCellBorder);
+                        });
                     }
                 });
             }
@@ -341,30 +416,32 @@ internal static class HtmlToPdfTableAndInlineCompiler
             {
                 HtmlCssComputedStyle capStyle = ctx.StyleEngine.ComputeStyle(
                     captionEl, ancestors, tableStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily);
-                if (!captionEl.Attributes.ContainsKey("style") || !captionEl.StyleAttr!.Contains("text-align", StringComparison.OrdinalIgnoreCase))
-                    capStyle.TextAlign = TextAlignment.Center;
-                capStyle.Bold = true;
-
-                container.Column(col =>
+                if (capStyle.Display != HtmlDisplayKind.None)
                 {
-                    col.Spacing(4.0);
-                    PdfLayoutContainer capSlot = col.Item().SemanticCaption();
-                    ancestors.Add(captionEl);
-                    try
+                    if (!captionEl.Attributes.ContainsKey("style") || !captionEl.StyleAttr!.Contains("text-align", StringComparison.OrdinalIgnoreCase))
+                        capStyle.TextAlign = TextAlignment.Center;
+                    capStyle.Bold = true;
+
+                    container.Column(col =>
                     {
-                        HtmlToPdfLayoutCompiler.CompileElementChildrenOrInline(capSlot, captionEl, ancestors, capStyle, ctx, availWidthPt);
-                    }
-                    finally
-                    {
-                        ancestors.RemoveAt(ancestors.Count - 1);
-                    }
-                    EmitTableOnly(col.Item());
-                });
+                        col.Spacing(4.0);
+                        PdfLayoutContainer capSlot = col.Item().SemanticCaption();
+                        ancestors.Add(captionEl);
+                        try
+                        {
+                            HtmlToPdfLayoutCompiler.CompileElementChildrenOrInline(capSlot, captionEl, ancestors, capStyle, ctx, availWidthPt);
+                        }
+                        finally
+                        {
+                            ancestors.RemoveAt(ancestors.Count - 1);
+                        }
+                        EmitTableOnly(col.Item());
+                    });
+                    return;
+                }
             }
-            else
-            {
-                EmitTableOnly(container);
-            }
+
+            EmitTableOnly(container);
         }
         finally
         {
@@ -372,46 +449,188 @@ internal static class HtmlToPdfTableAndInlineCompiler
         }
     }
 
-    private static void PopulateTableSection(
-        PdfTableSectionBuilder sec,
-        List<HtmlElementNode> rows,
+    private static void CollectAndPrepareTableSections(
+        HtmlElementNode tableEl,
         List<HtmlElementNode> ancestors,
         HtmlCssComputedStyle tableStyle,
         HtmlCompileContext ctx,
         double availWidthPt,
+        List<PreparedTableSection> headerSections,
+        List<PreparedTableSection> bodySections,
+        List<PreparedTableSection> footerSections)
+    {
+        List<HtmlElementNode>? pendingDirectRows = null;
+
+        void FlushDirectRows()
+        {
+            if (pendingDirectRows is null || pendingDirectRows.Count == 0)
+                return;
+            PreparedTableSection? prepared = PrepareTableSection(
+                sectionEl: null, pendingDirectRows, ancestors, tableStyle, ctx, availWidthPt);
+            if (prepared is not null)
+                bodySections.Add(prepared);
+            pendingDirectRows = null;
+        }
+
+        foreach (HtmlNode child in tableEl.Children)
+        {
+            if (child is not HtmlElementNode ce)
+                continue;
+
+            if (ce.TagName == "tr")
+            {
+                pendingDirectRows ??= [];
+                pendingDirectRows.Add(ce);
+                continue;
+            }
+
+            if (ce.TagName is "thead" or "tbody" or "tfoot")
+            {
+                FlushDirectRows();
+                var rawRows = new List<HtmlElementNode>();
+                CollectDirectTr(ce, rawRows);
+                PreparedTableSection? prepared = PrepareTableSection(
+                    ce, rawRows, ancestors, tableStyle, ctx, availWidthPt);
+                if (prepared is null)
+                    continue;
+
+                if (ce.TagName == "thead")
+                    headerSections.Add(prepared);
+                else if (ce.TagName == "tfoot")
+                    footerSections.Add(prepared);
+                else
+                    bodySections.Add(prepared);
+            }
+        }
+
+        FlushDirectRows();
+    }
+
+    private static PreparedTableSection? PrepareTableSection(
+        HtmlElementNode? sectionEl,
+        List<HtmlElementNode> rawRows,
+        List<HtmlElementNode> ancestors,
+        HtmlCssComputedStyle tableStyle,
+        HtmlCompileContext ctx,
+        double availWidthPt)
+    {
+        if (rawRows.Count == 0)
+            return null;
+
+        HtmlCssComputedStyle sectionStyle = sectionEl is not null
+            ? ctx.StyleEngine.ComputeStyle(sectionEl, ancestors, tableStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily)
+            : tableStyle;
+
+        if (sectionEl is not null && sectionStyle.Display == HtmlDisplayKind.None)
+            return null;
+
+        if (sectionEl is not null)
+            ancestors.Add(sectionEl);
+
+        try
+        {
+            var visibleRows = new List<PreparedTableRow>(rawRows.Count);
+            foreach (HtmlElementNode tr in rawRows)
+            {
+                HtmlCssComputedStyle trStyle = ctx.StyleEngine.ComputeStyle(
+                    tr, ancestors, sectionStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily);
+                if (trStyle.Display == HtmlDisplayKind.None)
+                    continue;
+
+                var visibleCells = new List<PreparedTableCell>();
+                ancestors.Add(tr);
+                try
+                {
+                    foreach (HtmlNode child in tr.Children)
+                    {
+                        if (child is not HtmlElementNode cellEl || cellEl.TagName is not ("td" or "th"))
+                            continue;
+
+                        HtmlCssComputedStyle cellStyle = ctx.StyleEngine.ComputeStyle(
+                            cellEl, ancestors, trStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily);
+                        if (cellStyle.Display == HtmlDisplayKind.None)
+                            continue;
+
+                        uint colSpan = ParsePositiveAttrUint(cellEl.GetAttr("colspan"), 1);
+                        uint rowSpan = ParsePositiveAttrUint(cellEl.GetAttr("rowspan"), 1);
+                        visibleCells.Add(new PreparedTableCell(cellEl, cellStyle, colSpan, rowSpan));
+                    }
+                }
+                finally
+                {
+                    ancestors.RemoveAt(ancestors.Count - 1);
+                }
+
+                visibleRows.Add(new PreparedTableRow(tr, trStyle, visibleCells));
+            }
+
+            return visibleRows.Count > 0 ? new PreparedTableSection(sectionEl, sectionStyle, visibleRows) : null;
+        }
+        finally
+        {
+            if (sectionEl is not null)
+                ancestors.RemoveAt(ancestors.Count - 1);
+        }
+    }
+
+    private static void PopulateTableSection(
+        Func<PdfComposableTableCellBuilder> createCell,
+        PreparedTableSection section,
+        ref uint row1Based,
+        List<HtmlElementNode> ancestors,
+        HtmlCompileContext ctx,
+        double availWidthPt,
         bool defaultCellBorder)
     {
-        uint rowNum = 1;
-        foreach (HtmlElementNode tr in rows)
-            PopulateTableRow(() => sec.Cell(), tr, rowNum++, ancestors, tableStyle, ctx, availWidthPt, defaultCellBorder);
+        string? sectionBgHex = section.SectionElement is not null ? section.SectionStyle.BackgroundHex : null;
+        if (section.SectionElement is not null)
+            ancestors.Add(section.SectionElement);
+
+        try
+        {
+            int totalRowsInSection = section.Rows.Count;
+            for (int rIdx = 0; rIdx < totalRowsInSection; rIdx++)
+            {
+                uint maxRowSpan = (uint)(totalRowsInSection - rIdx);
+                PopulateTableRow(
+                    createCell,
+                    section.Rows[rIdx],
+                    sectionBgHex,
+                    row1Based++,
+                    maxRowSpan,
+                    ancestors,
+                    ctx,
+                    availWidthPt,
+                    defaultCellBorder);
+            }
+        }
+        finally
+        {
+            if (section.SectionElement is not null)
+                ancestors.RemoveAt(ancestors.Count - 1);
+        }
     }
 
     private static void PopulateTableRow(
         Func<PdfComposableTableCellBuilder> createCell,
-        HtmlElementNode tr,
+        PreparedTableRow row,
+        string? sectionBgHex,
         uint row1Based,
+        uint maxRowSpan,
         List<HtmlElementNode> ancestors,
-        HtmlCssComputedStyle tableStyle,
         HtmlCompileContext ctx,
         double availWidthPt,
         bool defaultCellBorder)
     {
-        HtmlCssComputedStyle trStyle = ctx.StyleEngine.ComputeStyle(
-            tr, ancestors, tableStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily);
-
-        ancestors.Add(tr);
+        ancestors.Add(row.RowElement);
         try
         {
-            foreach (HtmlNode child in tr.Children)
+            foreach (PreparedTableCell preparedCell in row.Cells)
             {
-                if (child is not HtmlElementNode cellEl || cellEl.TagName is not ("td" or "th"))
-                    continue;
-
-                HtmlCssComputedStyle cellStyle = ctx.StyleEngine.ComputeStyle(
-                    cellEl, ancestors, trStyle, ctx.RootFontSizePt, availWidthPt, ctx.Options.DefaultFontFamily);
-
-                uint colSpan = ParsePositiveAttrUint(cellEl.GetAttr("colspan"), 1);
-                uint rowSpan = ParsePositiveAttrUint(cellEl.GetAttr("rowspan"), 1);
+                HtmlElementNode cellEl = preparedCell.CellElement;
+                HtmlCssComputedStyle cellStyle = preparedCell.CellStyle;
+                uint colSpan = preparedCell.ColSpan;
+                uint rowSpan = Math.Min(preparedCell.RowSpan, maxRowSpan);
 
                 PdfComposableTableCellBuilder cell = createCell()
                     .Row(row1Based)
@@ -421,8 +640,19 @@ internal static class HtmlToPdfTableAndInlineCompiler
                 PdfLayoutContainer inner = cell.Element();
                 inner.Padding(cellStyle.PadTopPt, cellStyle.PadRightPt, cellStyle.PadBottomPt, cellStyle.PadLeftPt);
 
-                if (!string.IsNullOrWhiteSpace(cellStyle.BackgroundHex))
-                    inner.Background(cellStyle.BackgroundHex);
+                string? effectiveBg = cellStyle.HasExplicitBackground
+                    ? (cellStyle.BackgroundHex ?? row.RowStyle.BackgroundHex ?? sectionBgHex)
+                    : (row.RowStyle.BackgroundHex ?? sectionBgHex ?? cellStyle.BackgroundHex);
+
+                if (cellStyle.BackgroundGradient is { } cellGrad)
+                {
+                    if (cellGrad.IsRadial) inner.BackgroundRadialGradient(cellGrad.StartHex, cellGrad.EndHex, cellGrad.Stops);
+                    else inner.BackgroundLinearGradient(cellGrad.StartHex, cellGrad.EndHex, cellGrad.AngleDegrees - 90.0, cellGrad.Stops);
+                }
+                else if (!string.IsNullOrWhiteSpace(effectiveBg))
+                {
+                    inner.Background(effectiveBg);
+                }
 
                 if (cellStyle.BorderTop.WidthPt > 0 || cellStyle.BorderBottom.WidthPt > 0 ||
                     cellStyle.BorderLeft.WidthPt > 0 || cellStyle.BorderRight.WidthPt > 0)
@@ -451,26 +681,6 @@ internal static class HtmlToPdfTableAndInlineCompiler
         }
     }
 
-    private static void CollectTableRows(
-        HtmlElementNode tableEl,
-        List<HtmlElementNode> headerRows,
-        List<HtmlElementNode> bodyRows,
-        List<HtmlElementNode> footerRows)
-    {
-        foreach (HtmlNode child in tableEl.Children)
-        {
-            if (child is not HtmlElementNode ce) continue;
-            if (ce.TagName == "thead")
-                CollectDirectTr(ce, headerRows);
-            else if (ce.TagName == "tfoot")
-                CollectDirectTr(ce, footerRows);
-            else if (ce.TagName == "tbody")
-                CollectDirectTr(ce, bodyRows);
-            else if (ce.TagName == "tr")
-                bodyRows.Add(ce);
-        }
-    }
-
     private static void CollectDirectTr(HtmlElementNode sectionEl, List<HtmlElementNode> dest)
     {
         foreach (HtmlNode child in sectionEl.Children)
@@ -480,37 +690,46 @@ internal static class HtmlToPdfTableAndInlineCompiler
         }
     }
 
-    private static bool IsAllHeaderCellsRow(HtmlElementNode tr)
+    private static bool IsAllHeaderCellsRow(PreparedTableRow row)
     {
-        bool anyTh = false;
-        foreach (HtmlNode child in tr.Children)
+        if (row.Cells.Count == 0)
+            return false;
+        foreach (PreparedTableCell cell in row.Cells)
         {
-            if (child is HtmlElementNode ce && ce.TagName is "td" or "th")
-            {
-                if (ce.TagName == "td") return false;
-                anyTh = true;
-            }
+            if (cell.CellElement.TagName == "td")
+                return false;
         }
-        return anyTh;
+        return true;
     }
 
-    private static int ComputeColumnCount(List<HtmlElementNode> rows)
+    private static PreparedTableRow? FindFirstNonEmptyRow(List<PreparedTableSection> sections)
+    {
+        foreach (PreparedTableSection sec in sections)
+        {
+            foreach (PreparedTableRow row in sec.Rows)
+            {
+                if (row.Cells.Count > 0)
+                    return row;
+            }
+        }
+        return null;
+    }
+
+    private static int ComputeSectionColumnCount(List<PreparedTableRow> rows)
     {
         int maxCols = 0;
         var activeRowSpans = new Dictionary<int, int>();
 
-        foreach (HtmlElementNode tr in rows)
+        foreach (PreparedTableRow row in rows)
         {
             int colIdx = 0;
-            foreach (HtmlNode child in tr.Children)
+            foreach (PreparedTableCell cell in row.Cells)
             {
-                if (child is not HtmlElementNode cell || cell.TagName is not ("td" or "th"))
-                    continue;
                 while (activeRowSpans.TryGetValue(colIdx, out int rem) && rem > 0)
                     colIdx++;
 
-                int cs = (int)ParsePositiveAttrUint(cell.GetAttr("colspan"), 1);
-                int rs = (int)ParsePositiveAttrUint(cell.GetAttr("rowspan"), 1);
+                int cs = (int)cell.ColSpan;
+                int rs = (int)cell.RowSpan;
                 if (rs > 1)
                 {
                     for (int k = 0; k < cs; k++)
@@ -521,11 +740,14 @@ internal static class HtmlToPdfTableAndInlineCompiler
             }
 
             // Decrement active rowspans after row
-            var keys = new List<int>(activeRowSpans.Keys);
-            foreach (int k in keys)
+            if (activeRowSpans.Count > 0)
             {
-                if (activeRowSpans[k] <= 1) activeRowSpans.Remove(k);
-                else activeRowSpans[k]--;
+                var keys = new List<int>(activeRowSpans.Keys);
+                foreach (int k in keys)
+                {
+                    if (activeRowSpans[k] <= 1) activeRowSpans.Remove(k);
+                    else activeRowSpans[k]--;
+                }
             }
         }
         return maxCols;
@@ -543,7 +765,7 @@ internal static class HtmlToPdfTableAndInlineCompiler
 
     private static double?[] ExtractExplicitColumnWidths(
         HtmlElementNode tableEl,
-        HtmlElementNode firstRow,
+        PreparedTableRow? firstRow,
         int colCount,
         HtmlCompileContext ctx,
         double availWidthPt)
@@ -576,17 +798,20 @@ internal static class HtmlToPdfTableAndInlineCompiler
         }
 
         // 2. Fill remaining columns from first row <th>/<td> explicit widths
-        int colIdx = 0;
-        foreach (HtmlNode child in firstRow.Children)
+        if (firstRow is not null)
         {
-            if (child is not HtmlElementNode cell || cell.TagName is not ("td" or "th"))
-                continue;
-            int cs = (int)ParsePositiveAttrUint(cell.GetAttr("colspan"), 1);
-            if (cs == 1 && colIdx < colCount && !widths[colIdx].HasValue)
+            int colIdx = 0;
+            foreach (PreparedTableCell cell in firstRow.Cells)
             {
-                widths[colIdx] = TryReadElementExplicitWidth(cell, ctx, availWidthPt);
+                int cs = (int)cell.ColSpan;
+                if (cs == 1 && colIdx < colCount && !widths[colIdx].HasValue)
+                {
+                    widths[colIdx] = cell.CellStyle.WidthPt is > 4
+                        ? cell.CellStyle.WidthPt
+                        : TryReadElementExplicitWidth(cell.CellElement, ctx, availWidthPt);
+                }
+                colIdx += cs;
             }
-            colIdx += cs;
         }
         return widths;
     }

@@ -369,9 +369,10 @@ internal static class FormulaEngineeringBaseBitFunctions
         if (val.IsError) { errorCode = val.ErrorCode; return false; }
         if (val.Kind == FormulaValueKind.Boolean) { errorCode = FormulaValue.ValueError; return false; }
         if (val.Kind == FormulaValueKind.Empty) { number = 0.0; return true; }
-        if (val.Kind == FormulaValueKind.Number) { number = val.NumberValue; return true; }
+        if (val.Kind == FormulaValueKind.Number && double.IsFinite(val.NumberValue)) { number = val.NumberValue; return true; }
         if (val.Kind == FormulaValueKind.Text &&
-            double.TryParse(val.TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number))
+            double.TryParse(val.TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number) &&
+            double.IsFinite(number))
         {
             return true;
         }

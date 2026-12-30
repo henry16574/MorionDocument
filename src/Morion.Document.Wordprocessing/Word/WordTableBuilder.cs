@@ -113,11 +113,21 @@ public sealed class WordTableCellBuilder
     /// <summary>Performs the color operation.</summary>
     public WordTableCellBuilder Color(string hex) { TextColorHex = DocumentColor.NormalizeHex(hex); return this; }
     /// <summary>Performs the font size operation.</summary>
-    public WordTableCellBuilder FontSize(double pt) { FontSizePtValue = pt; return this; }
+    public WordTableCellBuilder FontSize(double pt)
+    {
+        if (!double.IsFinite(pt) || !(pt > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(pt), pt, "Font size must be a positive finite number.");
+        }
+
+        FontSizePtValue = pt;
+        return this;
+    }
 
     /// <summary>Performs the borders operation.</summary>
     public WordTableCellBuilder Borders(string colorHex, double widthPt = 0.5)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         BorderColorHex = DocumentColor.NormalizeHex(colorHex);
         BorderWidthPtValue = widthPt;
         return this;
@@ -126,6 +136,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the top cell border (<c>w:tcBorders/w:top</c>).</summary>
     public WordTableCellBuilder TopBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         TopBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -133,6 +144,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the bottom cell border (<c>w:tcBorders/w:bottom</c>).</summary>
     public WordTableCellBuilder BottomBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         BottomBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -140,6 +152,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the left cell border (<c>w:tcBorders/w:left</c>).</summary>
     public WordTableCellBuilder LeftBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         LeftBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -147,6 +160,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the right cell border (<c>w:tcBorders/w:right</c>).</summary>
     public WordTableCellBuilder RightBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         RightBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -154,6 +168,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the top-left to bottom-right diagonal cell border (<c>w:tcBorders/w:tl2br</c>).</summary>
     public WordTableCellBuilder TopLeftToBottomRightBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         Tl2BrBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -161,6 +176,7 @@ public sealed class WordTableCellBuilder
     /// <summary>Sets the top-right to bottom-left diagonal cell border (<c>w:tcBorders/w:tr2bl</c>).</summary>
     public WordTableCellBuilder TopRightToBottomLeftBorder(string colorHex, double widthPt = 0.5, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         Tr2BlBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt);
         return this;
     }
@@ -168,11 +184,23 @@ public sealed class WordTableCellBuilder
     /// <summary>Performs the padding pt operation.</summary>
     public WordTableCellBuilder PaddingPt(double top, double right, double bottom, double left)
     {
+        ValidateNonNegativeFinite(top, nameof(top));
+        ValidateNonNegativeFinite(right, nameof(right));
+        ValidateNonNegativeFinite(bottom, nameof(bottom));
+        ValidateNonNegativeFinite(left, nameof(left));
         PadTopPt = top;
         PadRightPt = right;
         PadBottomPt = bottom;
         PadLeftPt = left;
         return this;
+    }
+
+    private static void ValidateNonNegativeFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be a non-negative finite number.");
+        }
     }
 
     /// <summary>Disables text wrapping inside this cell (<c>w:tcPr/w:noWrap</c>).</summary>
@@ -318,6 +346,11 @@ public sealed class WordTableBuilder
     /// <summary>Performs the width percent operation.</summary>
     public WordTableBuilder WidthPercent(double percent)
     {
+        if (!double.IsFinite(percent))
+        {
+            throw new ArgumentOutOfRangeException(nameof(percent), percent, "Table width percent must be finite.");
+        }
+
         WidthPercentValue = Math.Clamp(percent, 5.0, 100.0);
         return this;
     }

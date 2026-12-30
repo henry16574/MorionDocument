@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using Morion.Document.Charts;
 using Morion.Document.Diagrams;
+using Morion.Document.Styling;
 
 namespace Morion.Document.Presentation;
 
@@ -282,7 +283,7 @@ internal static class PresentationExtendedXmlWriter
             new XAttribute(XNamespace.Xmlns + "p", P.NamespaceName),
             new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName),
             new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName),
-            new XAttribute("type", layout.LayoutTypeCode),
+            new XAttribute("type", OoxmlXmlSecurity.StripInvalidXmlChars(layout.LayoutTypeCode)),
             new XAttribute("preserve", "1"),
             cSld,
             new XElement(P + "clrMapOvr", new XElement(A + "masterClrMapping")));
@@ -301,12 +302,12 @@ internal static class PresentationExtendedXmlWriter
 
         if (ovr.HasColorOverrides)
         {
-            var clrScheme = new XElement(A + "clrScheme", new XAttribute("name", ovr.SchemeNameValue));
+            var clrScheme = new XElement(A + "clrScheme", new XAttribute("name", OoxmlXmlSecurity.StripInvalidXmlChars(ovr.SchemeNameValue)));
             foreach (string slot in ThemeColorSlotOrder)
             {
                 string hex = ovr.ColorSlots.TryGetValue(slot, out string? custom)
                     ? custom
-                    : ResolveDefaultSlotHex(slot, baseTheme);
+                    : ResolveThemeColorSlotHex(slot, baseTheme);
                 clrScheme.Add(new XElement(A + slot, new XElement(A + "srgbClr", new XAttribute("val", hex))));
             }
 
@@ -315,11 +316,11 @@ internal static class PresentationExtendedXmlWriter
 
         if (ovr.HasFontOverrides)
         {
-            string maj = ovr.MajorFontName ?? baseTheme.HeadingFontName;
-            string min = ovr.MinorFontName ?? baseTheme.BodyFontName;
-            string ea = ovr.EastAsiaFontName ?? baseTheme.EastAsiaFontName;
+            string maj = OoxmlXmlSecurity.StripInvalidXmlChars(ovr.MajorFontName ?? baseTheme.HeadingFontName);
+            string min = OoxmlXmlSecurity.StripInvalidXmlChars(ovr.MinorFontName ?? baseTheme.BodyFontName);
+            string ea = OoxmlXmlSecurity.StripInvalidXmlChars(ovr.EastAsiaFontName ?? baseTheme.EastAsiaFontName);
             root.Add(new XElement(A + "fontScheme",
-                new XAttribute("name", ovr.SchemeNameValue),
+                new XAttribute("name", OoxmlXmlSecurity.StripInvalidXmlChars(ovr.SchemeNameValue)),
                 new XElement(A + "majorFont",
                     new XElement(A + "latin", new XAttribute("typeface", maj)),
                     new XElement(A + "ea", new XAttribute("typeface", ea)),
@@ -341,79 +342,201 @@ internal static class PresentationExtendedXmlWriter
         string slidePart,
         int totalSlides)
     {
-        var phEl = new XElement(P + "ph", new XAttribute("type", model.PlaceholderType));
+        string safePhType = OoxmlXmlSecurity.StripInvalidXmlChars(model.PlaceholderType);
+        var phEl = new XElement(P + "ph", new XAttribute("type", safePhType));
         if (!string.IsNullOrEmpty(model.PlaceholderIndex))
         {
-            phEl.Add(new XAttribute("idx", model.PlaceholderIndex));
+            phEl.Add(new XAttribute("idx", OoxmlXmlSecurity.StripInvalidXmlChars(model.PlaceholderIndex)));
         }
 
+        PresentationAdvancedWriter.ResolvedActionLink? resolvedClick = null;
+        PresentationAdvancedWriter.ResolvedActionLink? resolvedHover = null;
+        string? altText;
+        DrawingElementLocksOptions? locks;
+        DrawingExtendedEffectsOptions? extEffects;
+
         XElement txBody;
-        if (model.RichText is not null)
+        if (model.RichText is { } rt)
         {
             var bodyPr = new XElement(A + "bodyPr");
-            if (!string.IsNullOrWhiteSpace(model.RichText.WordArtWarpPresetValue))
+            if (rt.VerticalTextDirection != SlideVerticalTextDirection.Horizontal)
+            {
+                bodyPr.Add(new XAttribute("vert", DrawingMlEnumMaps.ToVerticalTextString(rt.VerticalTextDirection)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(rt.WordArtWarpPresetValue))
             {
                 bodyPr.Add(new XElement(A + "prstTxWarp",
-                    new XAttribute("prst", model.RichText.WordArtWarpPresetValue),
+                    new XAttribute("prst", rt.WordArtWarpPresetValue),
                     new XElement(A + "avLst")));
             }
 
+            PresentationCompletenessXmlWriter.ApplyExtendedBodyPr(bodyPr, rt.BodyLayoutOptions);
             txBody = new XElement(P + "txBody", bodyPr, new XElement(A + "lstStyle"));
-            int fieldCounter = 0;
-            foreach (SlideRichParagraphBuilder p in model.RichText.Paragraphs)
+            if (rt.Paragraphs.Count == 0)
             {
-                txBody.Add(PresentationAdvancedWriter.BuildRichParagraph(
-                    p,
-                    model.RichText.DefaultFontSizePtValue,
-                    model.RichText.DefaultTextColorHex,
-                    model.RichText.DefaultFontFamilyName,
-                    theme,
-                    pkg,
-                    slidePart,
-                    totalSlides,
-                    shapeId,
-                    ref fieldCounter));
+                txBody.Add(new XElement(A + "p", new XElement(A + "endParaRPr", new XAttribute("lang", "en-US"))));
             }
+            else
+            {
+                int fieldCounter = 0;
+                foreach (SlideRichParagraphBuilder p in rt.Paragraphs)
+                {
+                    txBody.Add(PresentationAdvancedWriter.BuildRichParagraph(
+                        p,
+                        rt.DefaultFontSizePtValue,
+                        rt.DefaultTextColorHex,
+                        rt.DefaultFontFamilyName,
+                        theme,
+                        pkg,
+                        slidePart,
+                        totalSlides,
+                        shapeId,
+                        ref fieldCounter));
+                }
+            }
+
+            altText = rt.AltTextValue;
+            locks = rt.LocksOptions;
+            extEffects = rt.ExtendedEffectsOptions;
         }
         else
         {
-            string clean = OoxmlXmlSecurity.StripInvalidXmlChars(model.PlainText ?? string.Empty);
-            string lang = PresentationTypographyHelper.ResolveLanguageTag(clean);
+            SlideTextBoxBuilder? style = model.TextStyle;
+            resolvedClick = style is not null
+                ? PresentationAdvancedWriter.ResolveActionLink(style.LinkTarget, pkg, slidePart, totalSlides)
+                : null;
+            resolvedHover = style is not null
+                ? PresentationAdvancedWriter.ResolveActionLink(style.HoverLinkTarget, pkg, slidePart, totalSlides)
+                : null;
+
+            string[] lines = OoxmlXmlSecurity.StripInvalidXmlChars(model.PlainText ?? string.Empty)
+                .Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n')
+                .Split('\n');
+
             var bodyPr = new XElement(A + "bodyPr");
-            if (!string.IsNullOrWhiteSpace(model.TextStyle?.WordArtWarpPresetValue))
+            if (style is not null)
             {
-                bodyPr.Add(new XElement(A + "prstTxWarp",
-                    new XAttribute("prst", model.TextStyle.WordArtWarpPresetValue),
-                    new XElement(A + "avLst")));
+                if (style.VerticalTextDirection != SlideVerticalTextDirection.Horizontal)
+                {
+                    bodyPr.Add(new XAttribute("vert", DrawingMlEnumMaps.ToVerticalTextString(style.VerticalTextDirection)));
+                }
+
+                if (!string.IsNullOrWhiteSpace(style.WordArtWarpPresetValue))
+                {
+                    bodyPr.Add(new XElement(A + "prstTxWarp",
+                        new XAttribute("prst", style.WordArtWarpPresetValue),
+                        new XElement(A + "avLst")));
+                }
+
+                PresentationCompletenessXmlWriter.ApplyExtendedBodyPr(bodyPr, style.BodyLayoutOptions);
             }
 
-            XElement rPr = model.TextStyle is not null
-                ? PresentationElementsWriter.BuildRunPr(
-                    OoxmlUnits.PointsToHundredthPoints(model.TextStyle.FontSizePtValue).ToString(CultureInfo.InvariantCulture),
-                    model.TextStyle.IsBold,
-                    model.TextStyle.IsItalic,
-                    model.TextStyle.TextColorHex,
-                    model.TextStyle.FontFamilyName ?? theme.BodyFontName,
-                    theme.EastAsiaFontName,
-                    lang: lang,
-                    theme: theme)
-                : new XElement(A + "rPr", new XAttribute("lang", lang));
+            txBody = new XElement(P + "txBody", bodyPr, new XElement(A + "lstStyle"));
+            foreach (string line in lines)
+            {
+                string lang = PresentationTypographyHelper.ResolveLanguageTag(line, style?.LanguageCode);
+                if (style is not null)
+                {
+                    string font = style.FontFamilyName ?? theme.BodyFontName;
+                    string effectiveColor = (!style.HasExplicitColor && resolvedClick.HasValue)
+                        ? (theme.SourceTheme?.Colors.Hyperlink ?? theme.PrimaryColorHex)
+                        : style.TextColorHex;
+                    string sz = OoxmlUnits.PointsToHundredthPoints(style.FontSizePtValue).ToString(CultureInfo.InvariantCulture);
 
-            txBody = new XElement(P + "txBody",
-                bodyPr,
-                new XElement(A + "lstStyle"),
-                new XElement(A + "p",
-                    new XElement(A + "r", rPr, PresentationElementsWriter.BuildTextElement(clean)),
-                    new XElement(A + "endParaRPr", new XAttribute("lang", lang))));
+                    var pPr = new XElement(A + "pPr",
+                        new XAttribute("algn", PresentationElementsWriter.ToDrawAlignment(style.Alignment)),
+                        new XAttribute("eaLnBrk", "1"),
+                        new XAttribute("hangingPunct", "1"));
+                    if (style.OutlineLevel > 0)
+                    {
+                        pPr.Add(new XAttribute("lvl", style.OutlineLevel.ToString(CultureInfo.InvariantCulture)));
+                        pPr.Add(new XAttribute("marL", (274320L * style.OutlineLevel).ToString(CultureInfo.InvariantCulture)));
+                    }
+
+                    if (style.IsRightToLeft)
+                    {
+                        pPr.Add(new XAttribute("rtl", "1"));
+                    }
+
+                    if (style.LineSpacingMultiple.HasValue)
+                    {
+                        int pct = (int)Math.Round(style.LineSpacingMultiple.Value * 100000.0);
+                        pPr.Add(new XElement(A + "lnSpc", new XElement(A + "spcPct", new XAttribute("val", pct.ToString(CultureInfo.InvariantCulture)))));
+                    }
+
+                    if (style.SpaceAfterPtValue.HasValue && style.SpaceAfterPtValue.Value > 0.0)
+                    {
+                        string spcAft = OoxmlUnits.PointsToHundredthPoints(style.SpaceAfterPtValue.Value).ToString(CultureInfo.InvariantCulture);
+                        pPr.Add(new XElement(A + "spcAft", new XElement(A + "spcPts", new XAttribute("val", spcAft))));
+                    }
+
+                    PresentationCompletenessXmlWriter.AppendTabStopList(pPr, style.TabStops);
+
+                    XElement rPr = PresentationElementsWriter.BuildRunPr(
+                        sz,
+                        style.IsBold,
+                        style.IsItalic,
+                        effectiveColor,
+                        font,
+                        theme.EastAsiaFontName,
+                        underline: resolvedClick.HasValue,
+                        lang: lang,
+                        theme: theme,
+                        colorHint: resolvedClick.HasValue ? SchemeColorHint.Hyperlink : SchemeColorHint.Text,
+                        strikethrough: style.IsStrikethrough,
+                        doubleStrikethrough: style.IsDoubleStrikethrough,
+                        baselinePermille: style.BaselinePermilleValue,
+                        clickLink: resolvedClick,
+                        hoverLink: resolvedHover);
+                    PresentationCompletenessXmlWriter.ApplyExtendedRunPr(rPr, style.RunExtraFormatting);
+
+                    txBody.Add(new XElement(A + "p",
+                        pPr,
+                        new XElement(A + "r", rPr, PresentationElementsWriter.BuildTextElement(line)),
+                        new XElement(A + "endParaRPr", new XAttribute("lang", lang), new XAttribute("sz", sz))));
+                }
+                else
+                {
+                    txBody.Add(new XElement(A + "p",
+                        new XElement(A + "r",
+                            new XElement(A + "rPr", new XAttribute("lang", lang)),
+                            PresentationElementsWriter.BuildTextElement(line)),
+                        new XElement(A + "endParaRPr", new XAttribute("lang", lang))));
+                }
+            }
+
+            altText = style?.AltTextValue;
+            locks = style?.LocksOptions;
+            extEffects = style?.ExtendedEffectsOptions;
         }
 
         string idStr = shapeId.ToString(CultureInfo.InvariantCulture);
+        var cNvPr = new XElement(P + "cNvPr",
+            new XAttribute("id", idStr),
+            new XAttribute("name", $"Placeholder {safePhType} {idStr}"));
+        if (!string.IsNullOrWhiteSpace(altText))
+        {
+            cNvPr.Add(new XAttribute("descr", OoxmlXmlSecurity.StripInvalidXmlChars(altText)));
+        }
+
+        if (resolvedClick.HasValue) cNvPr.Add(PresentationAdvancedWriter.BuildHlinkClick(resolvedClick.Value));
+        if (resolvedHover.HasValue) cNvPr.Add(PresentationAdvancedWriter.BuildHlinkHover(resolvedHover.Value));
+
+        XElement locksEl = locks is { HasAny: true }
+            ? PresentationCompletenessXmlWriter.BuildLocksElement("spLocks", locks)
+            : new XElement(A + "spLocks", new XAttribute("noGrp", "1"));
+
+        var spPr = new XElement(P + "spPr");
+        PresentationCompletenessXmlWriter.ApplyExtendedEffects(spPr, extEffects);
+
         return new XElement(P + "sp",
             new XElement(P + "nvSpPr",
-                new XElement(P + "cNvPr", new XAttribute("id", idStr), new XAttribute("name", $"Placeholder {model.PlaceholderType} {idStr}")),
-                new XElement(P + "cNvSpPr", new XElement(A + "spLocks", new XAttribute("noGrp", "1"))),
+                cNvPr,
+                new XElement(P + "cNvSpPr", locksEl),
                 new XElement(P + "nvPr", phEl)),
-            new XElement(P + "spPr"),
+            spPr,
             txBody);
     }
 
@@ -464,17 +587,30 @@ internal static class PresentationExtendedXmlWriter
         string stylePart = string.Create(CultureInfo.InvariantCulture, $"ppt/diagrams/quickStyle{n}.xml");
         string drawingPart = string.Create(CultureInfo.InvariantCulture, $"ppt/diagrams/drawing{n}.xml");
 
-        pkg.AddXmlPart(dataPart, XDocument.Parse(parts.DataXml), SmartArtXmlCodec.DataContentType);
-        pkg.AddXmlPart(layoutPart, XDocument.Parse(parts.LayoutXml), SmartArtXmlCodec.LayoutContentType);
-        pkg.AddXmlPart(colorsPart, XDocument.Parse(parts.ColorsXml), SmartArtXmlCodec.ColorsContentType);
-        pkg.AddXmlPart(stylePart, XDocument.Parse(parts.QuickStyleXml), SmartArtXmlCodec.QuickStyleContentType);
-        pkg.AddXmlPart(drawingPart, XDocument.Parse(parts.DrawingXml), SmartArtXmlCodec.DrawingContentType);
-
         string dmRid = pkg.AddRelationship(slidePart, SmartArtXmlCodec.DataRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/data{n}.xml"));
         string loRid = pkg.AddRelationship(slidePart, SmartArtXmlCodec.LayoutRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/layout{n}.xml"));
         string csRid = pkg.AddRelationship(slidePart, SmartArtXmlCodec.ColorsRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/colors{n}.xml"));
         string qsRid = pkg.AddRelationship(slidePart, SmartArtXmlCodec.QuickStyleRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/quickStyle{n}.xml"));
-        _ = pkg.AddRelationship(slidePart, SmartArtXmlCodec.DrawingRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/drawing{n}.xml"));
+        string drawingRid = pkg.AddRelationship(slidePart, SmartArtXmlCodec.DrawingRelType, string.Create(CultureInfo.InvariantCulture, $"../diagrams/drawing{n}.xml"));
+
+        XDocument dataDoc = XDocument.Parse(parts.DataXml);
+        if (dataDoc.Root is not null)
+        {
+            XNamespace dsp = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+            XElement extLst = dataDoc.Root.Element(Dgm + "extLst") ?? new XElement(Dgm + "extLst");
+            if (extLst.Parent is null) dataDoc.Root.Add(extLst);
+            extLst.Add(new XElement(A + "ext",
+                new XAttribute("uri", dsp.NamespaceName),
+                new XElement(dsp + "dataModelExt",
+                    new XAttribute(XNamespace.Xmlns + "dsp", dsp.NamespaceName),
+                    new XAttribute("relId", drawingRid))));
+        }
+
+        pkg.AddXmlPart(dataPart, dataDoc, SmartArtXmlCodec.DataContentType);
+        pkg.AddXmlPart(layoutPart, XDocument.Parse(parts.LayoutXml), SmartArtXmlCodec.LayoutContentType);
+        pkg.AddXmlPart(colorsPart, XDocument.Parse(parts.ColorsXml), SmartArtXmlCodec.ColorsContentType);
+        pkg.AddXmlPart(stylePart, XDocument.Parse(parts.QuickStyleXml), SmartArtXmlCodec.QuickStyleContentType);
+        pkg.AddXmlPart(drawingPart, XDocument.Parse(parts.DrawingXml), SmartArtXmlCodec.DrawingContentType);
 
         return WrapGraphicFrame(
             shapeId,
@@ -511,15 +647,12 @@ internal static class PresentationExtendedXmlWriter
             RelOleObject,
             string.Create(CultureInfo.InvariantCulture, $"../embeddings/oleObject{oleCounter}.bin"));
 
-        mediaCounter++;
         byte[] previewBytes = model.PreviewImageBytes ?? MinimalPreviewPng;
         OoxmlImageInfo previewInfo = OoxmlImageHelper.Inspect(previewBytes);
-        string previewPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.{previewInfo.Extension}");
-        pkg.AddBinaryPart(previewPath, previewBytes, previewInfo.Extension, previewInfo.ContentType);
-        string previewRid = pkg.AddRelationship(
-            slidePart,
-            PresentationEnterpriseXmlWriter.RelImage,
-            string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.{previewInfo.Extension}"));
+        (string previewRid, string? previewSvgRid) = PresentationVisualsWriter.RegisterSlideImage(
+            pkg, slidePart, previewBytes, previewInfo, ref mediaCounter);
+        var previewBlip = new XElement(A + "blip", new XAttribute(R + "embed", previewRid));
+        Media.DrawingMlBlipHelper.AppendSvgBlipExtension(previewBlip, previewSvgRid);
 
         long x = OoxmlUnits.InchesToEmu(model.XInches);
         long y = OoxmlUnits.InchesToEmu(model.YInches);
@@ -547,7 +680,7 @@ internal static class PresentationExtendedXmlWriter
                     new XElement(P + "cNvPicPr"),
                     new XElement(P + "nvPr")),
                 new XElement(P + "blipFill",
-                    new XElement(A + "blip", new XAttribute(R + "embed", previewRid)),
+                    previewBlip,
                     new XElement(A + "stretch", new XElement(A + "fillRect"))),
                 new XElement(P + "spPr",
                     new XElement(A + "xfrm",
@@ -618,10 +751,10 @@ internal static class PresentationExtendedXmlWriter
 
     public static XElement BuildScene3DElement(SlideShape3DOptions opts) =>
         new(A + "scene3d",
-            new XElement(A + "camera", new XAttribute("prst", opts.CameraPresetValue)),
+            new XElement(A + "camera", new XAttribute("prst", OoxmlXmlSecurity.StripInvalidXmlChars(opts.CameraPresetValue))),
             new XElement(A + "lightRig",
-                new XAttribute("rig", opts.LightRigPresetValue),
-                new XAttribute("dir", opts.LightDirectionValue)));
+                new XAttribute("rig", OoxmlXmlSecurity.StripInvalidXmlChars(opts.LightRigPresetValue)),
+                new XAttribute("dir", OoxmlXmlSecurity.StripInvalidXmlChars(opts.LightDirectionValue))));
 
     public static XElement BuildShape3DElement(SlideShape3DOptions opts)
     {
@@ -631,14 +764,14 @@ internal static class PresentationExtendedXmlWriter
         if (opts.ContourWidthPtValue.HasValue)
             sp3d.Add(new XAttribute("contourW", OoxmlUnits.PointsToEmu(opts.ContourWidthPtValue.Value).ToString(CultureInfo.InvariantCulture)));
         if (!string.IsNullOrEmpty(opts.MaterialPresetValue))
-            sp3d.Add(new XAttribute("prstMaterial", opts.MaterialPresetValue));
+            sp3d.Add(new XAttribute("prstMaterial", OoxmlXmlSecurity.StripInvalidXmlChars(opts.MaterialPresetValue)));
 
         if (opts.TopBevelSpec is { } top)
         {
             sp3d.Add(new XElement(A + "bevelT",
                 new XAttribute("w", OoxmlUnits.PointsToEmu(top.WidthPt).ToString(CultureInfo.InvariantCulture)),
                 new XAttribute("h", OoxmlUnits.PointsToEmu(top.HeightPt).ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("prst", top.Preset)));
+                new XAttribute("prst", OoxmlXmlSecurity.StripInvalidXmlChars(top.Preset))));
         }
 
         if (opts.BottomBevelSpec is { } bot)
@@ -646,7 +779,7 @@ internal static class PresentationExtendedXmlWriter
             sp3d.Add(new XElement(A + "bevelB",
                 new XAttribute("w", OoxmlUnits.PointsToEmu(bot.WidthPt).ToString(CultureInfo.InvariantCulture)),
                 new XAttribute("h", OoxmlUnits.PointsToEmu(bot.HeightPt).ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("prst", bot.Preset)));
+                new XAttribute("prst", OoxmlXmlSecurity.StripInvalidXmlChars(bot.Preset))));
         }
 
         if (!string.IsNullOrEmpty(opts.ExtrusionColorHexValue))
@@ -666,9 +799,9 @@ internal static class PresentationExtendedXmlWriter
 
     private static XElement BuildPlaceholderDefinitionShape(uint id, SlidePlaceholderDefinition ph)
     {
-        var phEl = new XElement(P + "ph", new XAttribute("type", ph.PlaceholderType));
+        var phEl = new XElement(P + "ph", new XAttribute("type", OoxmlXmlSecurity.StripInvalidXmlChars(ph.PlaceholderType)));
         if (!string.IsNullOrEmpty(ph.PlaceholderIndex))
-            phEl.Add(new XAttribute("idx", ph.PlaceholderIndex));
+            phEl.Add(new XAttribute("idx", OoxmlXmlSecurity.StripInvalidXmlChars(ph.PlaceholderIndex)));
 
         var lstStyle = new XElement(A + "lstStyle");
         if (ph.DefaultFontSizePt.HasValue || !string.IsNullOrEmpty(ph.DefaultTextColorHex))
@@ -750,19 +883,45 @@ internal static class PresentationExtendedXmlWriter
                     content)));
     }
 
-    private static string ResolveDefaultSlotHex(string slot, PresentationThemeBuilder baseTheme) => slot switch
+    internal static string ResolveThemeColorSlotHex(string slot, PresentationThemeBuilder baseTheme)
     {
-        "dk1" => DocumentFluentPalette.TextPrimary,
-        "lt1" => "FFFFFF",
-        "dk2" => DocumentFluentPalette.TextSecondary,
-        "lt2" => baseTheme.BackgroundColorHex,
-        "accent1" => baseTheme.PrimaryColorHex,
-        "accent2" => baseTheme.AccentColorHex,
-        "accent3" => DocumentFluentPalette.SemanticSuccess,
-        "accent4" => DocumentFluentPalette.SemanticWarning,
-        "accent5" => DocumentFluentPalette.SemanticDanger,
-        "accent6" => DocumentFluentPalette.BrandPrimaryDark,
-        "hlink" => baseTheme.PrimaryColorHex,
-        _ => "7030A0"
-    };
+        if (baseTheme.SourceTheme is { } src)
+        {
+            OoxmlThemeColors c = src.Colors;
+            string lt1 = src.IsDark ? baseTheme.BackgroundColorHex : c.Card;
+            string lt2 = src.IsDark ? c.Card : baseTheme.BackgroundColorHex;
+            return slot switch
+            {
+                "dk1" => c.TextPrimary,
+                "lt1" => lt1,
+                "dk2" => c.TextSecondary,
+                "lt2" => lt2,
+                "accent1" => baseTheme.PrimaryColorHex,
+                "accent2" => baseTheme.AccentColorHex,
+                "accent3" => c.Success,
+                "accent4" => c.Warning,
+                "accent5" => c.Danger,
+                "accent6" => c.PrimaryDark,
+                "hlink" => c.Hyperlink,
+                "folHlink" => c.FollowedHyperlink,
+                _ => c.FollowedHyperlink
+            };
+        }
+
+        return slot switch
+        {
+            "dk1" => DocumentFluentPalette.TextPrimary,
+            "lt1" => "FFFFFF",
+            "dk2" => DocumentFluentPalette.TextSecondary,
+            "lt2" => baseTheme.BackgroundColorHex,
+            "accent1" => baseTheme.PrimaryColorHex,
+            "accent2" => baseTheme.AccentColorHex,
+            "accent3" => DocumentFluentPalette.SemanticSuccess,
+            "accent4" => DocumentFluentPalette.SemanticWarning,
+            "accent5" => DocumentFluentPalette.SemanticDanger,
+            "accent6" => DocumentFluentPalette.BrandPrimaryDark,
+            "hlink" => baseTheme.PrimaryColorHex,
+            _ => "7030A0"
+        };
+    }
 }

@@ -51,11 +51,30 @@ public sealed partial class PdfLayoutContainer
 
     private PdfLayoutContainer WrapChainNode(PdfLayoutNode wrapper)
     {
-        var leaf = new PdfLayoutContainer();
         if (_nestedTarget is not null)
         {
-            _nestedTarget._node = wrapper;
-            _nestedTarget._nestedTarget = leaf;
+            return _nestedTarget.WrapChainNode(wrapper);
+        }
+
+        var leaf = new PdfLayoutContainer();
+        if (_node is PdfDecorationNode dec)
+        {
+            if (dec.Child is not PdfEmptyNode)
+            {
+                leaf._node = dec.Child;
+                dec.Child = PdfEmptyNode.Instance;
+            }
+            _nestedTarget = new PdfLayoutContainer
+            {
+                _node = wrapper,
+                _nestedTarget = leaf
+            };
+        }
+        else if (_node is not PdfEmptyNode)
+        {
+            leaf._node = _node;
+            _node = wrapper;
+            _nestedTarget = leaf;
         }
         else
         {
@@ -65,28 +84,38 @@ public sealed partial class PdfLayoutContainer
         return leaf;
     }
 
-    private PdfLayoutContainer WrapDecoration(Action<PdfDecorationNode> mutate)
+    private PdfDecorationNode GetOrCreateDecoration()
     {
-        if (_node is PdfDecorationNode existing && _nestedTarget is not null)
+        if (_nestedTarget is not null)
         {
-            mutate(existing);
-            return this;
+            return _nestedTarget.GetOrCreateDecoration();
+        }
+
+        if (_node is PdfDecorationNode existing)
+        {
+            return existing;
         }
 
         var dec = new PdfDecorationNode();
-        mutate(dec);
-        var inner = new PdfLayoutContainer();
+        if (_node is not PdfEmptyNode)
+        {
+            dec.Child = _node;
+        }
         _node = dec;
-        _nestedTarget = inner;
-        return this;
+        return dec;
     }
 
     private void SetLeafOrContainer(PdfLayoutNode node)
     {
         if (_nestedTarget is not null)
         {
-            _nestedTarget._node = node;
-            _nestedTarget._nestedTarget = null;
+            _nestedTarget.SetLeafOrContainer(node);
+            return;
+        }
+
+        if (_node is PdfDecorationNode dec)
+        {
+            dec.Child = node;
             return;
         }
 
@@ -102,73 +131,89 @@ public sealed partial class PdfLayoutContainer
     /// <summary>Applies explicit top, right, bottom, and left padding (in PDF points).</summary>
     public PdfLayoutContainer Padding(double topPt, double rightPt, double bottomPt, double leftPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(topPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(rightPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(bottomPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(leftPt);
-        return WrapDecoration(d =>
-        {
-            d.PadTopPt += topPt;
-            d.PadRightPt += rightPt;
-            d.PadBottomPt += bottomPt;
-            d.PadLeftPt += leftPt;
-        });
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(topPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(rightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(bottomPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(leftPt);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.PadTopPt += topPt;
+        d.PadRightPt += rightPt;
+        d.PadBottomPt += bottomPt;
+        d.PadLeftPt += leftPt;
+        return this;
     }
 
     /// <summary>Draws a border around this container using the specified stroke thickness and hex color.</summary>
     public PdfLayoutContainer Border(double thicknessPt, string colorHex)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
-        string normalized = DocumentColor.NormalizeHex(colorHex);
-        return WrapDecoration(d =>
-        {
-            d.BorderThicknessPt = thicknessPt;
-            d.BorderColorHex = normalized;
-        });
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(thicknessPt);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.BorderThicknessPt = thicknessPt;
+        d.BorderColorHex = DocumentColor.NormalizeHex(colorHex);
+        return this;
     }
 
     /// <summary>Fills this container's bounding box with the specified background hex color.</summary>
     public PdfLayoutContainer Background(string colorHex)
     {
-        string normalized = DocumentColor.NormalizeHex(colorHex);
-        return WrapDecoration(d => d.BackgroundHex = normalized);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.BackgroundHex = DocumentColor.NormalizeHex(colorHex);
+        return this;
     }
 
     /// <summary>Applies rounded corners (in PDF points) to this container's background and border.</summary>
     public PdfLayoutContainer CornerRadius(double radiusPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(radiusPt);
-        return WrapDecoration(d => d.CornerRadiusPt = radiusPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(radiusPt);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.CornerRadiusPt = radiusPt;
+        return this;
     }
 
     /// <summary>Aligns this container's content to the left of the available horizontal width.</summary>
-    public PdfLayoutContainer AlignLeft() => WrapDecoration(d => d.HorizontalAlign = PdfHorizontalAlign.Left);
+    public PdfLayoutContainer AlignLeft()
+    {
+        GetOrCreateDecoration().HorizontalAlign = PdfHorizontalAlign.Left;
+        return this;
+    }
 
     /// <summary>Centers this container's content horizontally within the available width.</summary>
-    public PdfLayoutContainer AlignCenter() => WrapDecoration(d => d.HorizontalAlign = PdfHorizontalAlign.Center);
+    public PdfLayoutContainer AlignCenter()
+    {
+        GetOrCreateDecoration().HorizontalAlign = PdfHorizontalAlign.Center;
+        return this;
+    }
 
     /// <summary>Aligns this container's content to the right of the available horizontal width.</summary>
-    public PdfLayoutContainer AlignRight() => WrapDecoration(d => d.HorizontalAlign = PdfHorizontalAlign.Right);
+    public PdfLayoutContainer AlignRight()
+    {
+        GetOrCreateDecoration().HorizontalAlign = PdfHorizontalAlign.Right;
+        return this;
+    }
 
     /// <summary>Enforces a minimum height (in PDF points) on this container.</summary>
     public PdfLayoutContainer MinHeight(double minHeightPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(minHeightPt);
-        return WrapDecoration(d => d.MinHeightPt = Math.Max(d.MinHeightPt ?? 0.0, minHeightPt));
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(minHeightPt);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.MinHeightPt = Math.Max(d.MinHeightPt ?? 0.0, minHeightPt);
+        return this;
     }
 
     /// <summary>Constrains this container's maximum horizontal width (in PDF points).</summary>
     public PdfLayoutContainer MaxWidth(double maxWidthPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthPt);
-        return WrapDecoration(d => d.MaxWidthPt = d.MaxWidthPt.HasValue ? Math.Min(d.MaxWidthPt.Value, maxWidthPt) : maxWidthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(maxWidthPt);
+        PdfDecorationNode d = GetOrCreateDecoration();
+        d.MaxWidthPt = d.MaxWidthPt.HasValue ? Math.Min(d.MaxWidthPt.Value, maxWidthPt) : maxWidthPt;
+        return this;
     }
 
     /// <summary>Arranges child items vertically with optional vertical spacing and automatic pagination.</summary>
     public void Column(Action<PdfColumnBuilder> configure, double spacingPt = 0.0)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         var builder = new PdfColumnBuilder(spacingPt);
         configure(builder);
         SetLeafOrContainer(builder.Build());
@@ -178,7 +223,7 @@ public sealed partial class PdfLayoutContainer
     public void Row(Action<PdfRowBuilder> configure, double spacingPt = 0.0)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         var builder = new PdfRowBuilder(spacingPt);
         configure(builder);
         SetLeafOrContainer(builder.Build());
@@ -189,7 +234,7 @@ public sealed partial class PdfLayoutContainer
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(columns);
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         var builder = new PdfGridBuilder(columns, spacingPt);
         configure(builder);
         SetLeafOrContainer(builder.Build());
@@ -222,7 +267,7 @@ public sealed partial class PdfLayoutContainer
     /// </summary>
     public void EnsureSpace(double minHeightPt, Action<PdfLayoutContainer> configure)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(minHeightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(minHeightPt);
         ArgumentNullException.ThrowIfNull(configure);
         var child = new PdfLayoutContainer();
         configure(child);
@@ -269,6 +314,8 @@ public sealed partial class PdfLayoutContainer
     public void Image(byte[] imageBytes, double? maxWidthPt, double? maxHeightPt, DocumentImageEffectOptions? effects)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
+        if (maxWidthPt.HasValue) PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(maxWidthPt.Value, nameof(maxWidthPt));
+        if (maxHeightPt.HasValue) PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(maxHeightPt.Value, nameof(maxHeightPt));
         (byte[] finalBytes, OoxmlImageInfo info, double opacity) = PdfPageBuilder.PreparePdfImagePayload(imageBytes, effects);
         SetLeafOrContainer(new PdfImageNode(finalBytes, info, maxWidthPt, maxHeightPt, opacity));
     }
@@ -292,8 +339,8 @@ public sealed partial class PdfLayoutContainer
     public void Svg(string svgXml, double widthPt, double heightPt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(svgXml);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(heightPt);
         SetLeafOrContainer(new PdfSvgNode(svgXml, widthPt, heightPt));
     }
 
@@ -317,8 +364,8 @@ public sealed partial class PdfLayoutContainer
     public void Chart(ChartBuilder chart, double widthPt = 420.0, double heightPt = 200.0)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(heightPt);
         SetLeafOrContainer(new PdfChartNode(chart, widthPt, heightPt));
     }
 
@@ -343,7 +390,7 @@ public sealed partial class PdfLayoutContainer
     /// <summary>Draws a horizontal rule spanning the container's available width.</summary>
     public void LineHorizontal(double thicknessPt = 0.75, string? colorHex = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(thicknessPt);
         string resolved = string.IsNullOrWhiteSpace(colorHex)
             ? DocumentFluentPalette.StrokeSubtle
             : DocumentColor.NormalizeHex(colorHex);
@@ -353,7 +400,7 @@ public sealed partial class PdfLayoutContainer
     /// <summary>Adds empty vertical space of the specified height in PDF points.</summary>
     public void Spacer(double heightPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(heightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(heightPt);
         SetLeafOrContainer(new PdfSpacerNode(heightPt));
     }
 }
@@ -369,7 +416,7 @@ public sealed class PdfColumnBuilder
     /// <summary>Sets vertical spacing between consecutive column items in PDF points.</summary>
     public PdfColumnBuilder Spacing(double spacingPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         _spacingPt = spacingPt;
         return this;
     }
@@ -409,7 +456,7 @@ public sealed partial class PdfRowBuilder
     /// <summary>Sets horizontal spacing between adjacent row items in PDF points.</summary>
     public PdfRowBuilder Spacing(double spacingPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         _spacingPt = spacingPt;
         return this;
     }
@@ -417,7 +464,7 @@ public sealed partial class PdfRowBuilder
     /// <summary>Adds a proportionally weighted item sharing remaining row width after constant items are allocated.</summary>
     public PdfLayoutContainer RelativeItem(double weight = 1.0)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(weight);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(weight);
         var c = new PdfLayoutContainer();
         _items.Add((true, weight, c, false));
         return c;
@@ -434,7 +481,7 @@ public sealed partial class PdfRowBuilder
     /// <summary>Adds a fixed-width item occupying exactly <paramref name="widthPt"/> points horizontally.</summary>
     public PdfLayoutContainer ConstantItem(double widthPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
         var c = new PdfLayoutContainer();
         _items.Add((false, widthPt, c, false));
         return c;
@@ -483,7 +530,7 @@ public sealed partial class PdfGridBuilder
     /// <summary>Sets both horizontal and vertical gutter spacing between grid cells in PDF points.</summary>
     public PdfGridBuilder Spacing(double spacingPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(spacingPt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(spacingPt);
         _spacingPt = spacingPt;
         return this;
     }

@@ -216,9 +216,21 @@ public static partial class MarkdownColorCodeEngine
         for (int idx = 0, len = text.Length; idx < len;)
         {
             int lineStart = idx;
-            int lineEnd = text.IndexOf('\n', idx);
-            idx = lineEnd < 0 ? len : lineEnd + 1;
-            int contentEnd = lineEnd < 0 ? len : (lineEnd > lineStart && text[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd);
+            int lineEnd = text.IndexOfAny(['\r', '\n'], idx);
+            int contentEnd;
+            if (lineEnd < 0)
+            {
+                contentEnd = len;
+                idx = len;
+            }
+            else
+            {
+                contentEnd = lineEnd;
+                idx = (text[lineEnd] == '\r' && lineEnd + 1 < len && text[lineEnd + 1] == '\n')
+                    ? lineEnd + 2
+                    : lineEnd + 1;
+            }
+
             ReadOnlySpan<char> line = text.AsSpan(lineStart, contentEnd - lineStart);
 
             int indent = 0;

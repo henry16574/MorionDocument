@@ -174,8 +174,16 @@ internal static class PdfDocumentOperations
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxHeightPt);
+        if (!double.IsFinite(xPt))
+            throw new ArgumentOutOfRangeException(nameof(xPt), xPt, "xPt must be finite.");
+        if (!double.IsFinite(yPt))
+            throw new ArgumentOutOfRangeException(nameof(yPt), yPt, "yPt must be finite.");
+        if (!double.IsFinite(maxWidthPt) || maxWidthPt <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(maxWidthPt), maxWidthPt, "maxWidthPt must be finite and positive.");
+        if (!double.IsFinite(maxHeightPt) || maxHeightPt <= 0.0)
+            throw new ArgumentOutOfRangeException(nameof(maxHeightPt), maxHeightPt, "maxHeightPt must be finite and positive.");
+        if (!double.IsFinite(rotationDegrees))
+            throw new ArgumentOutOfRangeException(nameof(rotationDegrees), rotationDegrees, "rotationDegrees must be finite.");
 
         using PdfReaderDocument src = PdfReaderDocument.Open(pdfBytes, readOptions);
         if (page1Based < 1 || page1Based > src.PageCount)
@@ -504,6 +512,17 @@ internal static class PdfDocumentOperations
             {
                 combined.AddRange(arr.Items);
             }
+            else if (srcPage.PageDict.TryGet("Contents", out PdfObject? origSrcContents) &&
+                     origSrcContents is PdfIndirectRef &&
+                     src.ResolveArray(origSrcContents) is { } srcContentsArr)
+            {
+                for (int ci = 0; ci < srcContentsArr.Count; ci++)
+                {
+                    PdfObject clonedItem = cloner.CloneValue(srcContentsArr[ci], targetPageId, ref nextId);
+                    if (clonedItem is not PdfNull)
+                        combined.Add(clonedItem);
+                }
+            }
             else if (existingContents is not null)
             {
                 combined.Add(existingContents);
@@ -707,14 +726,12 @@ internal static class PdfDocumentOperations
 
             if (resolved is PdfStream stm)
             {
-                var clonedDictEntries = new Dictionary<string, PdfObject>(stm.Dict.Entries.Count, StringComparer.Ordinal);
-                foreach (KeyValuePair<string, PdfObject> kvp in stm.Dict.Entries)
-                {
-                    if (kvp.Key == "Parent") continue;
-                    clonedDictEntries[kvp.Key] = CloneValue(kvp.Value, currentTargetPageId, ref nextId, depth + 1);
-                }
-                var remappedStream = new PdfStream(new PdfDict(clonedDictEntries), stm.RawData, stm.ObjectNumber, stm.GenerationNumber);
-                targetObjects[newId] = PdfObjectSerializer.SerializeStreamFromReader(src, remappedStream);
+                int localNextId = nextId;
+                targetObjects[newId] = PdfObjectSerializer.SerializeStreamFromReader(
+                    src,
+                    stm,
+                    val => CloneValue(val, currentTargetPageId, ref localNextId, depth + 1));
+                nextId = localNextId;
             }
             else
             {
@@ -732,7 +749,6 @@ internal static class PdfDocumentOperations
 
             foreach (KeyValuePair<string, PdfObject> kvp in dict.Entries)
             {
-                if (kvp.Key == "Parent") continue;
                 if (isAnnot && kvp.Key == "P")
                 {
                     entries["P"] = new PdfIndirectRef(currentTargetPageId);

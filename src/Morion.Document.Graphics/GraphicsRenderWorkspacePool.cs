@@ -1,5 +1,7 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
+using System.Threading;
 using Morion.Document.Media;
 using Morion.Graphics.Drawing;
 using Morion.Graphics.Surface;
@@ -23,22 +25,40 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(4096, initialCapacity));
     }
 
-    public int WrittenCount => _written;
+    public int WrittenCount
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _written;
+        }
+    }
 
-    public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+    public ReadOnlySpan<byte> WrittenSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer.AsSpan(0, _written);
+        }
+    }
 
     public void Reset()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         _written = 0;
         if (_buffer.Length > MaxRetainedCapacity)
         {
-            ArrayPool<byte>.Shared.Return(_buffer);
+            byte[] oversized = _buffer;
+            _buffer = [];
+            ArrayPool<byte>.Shared.Return(oversized);
             _buffer = ArrayPool<byte>.Shared.Rent(DefaultInitialCapacity);
         }
     }
 
     public void Advance(int count)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (_written > _buffer.Length - count)
         {
@@ -62,6 +82,7 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
 
     public byte[] ToArray()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_written == 0)
         {
             return [];
@@ -74,6 +95,7 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
 
     private void EnsureCapacity(int sizeHint)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
         int required = Math.Max(1, sizeHint);
         int available = _buffer.Length - _written;
@@ -82,21 +104,26 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
             return;
         }
 
-        long doubled = (long)_buffer.Length * 2L;
-        long target = Math.Max(doubled, (long)_written + required);
-        if (target > Array.MaxLength)
+        long needed = (long)_written + required;
+        if (needed > Array.MaxLength)
         {
-            target = Math.Max((long)_written + required, Array.MaxLength);
+            throw new InvalidOperationException($"Requested buffer size ({needed}) exceeds maximum array length ({Array.MaxLength}).");
         }
 
-        byte[] next = ArrayPool<byte>.Shared.Rent((int)target);
+        long doubled = (long)_buffer.Length * 2L;
+        int target = (int)Math.Min(Math.Max(doubled, needed), Array.MaxLength);
+        byte[] next = ArrayPool<byte>.Shared.Rent(target);
         if (_written > 0)
         {
             _buffer.AsSpan(0, _written).CopyTo(next);
         }
 
-        ArrayPool<byte>.Shared.Return(_buffer);
+        byte[] previous = _buffer;
         _buffer = next;
+        if (previous.Length > 0)
+        {
+            ArrayPool<byte>.Shared.Return(previous);
+        }
     }
 
     public void Dispose()
@@ -118,72 +145,156 @@ internal sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
 }
 
 /// <summary>
-/// 封裝單一執行緒可跨頁重用的 <see cref="SoftwareGraphicsBackend"/>、<see cref="CommandBuffer"/> 與 PNG 輸出緩衝區。
+/// 封裝可跨頁重用的 <see cref="SoftwareGraphicsBackend"/>、<see cref="CommandBuffer"/> 與 PNG 輸出緩衝區。
 /// </summary>
 internal sealed class GraphicsRenderWorkspace : IDisposable
 {
+    private uint _nextLeaseVersion = 1;
+    private uint _activeLeaseVersion = 1;
+    private bool _disposed;
+
     public SoftwareGraphicsBackend Backend { get; }
     public CommandBuffer Buffer { get; }
     public PooledByteBufferWriter PngWriter { get; }
     public bool IsPooled { get; }
-    public bool InUse { get; set; }
+    public bool IsFaulted { get; set; }
+    public long CanvasBytes { get; private set; }
+    public int WidthPx => Backend.Width;
+    public int HeightPx => Backend.Height;
+    internal bool IsDisposed => Volatile.Read(ref _disposed);
+    internal bool IsInPool { get; set; }
+    internal uint ActiveLeaseVersion => Volatile.Read(ref _activeLeaseVersion);
 
     public GraphicsRenderWorkspace(int widthPx, int heightPx, bool isPooled)
     {
-        Backend = new SoftwareGraphicsBackend(widthPx, heightPx);
-        Buffer = new CommandBuffer(256);
-        PngWriter = new PooledByteBufferWriter();
+        int byteLen = GraphicsRenderWorkspacePool.ValidateAndComputeByteLength(widthPx, heightPx);
+        SoftwareGraphicsBackend? backend = null;
+        CommandBuffer? buffer = null;
+        PooledByteBufferWriter? pngWriter = null;
+        try
+        {
+            backend = new SoftwareGraphicsBackend(widthPx, heightPx);
+            buffer = new CommandBuffer(256);
+            pngWriter = new PooledByteBufferWriter();
+        }
+        catch
+        {
+            pngWriter?.Dispose();
+            buffer?.Dispose();
+            backend?.Dispose();
+            throw;
+        }
+
+        Backend = backend;
+        Buffer = buffer;
+        PngWriter = pngWriter;
         IsPooled = isPooled;
+        CanvasBytes = byteLen;
     }
+
+    internal uint MarkCheckedOut()
+    {
+        uint next = unchecked(++_nextLeaseVersion);
+        if (next == 0)
+        {
+            next = 1;
+            _nextLeaseVersion = 1;
+        }
+
+        Volatile.Write(ref _activeLeaseVersion, next);
+        return next;
+    }
+
+    internal bool TryReleaseCheckout(uint leaseVersion) =>
+        leaseVersion != 0 && Interlocked.CompareExchange(ref _activeLeaseVersion, 0u, leaseVersion) == leaseVersion;
 
     public void Prepare(int widthPx, int heightPx)
     {
-        Backend.Resize(widthPx, heightPx);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int byteLen = GraphicsRenderWorkspacePool.ValidateAndComputeByteLength(widthPx, heightPx);
+        if (Backend.Width != widthPx || Backend.Height != heightPx)
+        {
+            Backend.Resize(widthPx, heightPx);
+            CanvasBytes = byteLen;
+        }
+
         Buffer.Reset();
         PngWriter.Reset();
     }
 
     public void ReleaseAfterFrame()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Buffer.Reset();
         PngWriter.Reset();
-        InUse = false;
     }
 
     public void Dispose()
     {
-        PngWriter.Dispose();
-        Buffer.Dispose();
-        Backend.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Volatile.Write(ref _activeLeaseVersion, 0u);
+        try
+        {
+            PngWriter.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                Buffer.Dispose();
+            }
+            finally
+            {
+                Backend.Dispose();
+            }
+        }
     }
 }
 
 /// <summary>
-/// 零裝箱 RAII 租借視圖，確保繪圖工作區於作用域結束時自動重置並歸還。
+/// 零裝箱 RAII 租借視圖，確保繪圖工作區於作用域結束時自動重置並歸還至有界共用池或釋放。
 /// </summary>
 internal readonly ref struct WorkspaceLease
 {
     private readonly GraphicsRenderWorkspace? _workspace;
+    private readonly BoundedWorkspacePool? _ownerPool;
+    private readonly uint _leaseVersion;
 
-    public WorkspaceLease(GraphicsRenderWorkspace workspace)
+    public WorkspaceLease(GraphicsRenderWorkspace workspace, BoundedWorkspacePool? ownerPool, uint leaseVersion)
     {
         _workspace = workspace;
+        _ownerPool = ownerPool;
+        _leaseVersion = leaseVersion;
     }
 
     public SoftwareGraphicsBackend Backend => _workspace!.Backend;
     public CommandBuffer Buffer => _workspace!.Buffer;
     public PooledByteBufferWriter PngWriter => _workspace!.PngWriter;
+    internal GraphicsRenderWorkspace? Workspace => _workspace;
+
+    public void MarkFaulted()
+    {
+        if (_workspace is not null)
+        {
+            _workspace.IsFaulted = true;
+        }
+    }
 
     public void Dispose()
     {
-        if (_workspace is null)
+        if (_workspace is null || !_workspace.TryReleaseCheckout(_leaseVersion))
         {
             return;
         }
 
-        if (_workspace.IsPooled)
+        if (_ownerPool is not null && !_workspace.IsFaulted && !_workspace.IsDisposed)
         {
-            _workspace.ReleaseAfterFrame();
+            _ownerPool.Return(_workspace);
         }
         else
         {
@@ -193,7 +304,191 @@ internal readonly ref struct WorkspaceLease
 }
 
 /// <summary>
-/// 管理 PDF 與 SVG 光柵化的執行緒區域工作區快取（附容量上限與重入回退防護），消除每頁數十 MB 的 LOH 重複配置。
+/// 具數量與總畫布位元組上限之執行緒安全工作區共用池（以 <see cref="Lock"/> 保護），
+/// 取代無回收 <see cref="ThreadStaticAttribute"/> 快取以避免高併發伺服器長期常駐數百 MB。
+/// </summary>
+internal sealed class BoundedWorkspacePool
+{
+    private readonly Lock _lock = new();
+    private readonly GraphicsRenderWorkspace?[] _slots;
+    private readonly long _maxSingleCanvasBytes;
+    private readonly long _maxTotalCanvasBytes;
+    private int _count;
+    private long _totalCanvasBytes;
+
+    public BoundedWorkspacePool(int maxCount, long maxSingleCanvasBytes, long maxTotalCanvasBytes)
+    {
+        _slots = new GraphicsRenderWorkspace?[Math.Max(1, maxCount)];
+        _maxSingleCanvasBytes = maxSingleCanvasBytes;
+        _maxTotalCanvasBytes = maxTotalCanvasBytes;
+    }
+
+    public int MaxCount => _slots.Length;
+    public long MaxTotalCanvasBytes => _maxTotalCanvasBytes;
+
+    public int RetainedCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _count;
+            }
+        }
+    }
+
+    public long RetainedCanvasBytes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _totalCanvasBytes;
+            }
+        }
+    }
+
+    public WorkspaceLease Rent(int widthPx, int heightPx)
+    {
+        int byteLen = GraphicsRenderWorkspacePool.ValidateAndComputeByteLength(widthPx, heightPx);
+        if (byteLen > _maxSingleCanvasBytes)
+        {
+            var unpooled = new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: false);
+            return new WorkspaceLease(unpooled, ownerPool: null, unpooled.ActiveLeaseVersion);
+        }
+
+        GraphicsRenderWorkspace? ws = null;
+        uint leaseVersion = 0;
+        lock (_lock)
+        {
+            if (_count > 0)
+            {
+                int matchIdx = -1;
+                for (int i = _count - 1; i >= 0; i--)
+                {
+                    GraphicsRenderWorkspace candidate = _slots[i]!;
+                    if (candidate.WidthPx == widthPx && candidate.HeightPx == heightPx)
+                    {
+                        matchIdx = i;
+                        break;
+                    }
+                }
+
+                if (matchIdx >= 0)
+                {
+                    ws = _slots[matchIdx]!;
+                    int lastIdx = --_count;
+                    _slots[matchIdx] = _slots[lastIdx];
+                    _slots[lastIdx] = null;
+                }
+                else
+                {
+                    int lastIdx = --_count;
+                    ws = _slots[lastIdx]!;
+                    _slots[lastIdx] = null;
+                }
+
+                _totalCanvasBytes -= ws.CanvasBytes;
+                ws.IsInPool = false;
+                leaseVersion = ws.MarkCheckedOut();
+            }
+        }
+
+        if (ws is null)
+        {
+            var created = new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: true);
+            return new WorkspaceLease(created, ownerPool: this, created.ActiveLeaseVersion);
+        }
+
+        try
+        {
+            ws.Prepare(widthPx, heightPx);
+            return new WorkspaceLease(ws, ownerPool: this, leaseVersion);
+        }
+        catch
+        {
+            ws.IsFaulted = true;
+            ws.Dispose();
+            throw;
+        }
+    }
+
+    public void Return(GraphicsRenderWorkspace ws)
+    {
+        if (ws.IsDisposed || ws.IsFaulted || !ws.IsPooled || ws.CanvasBytes > _maxSingleCanvasBytes)
+        {
+            ws.Dispose();
+            return;
+        }
+
+        try
+        {
+            ws.ReleaseAfterFrame();
+        }
+        catch
+        {
+            ws.IsFaulted = true;
+            ws.Dispose();
+            throw;
+        }
+
+        bool retained = false;
+        lock (_lock)
+        {
+            if (ws.IsInPool)
+            {
+                return;
+            }
+
+            if (_count < _slots.Length && _totalCanvasBytes + ws.CanvasBytes <= _maxTotalCanvasBytes)
+            {
+                ws.IsInPool = true;
+                _slots[_count++] = ws;
+                _totalCanvasBytes += ws.CanvasBytes;
+                retained = true;
+            }
+        }
+
+        if (!retained)
+        {
+            ws.Dispose();
+        }
+    }
+
+    public void TrimAll()
+    {
+        List<GraphicsRenderWorkspace>? toDispose = null;
+        lock (_lock)
+        {
+            if (_count == 0)
+            {
+                return;
+            }
+
+            toDispose = new List<GraphicsRenderWorkspace>(_count);
+            for (int i = 0; i < _count; i++)
+            {
+                if (_slots[i] is { } ws)
+                {
+                    ws.IsInPool = false;
+                    toDispose.Add(ws);
+                    _slots[i] = null;
+                }
+            }
+
+            _count = 0;
+            _totalCanvasBytes = 0;
+        }
+
+        for (int i = 0; i < toDispose.Count; i++)
+        {
+            toDispose[i].Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// 管理 PDF 與 SVG 光柵化的有界共用工作區池（附單體／總量上限與即時回收 API），避免高併發常駐數百 MB LOH 緩衝區。
 /// </summary>
 internal static class GraphicsRenderWorkspacePool
 {
@@ -201,11 +496,22 @@ internal static class GraphicsRenderWorkspacePool
     private const long MaxRetainedPdfCanvasBytes = 36L * 1024 * 1024;
     private const long MaxRetainedSvgCanvasBytes = 4L * 1024 * 1024;
 
-    [ThreadStatic]
-    private static GraphicsRenderWorkspace? t_pdfWorkspace;
+    private static readonly int PoolMaxSlots = Math.Clamp(Environment.ProcessorCount, 2, 16);
 
-    [ThreadStatic]
-    private static GraphicsRenderWorkspace? t_svgWorkspace;
+    internal static readonly BoundedWorkspacePool PdfPool = new(
+        maxCount: PoolMaxSlots,
+        maxSingleCanvasBytes: MaxRetainedPdfCanvasBytes,
+        maxTotalCanvasBytes: Math.Max(160L * 1024 * 1024, (long)PoolMaxSlots * 10L * 1024 * 1024));
+
+    internal static readonly BoundedWorkspacePool SvgPool = new(
+        maxCount: PoolMaxSlots,
+        maxSingleCanvasBytes: MaxRetainedSvgCanvasBytes,
+        maxTotalCanvasBytes: 32L * 1024 * 1024);
+
+    public static int RetainedPdfCount => PdfPool.RetainedCount;
+    public static long RetainedPdfCanvasBytes => PdfPool.RetainedCanvasBytes;
+    public static int RetainedSvgCount => SvgPool.RetainedCount;
+    public static long RetainedSvgCanvasBytes => SvgPool.RetainedCanvasBytes;
 
     public static int ValidateAndComputeByteLength(int widthPx, int heightPx)
     {
@@ -218,68 +524,14 @@ internal static class GraphicsRenderWorkspacePool
         return (int)byteLen;
     }
 
-    public static WorkspaceLease RentPdf(int widthPx, int heightPx)
+    public static WorkspaceLease RentPdf(int widthPx, int heightPx) => PdfPool.Rent(widthPx, heightPx);
+
+    public static WorkspaceLease RentSvg(int widthPx, int heightPx) => SvgPool.Rent(widthPx, heightPx);
+
+    public static void TrimAll()
     {
-        int byteLen = ValidateAndComputeByteLength(widthPx, heightPx);
-        if (byteLen <= MaxRetainedPdfCanvasBytes)
-        {
-            GraphicsRenderWorkspace? ws = t_pdfWorkspace;
-            if (ws is null)
-            {
-                ws = new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: true) { InUse = true };
-                t_pdfWorkspace = ws;
-                return new WorkspaceLease(ws);
-            }
-
-            if (!ws.InUse)
-            {
-                ws.InUse = true;
-                try
-                {
-                    ws.Prepare(widthPx, heightPx);
-                    return new WorkspaceLease(ws);
-                }
-                catch
-                {
-                    ws.InUse = false;
-                    throw;
-                }
-            }
-        }
-
-        return new WorkspaceLease(new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: false));
-    }
-
-    public static WorkspaceLease RentSvg(int widthPx, int heightPx)
-    {
-        int byteLen = ValidateAndComputeByteLength(widthPx, heightPx);
-        if (byteLen <= MaxRetainedSvgCanvasBytes)
-        {
-            GraphicsRenderWorkspace? ws = t_svgWorkspace;
-            if (ws is null)
-            {
-                ws = new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: true) { InUse = true };
-                t_svgWorkspace = ws;
-                return new WorkspaceLease(ws);
-            }
-
-            if (!ws.InUse)
-            {
-                ws.InUse = true;
-                try
-                {
-                    ws.Prepare(widthPx, heightPx);
-                    return new WorkspaceLease(ws);
-                }
-                catch
-                {
-                    ws.InUse = false;
-                    throw;
-                }
-            }
-        }
-
-        return new WorkspaceLease(new GraphicsRenderWorkspace(widthPx, heightPx, isPooled: false));
+        PdfPool.TrimAll();
+        SvgPool.TrimAll();
     }
 }
 

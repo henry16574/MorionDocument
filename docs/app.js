@@ -12,10 +12,10 @@
 
   // Dynamically sync DLL sizes and type/member counts from api-data.js if available
   const apiPkgMap = new Map();
-  let totalDllBytes = 7710208;
+  let totalDllBytes = 7953408;
   let totalTypes = 988;
   let totalNamespaces = 34;
-  let totalMembers = 9439;
+  let totalMembers = 9444;
 
   if (API_DATA && Array.isArray(API_DATA.packages) && Array.isArray(API_DATA.types)) {
     let sumBytes = 0;
@@ -33,21 +33,21 @@
   }
 
   const totalSizeStr = formatBytes(totalDllBytes);
-  const coreOnlyBytes = apiPkgMap.get("Morion.Document.Core")?.dllBytes || 358912;
-  const ooxmlBytes = apiPkgMap.get("Morion.Document.OoxmlCommon")?.dllBytes || 473600;
-  const wordBytes = apiPkgMap.get("Morion.Document.Wordprocessing")?.dllBytes || 883200;
-  const presBytes = apiPkgMap.get("Morion.Document.Presentation")?.dllBytes || 1219072;
-  const sheetBytes = apiPkgMap.get("Morion.Document.Spreadsheet")?.dllBytes || 1924608;
-  const pdfBytes = apiPkgMap.get("Morion.Document.Pdf")?.dllBytes || 1586176;
-  const umbrellaBytes = apiPkgMap.get("Morion.Document")?.dllBytes || 278528;
-  const gfxBytes = apiPkgMap.get("Morion.Document.Graphics")?.dllBytes || 65024;
-  const mdCoreBytes = apiPkgMap.get("Morion.Document.Markdown.Core")?.dllBytes || 578560;
-  const mdBytes = apiPkgMap.get("Morion.Document.Markdown")?.dllBytes || 342528;
+  const coreOnlyBytes = apiPkgMap.get("Morion.Document.Core")?.dllBytes || 360448;
+  const ooxmlBytes = apiPkgMap.get("Morion.Document.OoxmlCommon")?.dllBytes || 483840;
+  const wordBytes = apiPkgMap.get("Morion.Document.Wordprocessing")?.dllBytes || 920064;
+  const presBytes = apiPkgMap.get("Morion.Document.Presentation")?.dllBytes || 1247744;
+  const sheetBytes = apiPkgMap.get("Morion.Document.Spreadsheet")?.dllBytes || 2011648;
+  const pdfBytes = apiPkgMap.get("Morion.Document.Pdf")?.dllBytes || 1633792;
+  const umbrellaBytes = apiPkgMap.get("Morion.Document")?.dllBytes || 283648;
+  const gfxBytes = apiPkgMap.get("Morion.Document.Graphics")?.dllBytes || 76800;
+  const mdCoreBytes = apiPkgMap.get("Morion.Document.Markdown.Core")?.dllBytes || 587776;
+  const mdBytes = apiPkgMap.get("Morion.Document.Markdown")?.dllBytes || 347648;
   const purePdfFootprint = formatBytes(coreOnlyBytes + pdfBytes);
 
   const I18N = {
     en: {
-      pageTitle: "Morion Document v1.0.0 — Pure .NET 10 NativeAOT Document & Office Engine",
+      pageTitle: "Morion Document v1.1.0 — Pure .NET 10 NativeAOT Document & Office Engine",
       "nav.overview": "Overview",
       "nav.packages": "Packages",
       "nav.tutorials": "Tutorials",
@@ -58,7 +58,7 @@
       "hero.eyebrow": "PURE .NET 10 NATIVEAOT · ZERO CORE EXTERNAL DEPS · ZERO UNSAFE · BUILT WITH GEMINI NEON",
       "hero.title": "Pure .NET 10 Office Open XML & PDF 1.7/2.0 Engine, Engineered for NativeAOT.",
       "hero.subtitle": "Zero-dependency OOXML (.docx/.xlsx/.pptx/.thmx) & composable PDF 1.7/2.0 core with a 525-function Excel 365 AST evaluator, Track Changes, PDF/A & PDF/UA, PAdES signing, zero-Skia Morion.Graphics rasterizer, and bidirectional Markdown/Mermaid/LaTeX bridge.",
-      "hero.kpiVersion": `v1.0.0 · ${totalSizeStr} DLLs`,
+      "hero.kpiVersion": `v1.1.0 · ${totalSizeStr} DLLs`,
       "hero.kpiDeps": "0 Native DLLs · 0 Unsafe",
       "hero.kpiApi": `9 Suites · ${totalTypes} Types · 0 Fail`,
       "hero.kpiAot": "525 Excel Fns · PDF/A & UA",
@@ -70,9 +70,9 @@
       "common.copy": "Copy",
       "common.copied": "Copied!",
       "common.copyCode": "Copy C#",
-      "whatsNew.title": "Release Highlights (v1.0.0)",
-      "whatsNew.subtitle": `Initial GA release across 10 modular pure-managed .NET 10 NativeAOT NuGet packages (${totalSizeStr} total Release DLLs, 0 unsafe blocks, 9/10 zero external NuGet deps).`,
-      "packages.title": "Modular NuGet Architecture (10 Packages · v1.0.0)",
+      "whatsNew.title": "Release Highlights (v1.1.0)",
+      "whatsNew.subtitle": `Maintenance, memory-efficiency, security & correctness release across 10 modular pure-managed .NET 10 NativeAOT NuGet packages (${totalSizeStr} total Release DLLs, 0 unsafe blocks, 9/10 zero external NuGet deps).`,
+      "packages.title": "Modular NuGet Architecture (10 Packages · v1.1.0)",
       "packages.subtitle": `All 10 pure-managed Release DLLs total ${totalSizeStr} (Pure PDF ${purePdfFootprint}, zero OOXML; Markdown.Core ${formatBytes(mdCoreBytes)}, 0 deps) with AllowUnsafeBlocks=false and IsAotCompatible=true.`,
       "features.title": "Open XML SDK & QuestPDF Parity Matrix",
       "features.subtitle": "Filter by document domain or search Word, Excel 365, PowerPoint, PDF/A, PAdES, Markdown, or zero-Skia rasterization.",
@@ -83,13 +83,13 @@
       "features.colFallback": "Architecture & Safety",
       "features.noResults": "No matching capabilities found for the current filter.",
       "cookbook.title": "C# Developer Cookbook",
-      "cookbook.subtitle": "Concise examples verified against Morion Document v1.0.0 public APIs. See Tutorials for full guides & Open XML SDK / QuestPDF migration.",
+      "cookbook.subtitle": "Concise examples verified against Morion Document v1.1.0 public APIs. See Tutorials for full guides & Open XML SDK / QuestPDF migration.",
       "gallery.title": "Supported Formats & Companion Editor Ecosystem",
       "gallery.subtitle": "10 non-macro ECMA-376 Open XML formats, ISO 32000 PDF 1.7/2.0, bidirectional Markdown/Mermaid/LaTeX, and the sibling Morion Office editor suite.",
-      "pack.title": "Build, Test, Benchmark & NuGet v1.0.0 Packaging",
+      "pack.title": "Build, Test, Benchmark & NuGet v1.1.0 Packaging",
       "pack.subtitle": "Build MorionDocument.sln with TreatWarningsAsErrors=true, pack all 10 packages in topological order, run all 9 cross-platform & isolation MSTest suites, execute BenchmarkDotNet runs, and regenerate docs data.",
       "pack.commandsHeading": "CLI Workflow (PowerShell)",
-      "pack.outputsHeading": "Generated v1.0.0 NuGet Artifacts & Companion Suites",
+      "pack.outputsHeading": "Generated v1.1.0 NuGet Artifacts & Companion Suites",
       "pack.note": "All 10 core, format, umbrella, Markdown & Graphics libraries target net10.0 (C# 14) with AllowUnsafeBlocks=false, IsAotCompatible=true, and deterministic .snupkg symbol packages.",
       "footer.copy": "Copyright (c) 2026 Morion · MITNC-1.0 License",
       "footer.tutorials": "Tutorials & Migration",
@@ -101,7 +101,7 @@
       "footer.license": "MITNC-1.0 License"
     },
     "zh-TW": {
-      pageTitle: "Morion Document v1.0.0 — 純 .NET 10 NativeAOT 文件與 Office 引擎",
+      pageTitle: "Morion Document v1.1.0 — 純 .NET 10 NativeAOT 文件與 Office 引擎",
       "nav.overview": "總覽首頁",
       "nav.packages": "套件架構",
       "nav.tutorials": "教學與遷移",
@@ -112,7 +112,7 @@
       "hero.eyebrow": "純 .NET 10 NATIVEAOT · 核心零外部 NUGET 相依 · 零 UNSAFE · BUILT WITH GEMINI NEON",
       "hero.title": "專為 NativeAOT 打造的純 .NET 10 Office Open XML 與 PDF 1.7/2.0 統一文件引擎。",
       "hero.subtitle": "零外部相依 OOXML（.docx/.xlsx/.pptx/.thmx）與可組合 PDF 1.7/2.0 核心：內建 525 函式 Excel 365 AST 求值器、追蹤修訂、PDF/A 與 PDF/UA、PAdES 簽章驗簽、零 Skia Morion.Graphics 光柵化與雙向 Markdown/Mermaid/LaTeX 橋接。",
-      "hero.kpiVersion": `v1.0.0 · 總計 ${totalSizeStr} DLL`,
+      "hero.kpiVersion": `v1.1.0 · 總計 ${totalSizeStr} DLL`,
       "hero.kpiDeps": "零原生動態庫 · 零 Unsafe",
       "hero.kpiApi": `9 測試集 · ${totalTypes} 型別 · 0 失敗`,
       "hero.kpiAot": "525 Excel 函式 · PDF/A & UA",
@@ -124,9 +124,9 @@
       "common.copy": "複製",
       "common.copied": "已複製！",
       "common.copyCode": "複製 C# 碼",
-      "whatsNew.title": "v1.0.0 核心亮點與版本摘要",
-      "whatsNew.subtitle": `首次正式版釋出全部 10 個模組化純託管 .NET 10 NativeAOT NuGet 套件（Release DLL 總計 ${totalSizeStr}、零 unsafe、9/10 套件零外部 NuGet 相依）。`,
-      "packages.title": "模組化 NuGet 套件架構（10 套件 · v1.0.0）",
+      "whatsNew.title": "v1.1.0 核心亮點與版本摘要",
+      "whatsNew.subtitle": `維護、記憶體大幅最佳化、Morion.Graphics 1.1.1 同步與三輪深度稽核更新，涵蓋全部 10 個模組化純託管 .NET 10 NativeAOT NuGet 套件（Release DLL 總計 ${totalSizeStr}、零 unsafe、9/10 套件零外部 NuGet 相依）。`,
+      "packages.title": "模組化 NuGet 套件架構（10 套件 · v1.1.0）",
       "packages.subtitle": `全部 10 個純託管 Release DLL 合計 ${totalSizeStr}（純 PDF 僅 ${purePdfFootprint}、零 OOXML；Markdown.Core ${formatBytes(mdCoreBytes)}、零相依），全面啟用 AllowUnsafeBlocks=false 與 IsAotCompatible=true。`,
       "features.title": "Open XML SDK 與 QuestPDF 功能對標矩陣",
       "features.subtitle": "依文件領域篩選或搜尋 Word、Excel 365、PowerPoint、PDF/A、PAdES、Markdown 與零 Skia 光柵化能力。",
@@ -137,13 +137,13 @@
       "features.colFallback": "架構與安全設計",
       "features.noResults": "找不到符合目前篩選條件的項目。",
       "cookbook.title": "C# 開發者實戰範例",
-      "cookbook.subtitle": "所有範例皆對齊 Morion Document v1.0.0 真實公開 API；完整教學與 Open XML SDK / QuestPDF 遷移對照請見「教學與遷移」頁面。",
+      "cookbook.subtitle": "所有範例皆對齊 Morion Document v1.1.0 真實公開 API；完整教學與 Open XML SDK / QuestPDF 遷移對照請見「教學與遷移」頁面。",
       "gallery.title": "支援格式矩陣與 DocumentEditor 編輯器生態系",
       "gallery.subtitle": "涵蓋 10 種無巨集 ECMA-376 Open XML 格式、ISO 32000 PDF 1.7/2.0、雙向 Markdown/Mermaid/LaTeX，以及兄弟工作區 Morion Office 編輯套件。",
-      "pack.title": "建置、測試、效能基準與 NuGet v1.0.0 打包指南",
+      "pack.title": "建置、測試、效能基準與 NuGet v1.1.0 打包指南",
       "pack.subtitle": "以 TreatWarningsAsErrors=true 建置解決方案、依拓樸順序封裝全部 10 套件、執行全部 9 組 MSTest 與隔離測試套件、BenchmarkDotNet 評測，並更新文件資料。",
       "pack.commandsHeading": "CLI 建置與評測指令（PowerShell）",
-      "pack.outputsHeading": "產出之 v1.0.0 NuGet 套件與編輯器家族",
+      "pack.outputsHeading": "產出之 v1.1.0 NuGet 套件與編輯器家族",
       "pack.note": "全部 10 個核心、格式、傘狀、Markdown 與 Graphics 函式庫皆鎖定 net10.0（C# 14）、AllowUnsafeBlocks=false、IsAotCompatible=true，並附帶決定性 .snupkg 符號套件。",
       "footer.copy": "Copyright (c) 2026 Morion · MITNC-1.0 License",
       "footer.tutorials": "教學與遷移",
@@ -187,7 +187,7 @@
       badge: "9/10 Zero Deps",
       descEn: "Standalone Pure PDF (Core + Pdf) ships in 1.86 MB (zero OOXML) and Markdown.Core in 565.0 KB (0 deps, CommonMark/GFM/13-family Mermaid). Morion.Document.Graphics (63.5 KB, Pdf only) adds PdfGraphics; Markdown (334.5 KB, 0 external deps) bridges Markdown/LaTeX/Mermaid.",
       descZh: "獨立純 PDF（Core + Pdf）僅 1.86 MB（零 OOXML），Markdown.Core 僅 565.0 KB（零相依、支援 CommonMark／GFM／13 家族 Mermaid）。Graphics（63.5 KB、僅相依 Pdf）提供光柵；Markdown（334.5 KB、零外部相依）提供雙向轉換。",
-      tags: ["1,660 Pass", "5/5 NativeAOT", "9/10 Zero Deps"]
+      tags: ["2,279 Pass", "5/5 NativeAOT", "9/10 Zero Deps"]
     }
   ];
 
@@ -301,8 +301,8 @@
       dllBytes: gfxBytes,
       typeCount: apiPkgMap.get("Morion.Document.Graphics")?.typeCount || 10,
       badge: "Pdf only · Zero-Skia",
-      descEn: "Swappable zero-Skia imaging codec, artistic raster effects, SVG & PDF page rasterizer bridge (refs Pdf only + Morion.Graphics 1.1.0, SourceGen + RegisterIfUnset) with pixel-diff heatmaps.",
-      descZh: "零 Skia 可抽換影像編解碼、濾鏡、SVG 與 PDF 頁面光柵化橋接（僅相依 Pdf + Morion.Graphics 1.1.0，SourceGen + RegisterIfUnset 自動註冊）與像素差異熱力圖。",
+      descEn: "Swappable zero-Skia imaging codec, artistic raster effects, SVG & PDF page rasterizer bridge (refs Pdf only + Morion.Graphics 1.1.1, SourceGen + RegisterIfUnset) with pixel-diff heatmaps.",
+      descZh: "零 Skia 可抽換影像編解碼、濾鏡、SVG 與 PDF 頁面光柵化橋接（僅相依 Pdf + Morion.Graphics 1.1.1，SourceGen + RegisterIfUnset 自動註冊）與像素差異熱力圖。",
       tagsEn: ["Refs: Pdf only", `DLL ${formatBytes(gfxBytes)}`, "unsafe=false"],
       tagsZh: ["僅相依 Pdf", `DLL ${formatBytes(gfxBytes)}`, "unsafe=false"]
     },
@@ -467,8 +467,8 @@ byte[] docx = MorionDocument.CreateWord()
     .AddTable(t => t
         .Style(WordTablePreset.FluentCard)
         .AddHeaderRow("Component", "Status", "Footprint")
-        .AddRow("Morion.Document", "GA v1.0.0", "0 External Deps")
-        .AddRow("Morion.Document.Graphics", "GA v1.0.0", "Zero-Skia Bridge"))
+        .AddRow("Morion.Document", "GA v1.1.0", "0 External Deps")
+        .AddRow("Morion.Document.Graphics", "GA v1.1.0", "Zero-Skia Bridge"))
     .ToBytes();
 
 byte[] tracked = MorionDocument.RecordWordTrackedParagraphChange(
@@ -529,7 +529,7 @@ using Morion.Document.Presentation;
 byte[] pptx = MorionDocument.CreatePresentation()
     .WithTheme("FluentDark")
     .AddTitleSlide(s => s
-        .Title("Morion Document v1.0.0")
+        .Title("Morion Document v1.1.0")
         .Subtitle("Pure .NET 10 NativeAOT Office & PDF Engine")
         .WithSpeakerNotes("Architecture overview deck."))
     .AddSlide(s => s
@@ -637,8 +637,8 @@ DocumentCSharpExportResult cs = MorionDocument.ConvertToCSharp(mdDocx, new Docum
       labelZh: "進階 OOXML API",
       titleEn: "Word SDT/Comments/Tasks/SmartArt, Excel Rich Data/Sparklines/Slicers & PPT 16/16 Parts",
       titleZh: "Word SDT／註解／工作／SmartArt、Excel Rich Data／走勢圖／切片器與 PPT 16/16 Part",
-      captionEn: "Compile-verified fluent Builder + Reader round-trip using concrete Morion Document v1.0.0 OOXML APIs.",
-      captionZh: "經編譯驗證之 Morion Document v1.0.0 進階 OOXML Builder + Reader 實戰範例。",
+      captionEn: "Compile-verified fluent Builder + Reader round-trip using concrete Morion Document v1.1.0 OOXML APIs.",
+      captionZh: "經編譯驗證之 Morion Document v1.1.0 進階 OOXML Builder + Reader 實戰範例。",
       code: `using Morion.Document;
 using Morion.Document.Charts;
 using Morion.Document.Diagrams;
@@ -738,13 +738,13 @@ _ = (wordRead.ContentControls.Count, wbRead["Q4"].SparklineGroups.Count, presRea
       cmd: "dotnet build .\\MorionDocument.sln -c Release --nologo"
     },
     {
-      labelEn: "Run All 9 MSTest & Standalone Isolation Suites (1,660 / 1,660 PASS)",
-      labelZh: "執行全部 9 組 MSTest 與獨立隔離測試套件（1,660 / 1,660 通過）",
+      labelEn: "Run All 9 MSTest & Standalone Isolation Suites (2,279 / 2,279 PASS)",
+      labelZh: "執行全部 9 組 MSTest 與獨立隔離測試套件（2,279 / 2,279 通過）",
       cmd: "dotnet test .\\MorionDocument.sln -c Release --no-build --nologo"
     },
     {
       labelEn: "Pack All 10 NuGet Packages (Topological Order) & Run All Tests",
-      labelZh: "依拓樸順序封裝全部 10 個 NuGet 套件（v1.0.0）並執行全部測試",
+      labelZh: "依拓樸順序封裝全部 10 個 NuGet 套件（v1.1.0）並執行全部測試",
       cmd: "powershell -ExecutionPolicy Bypass -File .\\scripts\\Pack-And-Test.ps1 -Configuration Release"
     },
     {
@@ -766,7 +766,7 @@ _ = (wordRead.ContentControls.Count, wbRead["Q4"].SparklineGroups.Count, presRea
 
   const ARTIFACT_ITEMS = [
     ...PACKAGES.map((p) => ({
-      name: `${p.id}.1.0.0.nupkg`,
+      name: `${p.id}.1.1.0.nupkg`,
       tag: `DLL ${p.dllSize} · ${p.typeCount} types · .snupkg`
     })),
     {
@@ -836,7 +836,7 @@ _ = (wordRead.ContentControls.Count, wbRead["Q4"].SparklineGroups.Count, presRea
     document.title = t("pageTitle");
 
     const kpiTestsVal = document.getElementById("kpiTestsVal");
-    if (kpiTestsVal) kpiTestsVal.textContent = lang === "zh-TW" ? "1,660 通過" : "1,660 Pass";
+    if (kpiTestsVal) kpiTestsVal.textContent = lang === "zh-TW" ? "2,279 通過" : "2,279 Pass";
     const kpiPkgVal = document.getElementById("kpiPkgVal");
     if (kpiPkgVal) kpiPkgVal.textContent = lang === "zh-TW" ? "10 個套件" : "10 Packages";
 
@@ -890,8 +890,8 @@ _ = (wordRead.ContentControls.Count, wbRead["Q4"].SparklineGroups.Count, presRea
     const sizeChip = document.getElementById("pkgSizeChip");
     if (sizeChip) sizeChip.textContent = `DLL: ${pkg.dllSize}`;
     document.getElementById("pkgInstallDesc").textContent = lang === "zh-TW" ? pkg.descZh : pkg.descEn;
-    document.getElementById("cliCmdText").textContent = `dotnet add package ${pkg.id} --version 1.0.0`;
-    document.getElementById("xmlCmdText").textContent = `<PackageReference Include="${pkg.id}" Version="1.0.0" />`;
+    document.getElementById("cliCmdText").textContent = `dotnet add package ${pkg.id} --version 1.1.0`;
+    document.getElementById("xmlCmdText").textContent = `<PackageReference Include="${pkg.id}" Version="1.1.0" />`;
   }
 
   function renderPackagesGrid() {

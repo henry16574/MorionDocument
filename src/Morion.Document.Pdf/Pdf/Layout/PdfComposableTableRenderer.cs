@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace Morion.Document.Pdf.Layout;
@@ -73,16 +74,19 @@ internal static class PdfComposableTableRenderer
                 return;
             }
 
-            // Compute non-overlapping row-span pagination groups in O(Rows)
-            List<(int StartRow, int EndRowExclusive)> groups = ComputeRowSpanGroups(body);
+            // Compute non-overlapping row-span pagination groups in O(Rows) when multi-row spans exist.
+            List<(int StartRow, int EndRowExclusive)>? groups = body.HasMultiRowSpan ? ComputeRowSpanGroups(body) : null;
+            int totalGroups = groups?.Count ?? body.RowCount;
             int gIdx = 0;
 
-            while (gIdx < groups.Count)
+            while (gIdx < totalGroups)
             {
                 if (ctx.StopPagingTriggered) break;
 
                 // Ensure header + first group + footer can start on current page
-                double firstGroupH = SumRange(body.RowHeights, groups[gIdx].StartRow, groups[gIdx].EndRowExclusive);
+                int firstStart = groups is not null ? groups[gIdx].StartRow : gIdx;
+                int firstEnd = groups is not null ? groups[gIdx].EndRowExclusive : gIdx + 1;
+                double firstGroupH = SumRange(body.RowHeights, firstStart, firstEnd);
                 if (hdrH + firstGroupH + ftrH > ctx.RemainingHeight && !ctx.IsAtPageTop)
                 {
                     ctx.AdvancePage();
@@ -98,25 +102,28 @@ internal static class PdfComposableTableRenderer
                 }
 
                 bool renderedGroupOnPage = false;
-                while (gIdx < groups.Count)
+                while (gIdx < totalGroups)
                 {
-                    (int sRow, int eRow) = groups[gIdx];
+                    int sRow = groups is not null ? groups[gIdx].StartRow : gIdx;
+                    int eRow = groups is not null ? groups[gIdx].EndRowExclusive : gIdx + 1;
                     double gH = SumRange(body.RowHeights, sRow, eRow);
                     double reserveAfter = ftrH;
 
                     if (renderedGroupOnPage && gH + reserveAfter > ctx.RemainingHeight + 0.5)
                         break;
 
-                    bool isLastGroupOnPage = gIdx + 1 >= groups.Count;
+                    bool isLastGroupOnPage = gIdx + 1 >= totalGroups;
                     if (!isLastGroupOnPage)
                     {
-                        double nextGH = SumRange(body.RowHeights, groups[gIdx + 1].StartRow, groups[gIdx + 1].EndRowExclusive);
+                        int nextStart = groups is not null ? groups[gIdx + 1].StartRow : gIdx + 1;
+                        int nextEnd = groups is not null ? groups[gIdx + 1].EndRowExclusive : gIdx + 2;
+                        double nextGH = SumRange(body.RowHeights, nextStart, nextEnd);
                         double remAfterThis = ctx.RemainingHeight - gH;
                         if (nextGH + reserveAfter > remAfterThis + 0.5 || remAfterThis <= reserveAfter + 4.0)
                             isLastGroupOnPage = true;
                     }
 
-                    if (tableNode.Builder.ExtendLastCellsToBottom && isLastGroupOnPage && eRow > sRow)
+                    if (tableNode.Builder.ExtendLastCellsToBottom && !ctx.Document.ContinuousPageMode && isLastGroupOnPage && eRow > sRow)
                     {
                         double extraSpace = ctx.RemainingHeight - gH - ftrH;
                         if (extraSpace > 0.5)
@@ -127,7 +134,7 @@ internal static class PdfComposableTableRenderer
                     renderedGroupOnPage = true;
                     gIdx++;
 
-                    if (gIdx < groups.Count && ctx.RemainingHeight <= reserveAfter + 4.0)
+                    if (gIdx < totalGroups && ctx.RemainingHeight <= reserveAfter + 4.0)
                         break;
                 }
 
@@ -139,7 +146,7 @@ internal static class PdfComposableTableRenderer
                     RenderSectionBand(pageFtr, colOffsets, colWidths, 0, pageFtr.RowCount, ctx, isHeader: false);
                 }
 
-                if (gIdx < groups.Count)
+                if (gIdx < totalGroups)
                     ctx.AdvancePage();
             }
         }
@@ -158,18 +165,30 @@ internal static class PdfComposableTableRenderer
         PdfLayoutEngine.LayoutContext ctx,
         int pageIndex)
     {
-        double[] colWidths = ResolveColumnWidths(tableNode.Builder.ColumnDefinitions, availWidthPt);
-        int colCount = colWidths.Length;
-        double[] colOffsets = ComputeColumnOffsets(xPt, colWidths, ctx.IsRightToLeft);
+        bool emitStruct = ctx.StructTree is not null && !ctx.IsDryRun && ctx.ArtifactDepth == 0;
+        if (emitStruct)
+            ctx.StructTree!.PushElement("Table", pageIndex: pageIndex);
 
-        SectionLayout? hdr = MeasureSection(tableNode.Builder.HeaderSection?.Cells, colCount, colWidths, ctx, pageIndex);
-        SectionLayout? body = MeasureSection(tableNode.Builder.BodyCells, colCount, colWidths, ctx, pageIndex);
-        SectionLayout? ftr = MeasureSection(tableNode.Builder.FooterSection?.Cells, colCount, colWidths, ctx, pageIndex);
+        try
+        {
+            double[] colWidths = ResolveColumnWidths(tableNode.Builder.ColumnDefinitions, availWidthPt);
+            int colCount = colWidths.Length;
+            double[] colOffsets = ComputeColumnOffsets(xPt, colWidths, ctx.IsRightToLeft);
 
-        double curY = yTopPt;
-        if (hdr is not null) curY = RenderSectionAt(hdr, colOffsets, colWidths, 0, hdr.RowCount, curY, ctx, pageIndex);
-        if (body is not null) curY = RenderSectionAt(body, colOffsets, colWidths, 0, body.RowCount, curY, ctx, pageIndex);
-        if (ftr is not null) RenderSectionAt(ftr, colOffsets, colWidths, 0, ftr.RowCount, curY, ctx, pageIndex);
+            SectionLayout? hdr = MeasureSection(tableNode.Builder.HeaderSection?.Cells, colCount, colWidths, ctx, pageIndex);
+            SectionLayout? body = MeasureSection(tableNode.Builder.BodyCells, colCount, colWidths, ctx, pageIndex);
+            SectionLayout? ftr = MeasureSection(tableNode.Builder.FooterSection?.Cells, colCount, colWidths, ctx, pageIndex);
+
+            double curY = yTopPt;
+            if (hdr is not null) curY = RenderSectionAt(hdr, colOffsets, colWidths, 0, hdr.RowCount, curY, ctx, pageIndex, isHeader: true);
+            if (body is not null) curY = RenderSectionAt(body, colOffsets, colWidths, 0, body.RowCount, curY, ctx, pageIndex, isHeader: false);
+            if (ftr is not null) RenderSectionAt(ftr, colOffsets, colWidths, 0, ftr.RowCount, curY, ctx, pageIndex, isHeader: false);
+        }
+        finally
+        {
+            if (emitStruct)
+                ctx.StructTree!.PopElement();
+        }
     }
 
     private static double[] ResolveColumnWidths(IReadOnlyList<PdfTableColumnDefinition> defs, double availWidthPt)
@@ -251,7 +270,7 @@ internal static class PdfComposableTableRenderer
             for (int i = 0; i < cells.Count; i++)
             {
                 PdfComposableTableCellBuilder cell = cells[i];
-                int spanC = Math.Clamp((int)cell.ColumnSpanValue, 1, colCount);
+                int spanC = (int)Math.Clamp(cell.ColumnSpanValue, 1u, (uint)colCount);
                 if (autoCol + spanC > colCount)
                 {
                     autoCol = 0;
@@ -278,24 +297,24 @@ internal static class PdfComposableTableRenderer
             for (int i = 0; i < cells.Count; i++)
             {
                 PdfComposableTableCellBuilder cell = cells[i];
-                int spanC = Math.Clamp((int)cell.ColumnSpanValue, 1, colCount);
-                int spanR = Math.Max(1, (int)cell.RowSpanValue);
+                int spanC = (int)Math.Clamp(cell.ColumnSpanValue, 1u, (uint)colCount);
+                int spanR = (int)Math.Clamp(cell.RowSpanValue, 1u, PdfComposableTableCellBuilder.MaxTableRowSpan);
                 if (spanR > 1) hasMultiRowSpan = true;
 
                 int r, c;
                 if (cell.ExplicitRow.HasValue && cell.ExplicitColumn.HasValue)
                 {
-                    r = (int)cell.ExplicitRow.Value - 1;
-                    c = Math.Clamp((int)cell.ExplicitColumn.Value - 1, 0, colCount - spanC);
+                    r = (int)Math.Clamp(cell.ExplicitRow.Value, 1u, PdfComposableTableCellBuilder.MaxTableRowIndex) - 1;
+                    c = (int)Math.Clamp(cell.ExplicitColumn.Value - 1u, 0u, (uint)(colCount - spanC));
                 }
                 else if (cell.ExplicitRow.HasValue)
                 {
-                    r = (int)cell.ExplicitRow.Value - 1;
+                    r = (int)Math.Clamp(cell.ExplicitRow.Value, 1u, PdfComposableTableCellBuilder.MaxTableRowIndex) - 1;
                     c = FindFirstFreeColumnInRow(occupied, r, spanR, spanC, colCount);
                 }
                 else if (cell.ExplicitColumn.HasValue)
                 {
-                    c = Math.Clamp((int)cell.ExplicitColumn.Value - 1, 0, colCount - spanC);
+                    c = (int)Math.Clamp(cell.ExplicitColumn.Value - 1u, 0u, (uint)(colCount - spanC));
                     r = autoRow;
                     while (!CanPlace(occupied, r, c, spanR, spanC, colCount)) r++;
                 }
@@ -410,9 +429,11 @@ internal static class PdfComposableTableRenderer
             case PdfDynamicNode or PdfShowOnceNode or PdfSkipOnceNode:
                 return true;
             case PdfRichTextNode rt:
-                for (int i = 0; i < rt.Builder.Spans.Count; i++)
+                for (int i = 0; i < rt.Builder.SpanCount; i++)
                 {
-                    if (rt.Builder.Spans[i].Content.Contains('{', StringComparison.Ordinal))
+                    PdfTextSpanBuilder sp = rt.Builder.GetSpan(i);
+                    if (sp.Content.Contains('{', StringComparison.Ordinal) ||
+                        (sp.InlineElementNode is not null && NodeDependsOnPageIndex(sp.InlineElementNode)))
                         return true;
                 }
                 return false;
@@ -518,53 +539,67 @@ internal static class PdfComposableTableRenderer
         int pageIndex,
         bool isHeader = false)
     {
-        var rowTopY = new double[sec.RowCount + 1];
-        double y = startYTop;
-        for (int r = startRow; r < endRowExclusive; r++)
+        int sliceRows = Math.Max(0, endRowExclusive - startRow);
+        int needed = sliceRows + 1;
+        double[]? rented = needed > 64 ? ArrayPool<double>.Shared.Rent(needed) : null;
+        try
         {
-            rowTopY[r] = y;
-            y += sec.RowHeights[r];
-        }
-        rowTopY[endRowExclusive] = y;
-
-        bool emitStruct = ctx.StructTree is not null && !ctx.IsDryRun && ctx.ArtifactDepth == 0;
-        string cellRole = isHeader ? "TH" : "TD";
-
-        for (int r = startRow; r < endRowExclusive; r++)
-        {
-            int cellStart = sec.RowStarts[r];
-            int cellEnd = sec.RowStarts[r + 1];
-            if (emitStruct) ctx.StructTree!.PushElement("TR", pageIndex: pageIndex);
-            try
+            Span<double> rowTopY = rented is not null ? rented.AsSpan(0, needed) : stackalloc double[needed];
+            double y = startYTop;
+            for (int r = startRow; r < endRowExclusive; r++)
             {
-                for (int ci = cellStart; ci < cellEnd; ci++)
-                {
-                    PlacedCell pc = sec.CellsByRow[ci];
-                    double cellX = colOffsets[pc.Col];
-                    double spanW = pc.ColSpan == 1
-                        ? colWidths[pc.Col]
-                        : SumRange(colWidths, pc.Col, Math.Min(colWidths.Length, pc.Col + pc.ColSpan));
-                    int clampedEnd = Math.Min(endRowExclusive, pc.Row + pc.RowSpan);
-                    double cellH = Math.Max(8.0, rowTopY[clampedEnd] - rowTopY[pc.Row]);
+                rowTopY[r - startRow] = y;
+                y += sec.RowHeights[r];
+            }
+            rowTopY[sliceRows] = y;
 
-                    if (emitStruct) ctx.StructTree!.PushElement(cellRole, pageIndex: pageIndex);
-                    try
+            bool emitStruct = ctx.StructTree is not null && !ctx.IsDryRun && ctx.ArtifactDepth == 0;
+            string cellRole = isHeader ? "TH" : "TD";
+
+            for (int r = startRow; r < endRowExclusive; r++)
+            {
+                int cellStart = sec.RowStarts[r];
+                int cellEnd = sec.RowStarts[r + 1];
+                if (emitStruct) ctx.StructTree!.PushElement("TR", pageIndex: pageIndex);
+                try
+                {
+                    for (int ci = cellStart; ci < cellEnd; ci++)
                     {
-                        PdfLayoutEngine.RenderAtomic(pc.Node, cellX, rowTopY[pc.Row], spanW, cellH, ctx, pageIndex);
-                    }
-                    finally
-                    {
-                        if (emitStruct) ctx.StructTree!.PopElement();
+                        PlacedCell pc = sec.CellsByRow[ci];
+                        int colOffsetIdx = ctx.IsRightToLeft
+                            ? Math.Min(colOffsets.Length - 1, pc.Col + pc.ColSpan - 1)
+                            : pc.Col;
+                        double cellX = colOffsets[colOffsetIdx];
+                        double spanW = pc.ColSpan == 1
+                            ? colWidths[pc.Col]
+                            : SumRange(colWidths, pc.Col, Math.Min(colWidths.Length, pc.Col + pc.ColSpan));
+                        int clampedEnd = Math.Min(endRowExclusive, pc.Row + pc.RowSpan);
+                        double cellH = Math.Max(8.0, rowTopY[clampedEnd - startRow] - rowTopY[pc.Row - startRow]);
+
+                        if (emitStruct) ctx.StructTree!.PushElement(cellRole, pageIndex: pageIndex);
+                        try
+                        {
+                            PdfLayoutEngine.RenderAtomic(pc.Node, cellX, rowTopY[pc.Row - startRow], spanW, cellH, ctx, pageIndex);
+                        }
+                        finally
+                        {
+                            if (emitStruct) ctx.StructTree!.PopElement();
+                        }
                     }
                 }
+                finally
+                {
+                    if (emitStruct) ctx.StructTree!.PopElement();
+                }
             }
-            finally
-            {
-                if (emitStruct) ctx.StructTree!.PopElement();
-            }
-        }
 
-        return y;
+            return y;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<double>.Shared.Return(rented);
+        }
     }
 
     private static double SumHeights(double[] arr) => SumRange(arr, 0, arr.Length);

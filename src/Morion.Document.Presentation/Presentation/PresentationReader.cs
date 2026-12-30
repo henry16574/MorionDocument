@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
 using Morion.Document.Core;
+using Morion.Document.Equations;
 using Morion.Document.Templates;
 
 namespace Morion.Document.Presentation;
@@ -89,15 +90,14 @@ public static partial class PresentationReader
     public static PresentationReadDocument Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return Read(copy.ToArray());
+        return Read(FlatOpcXmlConverter.ReadStreamBytes(stream));
     }
 
     internal static PresentationReadDocument ReadFromXmlParts(Dictionary<string, XDocument> xmlDocs, byte[]? thumbnailBytes = null)
     {
         bool hasPres = xmlDocs.TryGetValue("ppt/presentation.xml", out XDocument? presDoc) && presDoc.Root is not null;
-        if (!hasPres && SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs) is null)
+        string? sldxPart = hasPres ? null : SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs);
+        if (!hasPres && (sldxPart is null || !xmlDocs.ContainsKey(sldxPart)))
         {
             throw new InvalidDataException("Package is missing required PresentationML part 'ppt/presentation.xml'.");
         }
@@ -123,7 +123,7 @@ public static partial class PresentationReader
                 slideSizeType = (string?)sldSz.Attribute("type");
             }
         }
-        else if (SingleSlidePackageCodec.FindSldxSlidePart(xmlDocs) is { } sldxPart &&
+        else if (sldxPart is not null &&
                  xmlDocs.TryGetValue(sldxPart, out XDocument? sldxDoc) &&
                  SingleSlidePackageCodec.TryReadSldxSlideSize(sldxDoc.Root, out long sldxCx, out long sldxCy, out string? sldxType))
         {
@@ -351,8 +351,62 @@ public static partial class PresentationReader
                 case "grpSp":
                     groups.Add(ReadGroup(el, transform, xmlDocs, slidePart, slideRels, schemeColors, mediaItems, smartArts, extendedCharts, oleObjects, equations));
                     break;
+                case "AlternateContent":
+                {
+                    XElement? branch = SelectSupportedAlternateContentBranch(el);
+                    if (branch is not null)
+                    {
+                        ReadContainerElements(
+                            branch, transform, xmlDocs, slidePart, slideRels, schemeColors,
+                            shapes, tables, images, charts, connectors, groups, mediaItems, smartArts, extendedCharts, oleObjects, equations);
+                    }
+                    break;
+                }
             }
         }
+    }
+
+    private static XElement? SelectSupportedAlternateContentBranch(XElement altContent)
+    {
+        foreach (XElement choice in altContent.Elements().Where(e => e.Name.LocalName == "Choice"))
+        {
+            if (HasSupportedSlideChild(choice))
+            {
+                return choice;
+            }
+        }
+
+        return altContent.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback");
+    }
+
+    private static bool HasSupportedSlideChild(XElement container)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name == P + "sp" || child.Name == P + "pic" || child.Name == P + "cxnSp" || child.Name == P + "grpSp")
+            {
+                return true;
+            }
+
+            if (child.Name == P + "graphicFrame")
+            {
+                if (child.Descendants().Any(e => e.Name.LocalName is "tbl" or "relIds" or "oleObj") ||
+                    child.Descendants(Cx + "chart").Any() ||
+                    child.Descendants(C + "chart").Any())
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (child.Name.LocalName == "AlternateContent" && SelectSupportedAlternateContentBranch(child) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static PresentationReadGroup ReadGroup(
@@ -477,7 +531,7 @@ public static partial class PresentationReader
             }
 
             if (double.TryParse((string?)gradFill.Elements().FirstOrDefault(e => e.Name.LocalName == "lin")?.Attribute("ang"),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out double ang))
+                NumberStyles.Float, CultureInfo.InvariantCulture, out double ang) && double.IsFinite(ang))
             {
                 gradAngle = Math.Round(ang / 60000.0, 2);
             }
@@ -486,11 +540,11 @@ public static partial class PresentationReader
         {
             fillKind = "blip";
         }
-        else if (spPr?.Elements().Any(e => e.Name.LocalName == "pattFill") == true)
+        else if (spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "pattFill") is { } pattFill)
         {
             fillKind = "pattern";
-            resolvedFillHex ??= PresentationSchemeColorHelper.ResolveColorElementHex(
-                spPr.Elements().FirstOrDefault(e => e.Name.LocalName == "pattFill")?.Elements().FirstOrDefault(e => e.Name.LocalName == "fgClr"),
+            resolvedFillHex = PresentationSchemeColorHelper.ResolveColorElementHex(
+                pattFill.Elements().FirstOrDefault(e => e.Name.LocalName == "fgClr"),
                 schemeColors);
         }
         else if (spPr?.Elements().Any(e => e.Name.LocalName == "solidFill") == true)
@@ -503,7 +557,7 @@ public static partial class PresentationReader
         }
 
         XElement? ln = spPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "ln");
-        double? strokeWidthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnW) && lnW > 0
+        double? strokeWidthPt = double.TryParse((string?)ln?.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double lnW) && double.IsFinite(lnW) && lnW > 0
             ? Math.Round(lnW / EmusPerPt, 2)
             : null;
         string? strokeDash = (string?)ln?.Elements().FirstOrDefault(e => e.Name.LocalName == "prstDash")?.Attribute("val");
@@ -611,70 +665,17 @@ public static partial class PresentationReader
                 : (buAutoNum is not null ? 1 : null);
 
             double? spcBef = double.TryParse((string?)pPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcBef")
-                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPts")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sb)
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPts")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sb) && double.IsFinite(sb)
                 ? sb / 100.0 : null;
             double? spcAft = double.TryParse((string?)pPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcAft")
-                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPts")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sa)
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPts")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sa) && double.IsFinite(sa)
                 ? sa / 100.0 : null;
             double? lnSpc = double.TryParse((string?)pPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "lnSpc")
-                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPct")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ls)
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "spcPct")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ls) && double.IsFinite(ls)
                 ? Math.Round(ls / 100000.0, 3) : null;
 
             var runs = new List<PresentationReadRun>();
-            foreach (XElement child in p.Elements())
-            {
-                if (child.Name.LocalName == "br")
-                {
-                    runs.Add(new PresentationReadRun("\n", false, null, inherited.FontSizePt, inherited.Bold ?? false, inherited.Italic ?? false, false, false, null, inherited.ColorHex, inherited.FontFamily, null, null, null));
-                    continue;
-                }
-
-                if (child.Name.LocalName is not ("r" or "fld"))
-                {
-                    continue;
-                }
-
-                bool isField = child.Name.LocalName == "fld";
-                string? fieldType = isField ? (string?)child.Attribute("type") : null;
-                string text = child.Elements().FirstOrDefault(e => e.Name.LocalName == "t")?.Value ?? string.Empty;
-                XElement? rPr = child.Elements().FirstOrDefault(e => e.Name.LocalName == "rPr");
-
-                double? fontSizePt = double.TryParse((string?)rPr?.Attribute("sz"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sz) && sz > 0
-                    ? sz / 100.0 : inherited.FontSizePt;
-                bool bold = rPr?.Attribute("b") is { } bAttr ? bAttr.Value is "1" or "true" : (inherited.Bold ?? false);
-                bool italic = rPr?.Attribute("i") is { } iAttr ? iAttr.Value is "1" or "true" : (inherited.Italic ?? false);
-                string? uAttr = (string?)rPr?.Attribute("u");
-                bool underline = !string.IsNullOrEmpty(uAttr) && !string.Equals(uAttr, "none", StringComparison.OrdinalIgnoreCase);
-                string? strikeAttr = (string?)rPr?.Attribute("strike");
-                bool strike = !string.IsNullOrEmpty(strikeAttr) && !string.Equals(strikeAttr, "noStrike", StringComparison.OrdinalIgnoreCase);
-                bool dblStrike = string.Equals(strikeAttr, "dblStrike", StringComparison.OrdinalIgnoreCase);
-                int? baseline = int.TryParse((string?)rPr?.Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bl) ? bl : null;
-                string? colorHex = PresentationSchemeColorHelper.ResolveColorElementHex(
-                    rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors) ?? inherited.ColorHex;
-                string? fontFamily = (string?)rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "latin")?.Attribute("typeface") ?? inherited.FontFamily;
-                (string? clickAction, string? clickTarget, string? tooltip) =
-                    ReadHyperlinkAction(rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "hlinkClick"), slideRels);
-                (string? hoverAction, string? hoverTarget, string? hoverTooltip) =
-                    ReadHyperlinkAction(rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "hlinkMouseOver"), slideRels);
-
-                string? highlightHex = PresentationSchemeColorHelper.ResolveColorElementHex(
-                    rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "highlight"), schemeColors);
-                string? cap = (string?)rPr?.Attribute("cap");
-                double? spcPt = double.TryParse((string?)rPr?.Attribute("spc"), NumberStyles.Float, CultureInfo.InvariantCulture, out double spcVal)
-                    ? Math.Round(spcVal / 100.0, 2)
-                    : null;
-                XElement? uLnEl = rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "uLn");
-                string? uLnColor = PresentationSchemeColorHelper.ResolveColorElementHex(
-                    uLnEl?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
-                double? uLnWidthPt = ParseEmuToPt((string?)uLnEl?.Attribute("w"));
-                string? uFillColor = PresentationSchemeColorHelper.ResolveColorElementHex(
-                    rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "uFill")?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
-
-                runs.Add(new PresentationReadRun(
-                    text, isField, fieldType, fontSizePt, bold, italic, underline, strike,
-                    baseline, colorHex, fontFamily, clickTarget, clickAction, tooltip ?? hoverTooltip,
-                    highlightHex, cap, spcPt, uLnColor, uLnWidthPt, uFillColor, dblStrike, hoverAction, hoverTarget));
-            }
+            AppendParagraphContentRuns(p, inherited, slideRels, schemeColors, runs);
 
             result.Add(new PresentationReadParagraph(
                 algn, level, isRtl, isBullet, bulletChar, autoNumType, autoNumStart, spcBef, spcAft, lnSpc, runs,
@@ -682,6 +683,136 @@ public static partial class PresentationReader
         }
 
         return result;
+    }
+
+    private static void AppendParagraphContentRuns(
+        XElement container,
+        ResolvedPlaceholderTextStyle inherited,
+        Dictionary<string, (string Type, string Target, bool IsExternal)> slideRels,
+        IReadOnlyDictionary<string, string> schemeColors,
+        List<PresentationReadRun> runs)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name.LocalName == "br")
+            {
+                runs.Add(new PresentationReadRun("\n", false, null, inherited.FontSizePt, inherited.Bold ?? false, inherited.Italic ?? false, false, false, null, inherited.ColorHex, inherited.FontFamily, null, null, null));
+                continue;
+            }
+
+            if (child.Name.LocalName == "AlternateContent")
+            {
+                AppendAlternateContentParagraphRuns(child, inherited, slideRels, schemeColors, runs);
+                continue;
+            }
+
+            if (child.Name.LocalName is not ("r" or "fld"))
+            {
+                continue;
+            }
+
+            runs.Add(ReadSingleParagraphRun(child, inherited, slideRels, schemeColors));
+        }
+    }
+
+    private static void AppendAlternateContentParagraphRuns(
+        XElement altContent,
+        ResolvedPlaceholderTextStyle inherited,
+        Dictionary<string, (string Type, string Target, bool IsExternal)> slideRels,
+        IReadOnlyDictionary<string, string> schemeColors,
+        List<PresentationReadRun> runs)
+    {
+        foreach (XElement choice in altContent.Elements().Where(e => e.Name.LocalName == "Choice"))
+        {
+            XElement? ommlEl = choice.Descendants().FirstOrDefault(e => e.Name.LocalName is "oMathPara" or "oMath");
+            if (ommlEl is not null)
+            {
+                string eqText = OmmlXmlCodec.ExtractLinearText(ommlEl);
+                if (eqText.Length > 0)
+                {
+                    runs.Add(new PresentationReadRun(
+                        eqText, false, null, inherited.FontSizePt, inherited.Bold ?? false, inherited.Italic ?? false,
+                        false, false, null, inherited.ColorHex, inherited.FontFamily, null, null, null));
+                }
+
+                return;
+            }
+
+            int before = runs.Count;
+            AppendParagraphContentRuns(choice, inherited, slideRels, schemeColors, runs);
+            if (runs.Count > before)
+            {
+                return;
+            }
+        }
+
+        XElement? fallback = altContent.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback");
+        if (fallback is not null)
+        {
+            XElement? ommlEl = fallback.Descendants().FirstOrDefault(e => e.Name.LocalName is "oMathPara" or "oMath");
+            if (ommlEl is not null)
+            {
+                string eqText = OmmlXmlCodec.ExtractLinearText(ommlEl);
+                if (eqText.Length > 0)
+                {
+                    runs.Add(new PresentationReadRun(
+                        eqText, false, null, inherited.FontSizePt, inherited.Bold ?? false, inherited.Italic ?? false,
+                        false, false, null, inherited.ColorHex, inherited.FontFamily, null, null, null));
+                }
+
+                return;
+            }
+
+            AppendParagraphContentRuns(fallback, inherited, slideRels, schemeColors, runs);
+        }
+    }
+
+    private static PresentationReadRun ReadSingleParagraphRun(
+        XElement child,
+        ResolvedPlaceholderTextStyle inherited,
+        Dictionary<string, (string Type, string Target, bool IsExternal)> slideRels,
+        IReadOnlyDictionary<string, string> schemeColors)
+    {
+        bool isField = child.Name.LocalName == "fld";
+        string? fieldType = isField ? (string?)child.Attribute("type") : null;
+        string text = child.Elements().FirstOrDefault(e => e.Name.LocalName == "t")?.Value ?? string.Empty;
+        XElement? rPr = child.Elements().FirstOrDefault(e => e.Name.LocalName == "rPr");
+
+        double? fontSizePt = double.TryParse((string?)rPr?.Attribute("sz"), NumberStyles.Float, CultureInfo.InvariantCulture, out double sz) && double.IsFinite(sz) && sz > 0
+            ? sz / 100.0 : inherited.FontSizePt;
+        bool bold = rPr?.Attribute("b") is { } bAttr ? bAttr.Value is "1" or "true" : (inherited.Bold ?? false);
+        bool italic = rPr?.Attribute("i") is { } iAttr ? iAttr.Value is "1" or "true" : (inherited.Italic ?? false);
+        string? uAttr = (string?)rPr?.Attribute("u");
+        bool underline = !string.IsNullOrEmpty(uAttr) && !string.Equals(uAttr, "none", StringComparison.OrdinalIgnoreCase);
+        string? strikeAttr = (string?)rPr?.Attribute("strike");
+        bool strike = !string.IsNullOrEmpty(strikeAttr) && !string.Equals(strikeAttr, "noStrike", StringComparison.OrdinalIgnoreCase);
+        bool dblStrike = string.Equals(strikeAttr, "dblStrike", StringComparison.OrdinalIgnoreCase);
+        int? baseline = int.TryParse((string?)rPr?.Attribute("baseline"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bl) ? bl : null;
+        string? colorHex = PresentationSchemeColorHelper.ResolveColorElementHex(
+            rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors) ?? inherited.ColorHex;
+        string? fontFamily = (string?)rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "latin")?.Attribute("typeface") ?? inherited.FontFamily;
+        (string? clickAction, string? clickTarget, string? tooltip) =
+            ReadHyperlinkAction(rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "hlinkClick"), slideRels);
+        (string? hoverAction, string? hoverTarget, string? hoverTooltip) =
+            ReadHyperlinkAction(rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "hlinkMouseOver"), slideRels);
+
+        string? highlightHex = PresentationSchemeColorHelper.ResolveColorElementHex(
+            rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "highlight"), schemeColors);
+        string? cap = (string?)rPr?.Attribute("cap");
+        double? spcPt = double.TryParse((string?)rPr?.Attribute("spc"), NumberStyles.Float, CultureInfo.InvariantCulture, out double spcVal) && double.IsFinite(spcVal)
+            ? Math.Round(spcVal / 100.0, 2)
+            : null;
+        XElement? uLnEl = rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "uLn");
+        string? uLnColor = PresentationSchemeColorHelper.ResolveColorElementHex(
+            uLnEl?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
+        double? uLnWidthPt = ParseEmuToPt((string?)uLnEl?.Attribute("w"));
+        string? uFillColor = PresentationSchemeColorHelper.ResolveColorElementHex(
+            rPr?.Elements().FirstOrDefault(e => e.Name.LocalName == "uFill")?.Elements().FirstOrDefault(e => e.Name.LocalName == "solidFill"), schemeColors);
+
+        return new PresentationReadRun(
+            text, isField, fieldType, fontSizePt, bold, italic, underline, strike,
+            baseline, colorHex, fontFamily, clickTarget, clickAction, tooltip ?? hoverTooltip,
+            highlightHex, cap, spcPt, uLnColor, uLnWidthPt, uFillColor, dblStrike, hoverAction, hoverTarget);
     }
 
     private static (string? Action, string? Target, string? Tooltip) ReadHyperlinkAction(

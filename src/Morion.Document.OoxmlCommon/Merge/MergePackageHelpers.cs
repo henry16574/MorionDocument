@@ -65,7 +65,9 @@ internal static class MergePackageHelpers
         TemplatePackage srcPkg, TemplatePackage destPkg, string srcPartPath,
         string destFolder, string prefix, ref int counter)
     {
-        string normSrc = TemplatePackage.NormalizePartPath(srcPartPath);
+        string normSrc = TryResolveSourcePartKey(srcPkg, srcPartPath, out string matchedKey)
+            ? matchedKey
+            : TemplatePackage.NormalizePartPath(srcPartPath);
         string fileName = Path.GetFileName(normSrc);
         if (string.IsNullOrEmpty(fileName)) fileName = "media.bin";
 
@@ -91,7 +93,9 @@ internal static class MergePackageHelpers
         TemplatePackage srcPkg, TemplatePackage destPkg, string srcChartPath,
         string destChartFolder, string prefix, ref int chartCounter, ref int extraCounter)
     {
-        string normSrc = TemplatePackage.NormalizePartPath(srcChartPath);
+        string normSrc = TryResolveSourcePartKey(srcPkg, srcChartPath, out string matchedChart)
+            ? matchedChart
+            : TemplatePackage.NormalizePartPath(srcChartPath);
         XDocument srcChartDoc = srcPkg.GetRequiredXml(normSrc);
         string fileName = Path.GetFileName(normSrc);
         if (string.IsNullOrEmpty(fileName)) fileName = "chart.xml";
@@ -118,22 +122,32 @@ internal static class MergePackageHelpers
                     continue;
                 }
 
-                string resolvedSub = OoxmlPackageValidator.ResolveTargetPath(srcChartDir, target);
-                string destSubPath = AllocateUniquePartPath(destPkg, destChartFolder, $"{prefix}_sub_{++extraCounter}_{Path.GetFileName(resolvedSub)}");
+                string rawSub = OoxmlPackageValidator.ResolveTargetPath(srcChartDir, target);
+                if (!TryResolveSourcePartKey(srcPkg, rawSub, out string resolvedSub)) continue;
+
+                string destSubFolder = destChartFolder;
                 if (srcPkg.XmlParts.TryGetValue(resolvedSub, out XDocument? subXml))
                 {
+                    if (subXml.Root is { Name.LocalName: "userShapes" } &&
+                        destChartDir.EndsWith("/charts", StringComparison.OrdinalIgnoreCase))
+                    {
+                        destSubFolder = destChartDir[..^"/charts".Length] + "/drawings";
+                    }
+
+                    string destSubPath = AllocateUniquePartPath(destPkg, destSubFolder, $"{prefix}_sub_{++extraCounter}_{Path.GetFileName(resolvedSub)}");
                     destPkg.XmlParts[destSubPath] = new XDocument(subXml);
                     RegisterContentTypeForCopiedPart(srcPkg, destPkg, resolvedSub, destSubPath, null);
+                    AddRelationshipWithExactId(destPkg, destChartPath, relId, relType,
+                        TemplatePackage.BuildRelativeTarget(destChartDir, destSubPath), isExternal: false);
                 }
                 else if (srcPkg.BinaryParts.TryGetValue(resolvedSub, out byte[]? subBin))
                 {
+                    string destSubPath = AllocateUniquePartPath(destPkg, destSubFolder, $"{prefix}_sub_{++extraCounter}_{Path.GetFileName(resolvedSub)}");
                     destPkg.BinaryParts[destSubPath] = (byte[])subBin.Clone();
                     RegisterContentTypeForCopiedPart(srcPkg, destPkg, resolvedSub, destSubPath, subBin);
+                    AddRelationshipWithExactId(destPkg, destChartPath, relId, relType,
+                        TemplatePackage.BuildRelativeTarget(destChartDir, destSubPath), isExternal: false);
                 }
-                else continue;
-
-                AddRelationshipWithExactId(destPkg, destChartPath, relId, relType,
-                    TemplatePackage.BuildRelativeTarget(destChartDir, destSubPath), isExternal: false);
             }
         }
 
@@ -146,9 +160,17 @@ internal static class MergePackageHelpers
         string srcPartPath,
         string prefix,
         ref int counter,
-        HashSet<string>? visited = null)
+        Dictionary<string, string>? copiedParts = null)
     {
-        string normSrc = TemplatePackage.NormalizePartPath(srcPartPath);
+        string normSrc = TryResolveSourcePartKey(srcPkg, srcPartPath, out string matchedPart)
+            ? matchedPart
+            : TemplatePackage.NormalizePartPath(srcPartPath);
+        copiedParts ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (copiedParts.TryGetValue(normSrc, out string? existingDestPath))
+        {
+            return existingDestPath;
+        }
+
         string srcDir = Path.GetDirectoryName(normSrc)?.Replace('\\', '/') ?? string.Empty;
         string fileName = Path.GetFileName(normSrc);
         if (string.IsNullOrEmpty(fileName)) fileName = "part.bin";
@@ -169,11 +191,7 @@ internal static class MergePackageHelpers
             throw new InvalidDataException($"Referenced part '{normSrc}' was not found in source package.");
         }
 
-        visited ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!visited.Add(normSrc))
-        {
-            return destPath;
-        }
+        copiedParts[normSrc] = destPath;
 
         string srcRelsPath = TemplatePackage.BuildRelsPath(normSrc);
         if (srcPkg.XmlParts.TryGetValue(srcRelsPath, out XDocument? srcRels))
@@ -193,13 +211,13 @@ internal static class MergePackageHelpers
                     continue;
                 }
 
-                string resolvedSub = OoxmlPackageValidator.ResolveTargetPath(relSourceDir, target);
-                if (!srcPkg.XmlParts.ContainsKey(resolvedSub) && !srcPkg.BinaryParts.ContainsKey(resolvedSub))
+                string rawSub = OoxmlPackageValidator.ResolveTargetPath(relSourceDir, target);
+                if (!TryResolveSourcePartKey(srcPkg, rawSub, out string resolvedSub))
                 {
                     continue;
                 }
 
-                string copiedSub = CopyGenericPart(srcPkg, destPkg, resolvedSub, prefix, ref counter, visited);
+                string copiedSub = CopyGenericPart(srcPkg, destPkg, resolvedSub, prefix, ref counter, copiedParts);
                 AddRelationshipWithExactId(
                     destPkg,
                     destPath,
@@ -211,6 +229,41 @@ internal static class MergePackageHelpers
         }
 
         return destPath;
+    }
+
+    private static bool TryResolveSourcePartKey(TemplatePackage srcPkg, string rawPath, out string resolvedKey)
+    {
+        try
+        {
+            string norm = TemplatePackage.NormalizePartPath(rawPath);
+            if (srcPkg.BinaryParts.ContainsKey(norm) || srcPkg.XmlParts.ContainsKey(norm))
+            {
+                resolvedKey = norm;
+                return true;
+            }
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        if (rawPath.Contains('%', StringComparison.Ordinal))
+        {
+            try
+            {
+                string unescaped = TemplatePackage.NormalizePartPath(Uri.UnescapeDataString(rawPath));
+                if (srcPkg.BinaryParts.ContainsKey(unescaped) || srcPkg.XmlParts.ContainsKey(unescaped))
+                {
+                    resolvedKey = unescaped;
+                    return true;
+                }
+            }
+            catch (InvalidDataException)
+            {
+            }
+        }
+
+        resolvedKey = string.Empty;
+        return false;
     }
 
     public static void RemapRelAttributes(XElement root, Dictionary<string, string> ridMap, XNamespace rNs)

@@ -341,12 +341,16 @@ public sealed class PdfPageBuilder
 
     /// <summary>Performs the add paragraph operation.</summary>
     public PdfPageBuilder AddParagraph(string text) =>
-        AddParagraph(text, Theme?.Typography.BodySizePt ?? 10.5, bold: false, colorHex: null, TextAlignment.Left, monospace: false);
+        AddParagraphCore(text, Theme?.Typography.BodySizePt ?? 10.5, bold: false, colorHex: null, alignment: null, monospace: false);
 
     /// <summary>Performs the add paragraph operation.</summary>
-    public PdfPageBuilder AddParagraph(string text, double fontSizePt = 10.5, bool bold = false, string? colorHex = null, TextAlignment alignment = TextAlignment.Left, bool monospace = false)
+    public PdfPageBuilder AddParagraph(string text, double fontSizePt = 10.5, bool bold = false, string? colorHex = null, TextAlignment alignment = TextAlignment.Left, bool monospace = false) =>
+        AddParagraphCore(text, fontSizePt, bold, colorHex, alignment, monospace);
+
+    private PdfPageBuilder AddParagraphCore(string text, double fontSizePt, bool bold, string? colorHex, TextAlignment? alignment, bool monospace)
     {
-        var p = new PdfParagraphBlock().Text(text ?? string.Empty).FontSize(fontSizePt).Bold(bold).Monospace(monospace).Align(alignment);
+        var p = new PdfParagraphBlock().Text(text ?? string.Empty).FontSize(fontSizePt).Bold(bold).Monospace(monospace);
+        if (alignment.HasValue) p.Align(alignment.Value);
         string? effectiveColor = !string.IsNullOrWhiteSpace(colorHex) ? colorHex : Theme?.Colors.TextPrimary;
         if (!string.IsNullOrWhiteSpace(effectiveColor)) p.Color(effectiveColor);
         Blocks.Add(new PdfParagraphItemBlock(p));

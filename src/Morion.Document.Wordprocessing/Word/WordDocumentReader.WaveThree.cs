@@ -40,9 +40,10 @@ public static partial class WordDocumentReader
         List<WordReadDocumentTask> tasks = ParseDocumentTasks(xmlMap, docRels);
         WordReadWebSettings? webSettings = ParseWebSettings(xmlMap, docRels);
         bool hasStylesWithEffects = HasStylesWithEffectsPart(xmlMap, docRels);
-        List<WordReadPrinterSettings> printerSettings = ParsePrinterSettingsParts(archive, body, docRels);
+        long totalBinaryBytes = 0;
+        List<WordReadPrinterSettings> printerSettings = ParsePrinterSettingsParts(archive, body, docRels, ref totalBinaryBytes);
         List<WordReadMailMergeRecipient> recipients = ParseMailMergeRecipients(settingsXml, xmlMap);
-        List<WordReadEmbeddedFont> embeddedFonts = ParseEmbeddedFonts(archive, xmlMap, docRels);
+        List<WordReadEmbeddedFont> embeddedFonts = ParseEmbeddedFonts(archive, xmlMap, docRels, ref totalBinaryBytes);
         WordReadCoverPageProperties? coverPageProps = ParseCoverPageProperties(customXmlParts);
         List<WordReadSmartArtDiagram> smartArts = ParseSmartArtDiagrams(body, xmlMap, docRels);
         List<WordReadChart> charts = ParseCharts(body, xmlMap, docRels);
@@ -265,7 +266,8 @@ public static partial class WordDocumentReader
     private static List<WordReadPrinterSettings> ParsePrinterSettingsParts(
         ZipArchive archive,
         XElement? body,
-        Dictionary<string, RelEntry> docRels)
+        Dictionary<string, RelEntry> docRels,
+        ref long totalBinaryBytes)
     {
         var result = new List<WordReadPrinterSettings>();
         var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -292,7 +294,7 @@ public static partial class WordDocumentReader
                 XElement? psEl = sectPrList[s].Elements().FirstOrDefault(e => e.Name.LocalName == "printerSettings");
                 string? rid = GetLocalAttr(psEl, "id");
                 if (string.IsNullOrEmpty(rid) || !docRels.TryGetValue(rid, out RelEntry rel) || rel.IsExternal) continue;
-                byte[]? bytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath);
+                byte[]? bytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath, ref totalBinaryBytes);
                 if (bytes is not null)
                 {
                     seenPaths.Add(rel.ResolvedPath);
@@ -306,7 +308,7 @@ public static partial class WordDocumentReader
             RelEntry rel = kvp.Value;
             if (rel.IsExternal || !rel.Type.EndsWith(RelPrinterSettingsSuffix, StringComparison.OrdinalIgnoreCase)) continue;
             if (!seenPaths.Add(rel.ResolvedPath)) continue;
-            byte[]? bytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath);
+            byte[]? bytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath, ref totalBinaryBytes);
             if (bytes is not null)
             {
                 result.Add(new WordReadPrinterSettings(kvp.Key, rel.ResolvedPath, -1, bytes));
@@ -363,7 +365,8 @@ public static partial class WordDocumentReader
     private static List<WordReadEmbeddedFont> ParseEmbeddedFonts(
         ZipArchive archive,
         Dictionary<string, XDocument> xmlMap,
-        Dictionary<string, RelEntry> docRels)
+        Dictionary<string, RelEntry> docRels,
+        ref long totalBinaryBytes)
     {
         var result = new List<WordReadEmbeddedFont>();
         string fontTablePath = FindRelTargetPath(docRels, RelFontTableSuffix) ?? "word/fontTable.xml";
@@ -394,7 +397,7 @@ public static partial class WordDocumentReader
                 if (string.IsNullOrEmpty(rid) || !ftRels.TryGetValue(rid, out RelEntry rel) || rel.IsExternal) continue;
                 if (!rel.Type.EndsWith(RelFontSuffix, StringComparison.OrdinalIgnoreCase)) continue;
 
-                byte[]? rawPartBytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath);
+                byte[]? rawPartBytes = ReadBinaryEntryBytes(archive, rel.ResolvedPath, ref totalBinaryBytes);
                 if (rawPartBytes is null) continue;
 
                 string? fontKeyStr = GetLocalAttr(child, "fontKey");
@@ -477,6 +480,7 @@ public static partial class WordDocumentReader
         }
 
         if (!hasDiagramDataRel) return result;
+        drawingPartPaths?.Sort(StringComparer.OrdinalIgnoreCase);
 
         int diagramIdx = 0;
         foreach (XElement drawingEl in body.Descendants().Where(e => e.Name.LocalName == "drawing"))
@@ -501,12 +505,7 @@ public static partial class WordDocumentReader
                 ? LoadXmlPart(xmlMap, csRel.ResolvedPath)
                 : null;
 
-            XDocument? drawingDoc = null;
-            if (drawingPartPaths is not null && diagramIdx < drawingPartPaths.Count)
-            {
-                drawingDoc = LoadXmlPart(xmlMap, drawingPartPaths[diagramIdx]);
-            }
-
+            XDocument? drawingDoc = ResolveDiagramDrawingDoc(dataDoc, dmRel.ResolvedPath, xmlMap, docRels, drawingPartPaths, diagramIdx);
             diagramIdx++;
 
             (string name, long cx, long cy) = ReadDrawingMetadata(container);
@@ -792,9 +791,48 @@ public static partial class WordDocumentReader
         return (name, cx, cy);
     }
 
-    private const int MaxBinaryPartBytes = 64 * 1024 * 1024;
+    private static XDocument? ResolveDiagramDrawingDoc(
+        XDocument dataDoc,
+        string dataPartPath,
+        Dictionary<string, XDocument> xmlMap,
+        Dictionary<string, RelEntry> docRels,
+        List<string>? drawingPartPaths,
+        int fallbackIndex)
+    {
+        // 1. Prefer explicit MS-ODRAWXML dsp:dataModelExt/@relId reference when present.
+        string? dspRelId = dataDoc.Descendants()
+            .Where(e => e.Name.LocalName == "dataModelExt")
+            .Select(e => GetLocalAttr(e, "relId"))
+            .FirstOrDefault(static id => !string.IsNullOrEmpty(id));
+        if (!string.IsNullOrEmpty(dspRelId) &&
+            docRels.TryGetValue(dspRelId, out RelEntry dspRel) &&
+            !dspRel.IsExternal)
+        {
+            XDocument? linked = LoadXmlPart(xmlMap, dspRel.ResolvedPath);
+            if (linked is not null) return linked;
+        }
 
-    private static byte[]? ReadBinaryEntryBytes(ZipArchive archive, string normalizedPartPath)
+        // 2. Match sibling numbered part (e.g. word/diagrams/data2.xml -> word/diagrams/drawing2.xml).
+        string fileName = Path.GetFileName(dataPartPath);
+        if (fileName.StartsWith("data", StringComparison.OrdinalIgnoreCase))
+        {
+            string dir = Path.GetDirectoryName(dataPartPath)?.Replace('\\', '/') ?? string.Empty;
+            string siblingName = "drawing" + fileName[4..];
+            string siblingPath = string.IsNullOrEmpty(dir) ? siblingName : $"{dir}/{siblingName}";
+            XDocument? matched = LoadXmlPart(xmlMap, siblingPath);
+            if (matched is not null) return matched;
+        }
+
+        // 3. Deterministic fallback by sorted drawing part index.
+        if (drawingPartPaths is not null && fallbackIndex < drawingPartPaths.Count)
+        {
+            return LoadXmlPart(xmlMap, drawingPartPaths[fallbackIndex]);
+        }
+
+        return null;
+    }
+
+    private static byte[]? ReadBinaryEntryBytes(ZipArchive archive, string normalizedPartPath, ref long totalBinaryBytes)
     {
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
@@ -802,22 +840,7 @@ public static partial class WordDocumentReader
             if (string.Equals(norm, normalizedPartPath, StringComparison.OrdinalIgnoreCase))
             {
                 using Stream s = entry.Open();
-                using var ms = new MemoryStream();
-                byte[] buffer = new byte[8192];
-                int read;
-                long total = 0;
-                while ((read = s.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    total += read;
-                    if (total > MaxBinaryPartBytes)
-                    {
-                        throw new InvalidDataException($"Binary part '{normalizedPartPath}' exceeds maximum permitted size ({MaxBinaryPartBytes} bytes).");
-                    }
-
-                    ms.Write(buffer, 0, read);
-                }
-
-                return ms.ToArray();
+                return OoxmlXmlSecurity.ReadBoundedBytes(s, ref totalBinaryBytes, normalizedPartPath);
             }
         }
 

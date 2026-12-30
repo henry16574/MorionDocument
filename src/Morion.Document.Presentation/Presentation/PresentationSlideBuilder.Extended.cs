@@ -74,6 +74,7 @@ public sealed partial class PresentationSlideBuilder
         ArgumentNullException.ThrowIfNull(configureRichText);
 
         var rt = new SlideRichTextBuilder();
+        if (AppliedTheme is not null) rt.DefaultColor(AppliedTheme.Colors.TextPrimary);
         configureRichText(rt);
         Elements.Add(new SlidePlaceholderContentModel(
             placeholderType.Trim(),
@@ -96,8 +97,10 @@ public sealed partial class PresentationSlideBuilder
         bool embedWorkbook)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         var chart = new ChartBuilder();
         if (AppliedTheme is not null)
         {
@@ -120,8 +123,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches)
     {
         ArgumentNullException.ThrowIfNull(model);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         Elements.Add(new SlideExtendedChartModel(model, xInches, yInches, wInches, hInches));
         return this;
     }
@@ -155,8 +160,10 @@ public sealed partial class PresentationSlideBuilder
         double hInches)
     {
         ArgumentNullException.ThrowIfNull(model);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
         Elements.Add(new SlideSmartArtModel(model, xInches, yInches, wInches, hInches));
         return this;
     }
@@ -198,8 +205,10 @@ public sealed partial class PresentationSlideBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(progId);
         ArgumentNullException.ThrowIfNull(objectBytes);
         if (objectBytes.Length == 0) throw new ArgumentException("OLE object payload cannot be empty.", nameof(objectBytes));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
 
         Elements.Add(new SlideOleObjectModel(
             name.Trim(),

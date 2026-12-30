@@ -93,8 +93,8 @@ public sealed partial class WorkbookTemplateEditor
                         cell.Add(new XElement(S + "f", ExcelFormulaXmlCompatibility.AddXmlCompatibilityPrefixes(cleaned)));
                         if (ExcelFormulaXmlCompatibility.IsDynamicArrayFormula(cleaned))
                         {
-                            cell.SetAttributeValue("cm", "1");
-                            ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+                            int cm = ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+                            cell.SetAttributeValue("cm", cm.ToString(CultureInfo.InvariantCulture));
                         }
                         wroteFormula = true;
                     }
@@ -247,7 +247,9 @@ public sealed partial class WorkbookTemplateEditor
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
         string sheetPart = ResolveWorksheetPartPath(sheetName);
-        XElement wsRoot = _package.GetRequiredXml(sheetPart).Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
+        XDocument wsDoc = _package.GetRequiredXml(sheetPart);
+        XElement wsRoot = wsDoc.Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
+        MaterializeSharedFormulasAffectedByAxisEdit(wsDoc, isRow: true, row1Based);
         if (wsRoot.Element(S + "sheetData") is { } sheetData)
         {
             foreach (XElement row in sheetData.Elements(S + "row"))
@@ -255,8 +257,9 @@ public sealed partial class WorkbookTemplateEditor
                 if (!int.TryParse((string?)row.Attribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int rVal) || rVal < row1Based)
                     continue;
 
-                int newRow = rVal + count;
-                if (newRow > A1CellAddress.MaxRow) throw new ArgumentOutOfRangeException(nameof(count), "Inserted row exceeds 1,048,576.");
+                long newRowLong = (long)rVal + count;
+                if (newRowLong > A1CellAddress.MaxRow) throw new ArgumentOutOfRangeException(nameof(count), "Inserted row exceeds 1,048,576.");
+                int newRow = (int)newRowLong;
                 row.SetAttributeValue("r", newRow.ToString(CultureInfo.InvariantCulture));
                 foreach (XElement c in row.Elements(S + "c"))
                 {
@@ -266,8 +269,9 @@ public sealed partial class WorkbookTemplateEditor
             }
         }
 
+        ShiftArrayFormulaRefs(wsRoot, isRow: true, isDelete: false, startIndex: row1Based, count: count);
         ShiftMergeCellsOnRowInsert(wsRoot, row1Based, count);
-        ShiftHyperlinksOnRowInsert(wsRoot, row1Based, count);
+        ShiftHyperlinks(wsRoot, isRow: true, isDelete: false, startIndex: row1Based, count: count);
         ShiftWorksheetAuxRanges(wsRoot, sheetPart, isRow: true, isDelete: false, startIndex: row1Based, count: count);
         RecomputeWorksheetDimension(wsRoot);
         if (shiftFormulas) ShiftFormulasAcrossWorkbook(sheetName, fSheet => f => A1FormulaReferenceRewriter.ShiftOnRowInsert(f, row1Based, count, sheetName, fSheet));
@@ -282,11 +286,11 @@ public sealed partial class WorkbookTemplateEditor
         if (count == 0) return this;
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
-        int delEnd = row1Based + count - 1;
+        long delEnd = (long)row1Based + count - 1;
         string sheetPart = ResolveWorksheetPartPath(sheetName);
         XDocument wsDoc = _package.GetRequiredXml(sheetPart);
         XElement wsRoot = wsDoc.Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
-        MaterializeSharedFormulaSlavesInDeletedAxis(wsDoc, isRow: true, row1Based, delEnd);
+        MaterializeSharedFormulasAffectedByAxisEdit(wsDoc, isRow: true, row1Based);
         if (wsRoot.Element(S + "sheetData") is { } sheetData)
         {
             foreach (XElement row in sheetData.Elements(S + "row").ToList())
@@ -306,11 +310,12 @@ public sealed partial class WorkbookTemplateEditor
             }
         }
 
+        ShiftArrayFormulaRefs(wsRoot, isRow: true, isDelete: true, startIndex: row1Based, count: count);
         for (int i = 0; i < count; i++)
         {
             ShiftMergeCellsOnRowDelete(wsRoot, row1Based);
-            ShiftHyperlinksOnRowDelete(wsRoot, row1Based);
         }
+        ShiftHyperlinks(wsRoot, isRow: true, isDelete: true, startIndex: row1Based, count: count);
 
         ShiftWorksheetAuxRanges(wsRoot, sheetPart, isRow: true, isDelete: true, startIndex: row1Based, count: count);
         RecomputeWorksheetDimension(wsRoot);
@@ -331,7 +336,9 @@ public sealed partial class WorkbookTemplateEditor
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
         string sheetPart = ResolveWorksheetPartPath(sheetName);
-        XElement wsRoot = _package.GetRequiredXml(sheetPart).Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
+        XDocument wsDoc = _package.GetRequiredXml(sheetPart);
+        XElement wsRoot = wsDoc.Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
+        MaterializeSharedFormulasAffectedByAxisEdit(wsDoc, isRow: false, col1Based);
         if (wsRoot.Element(S + "sheetData") is { } sheetData)
         {
             foreach (XElement row in sheetData.Elements(S + "row"))
@@ -340,16 +347,17 @@ public sealed partial class WorkbookTemplateEditor
                 {
                     if ((string?)c.Attribute("r") is not { Length: > 0 } cRef || !A1CellAddress.TryParse(cRef, out A1CellAddress addr)) continue;
                     if (addr.Column < col1Based) continue;
-                    int newCol = addr.Column + count;
-                    if (newCol > A1CellAddress.MaxColumn) throw new ArgumentOutOfRangeException(nameof(count), "Inserted column exceeds XFD (16384).");
-                    c.SetAttributeValue("r", A1Notation.ToCellAddress(addr.Row, newCol));
+                    long newColLong = (long)addr.Column + count;
+                    if (newColLong > A1CellAddress.MaxColumn) throw new ArgumentOutOfRangeException(nameof(count), "Inserted column exceeds XFD (16384).");
+                    c.SetAttributeValue("r", A1Notation.ToCellAddress(addr.Row, (int)newColLong));
                 }
             }
         }
 
+        ShiftArrayFormulaRefs(wsRoot, isRow: false, isDelete: false, startIndex: col1Based, count: count);
         ShiftColumnsMetadata(wsRoot, col1Based, count);
         ShiftMergeCellsOnColInsert(wsRoot, col1Based, count);
-        ShiftHyperlinksOnColInsert(wsRoot, col1Based, count);
+        ShiftHyperlinks(wsRoot, isRow: false, isDelete: false, startIndex: col1Based, count: count);
         ShiftWorksheetAuxRanges(wsRoot, sheetPart, isRow: false, isDelete: false, startIndex: col1Based, count: count);
         RecomputeWorksheetDimension(wsRoot);
         if (shiftFormulas) ShiftFormulasAcrossWorkbook(sheetName, fSheet => f => A1FormulaReferenceRewriter.ShiftOnColumnInsert(f, col1Based, count, sheetName, fSheet));
@@ -368,11 +376,11 @@ public sealed partial class WorkbookTemplateEditor
         if (count == 0) return this;
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
-        int delEnd = col1Based + count - 1;
+        long delEnd = (long)col1Based + count - 1;
         string sheetPart = ResolveWorksheetPartPath(sheetName);
         XDocument wsDoc = _package.GetRequiredXml(sheetPart);
         XElement wsRoot = wsDoc.Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
-        MaterializeSharedFormulaSlavesInDeletedAxis(wsDoc, isRow: false, col1Based, delEnd);
+        MaterializeSharedFormulasAffectedByAxisEdit(wsDoc, isRow: false, col1Based);
         if (wsRoot.Element(S + "sheetData") is { } sheetData)
         {
             foreach (XElement row in sheetData.Elements(S + "row"))
@@ -387,9 +395,10 @@ public sealed partial class WorkbookTemplateEditor
             }
         }
 
+        ShiftArrayFormulaRefs(wsRoot, isRow: false, isDelete: true, startIndex: col1Based, count: count);
         ShiftColumnsMetadataOnDelete(wsRoot, col1Based, delEnd, count);
         ShiftMergeCellsOnColDelete(wsRoot, col1Based, delEnd, count);
-        ShiftHyperlinksOnColDelete(wsRoot, col1Based, delEnd, count);
+        ShiftHyperlinks(wsRoot, isRow: false, isDelete: true, startIndex: col1Based, count: count);
         ShiftWorksheetAuxRanges(wsRoot, sheetPart, isRow: false, isDelete: true, startIndex: col1Based, count: count);
         RecomputeWorksheetDimension(wsRoot);
         if (shiftFormulas) ShiftFormulasAcrossWorkbook(sheetName, fSheet => f => A1FormulaReferenceRewriter.ShiftOnColumnDelete(f, col1Based, count, sheetName, fSheet));
@@ -448,6 +457,17 @@ public sealed partial class WorkbookTemplateEditor
                     }
                 }
             }
+            foreach (XElement xmFormula in doc.Descendants(SpreadsheetX14XmlWriter.Xm + "f"))
+            {
+                string original = xmFormula.Value;
+                if (string.IsNullOrWhiteSpace(original)) continue;
+                string updated = rewriter(original);
+                if (!string.Equals(original, updated, StringComparison.Ordinal))
+                {
+                    xmFormula.Value = updated;
+                    anyShifted = true;
+                }
+            }
         }
 
         XDocument wbDoc = _package.GetRequiredXml(MainPartPath);
@@ -482,7 +502,8 @@ public sealed partial class WorkbookTemplateEditor
         {
             if (kvp.Key.StartsWith("xl/charts/", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (XElement cf in kvp.Value.Descendants(C + "f"))
+                XNamespace cxNs = Charts.ExtendedChartXmlWriter.ChartExNamespace;
+                foreach (XElement cf in kvp.Value.Descendants().Where(e => e.Name == C + "f" || e.Name == cxNs + "f"))
                 {
                     string original = cf.Value;
                     if (string.IsNullOrWhiteSpace(original)) continue;
@@ -552,6 +573,7 @@ public sealed partial class WorkbookTemplateEditor
         }
 
         ShiftLinkedTables(wsRoot, sheetPart, isRow, isDelete, startIndex, count);
+        ShiftX14SqrefElements(wsRoot, isRow, isDelete, startIndex, count);
         ShiftAuxiliaryParityElements(wsRoot, sheetPart, isRow, isDelete, startIndex, count);
     }
 
@@ -711,12 +733,21 @@ public sealed partial class WorkbookTemplateEditor
                 return true;
             }
 
-            newStart = start >= editStart ? start + count : start;
-            newEnd = end >= editStart ? end + count : end;
-            return newStart <= maxLimit && newEnd <= maxLimit;
+            long ns = start >= editStart ? (long)start + count : start;
+            long ne = end >= editStart ? (long)end + count : end;
+            if (ns > maxLimit || ne > maxLimit)
+            {
+                newStart = 0;
+                newEnd = 0;
+                return false;
+            }
+
+            newStart = (int)ns;
+            newEnd = (int)ne;
+            return true;
         }
 
-        int delEnd = editStart + count - 1;
+        long delEnd = (long)editStart + count - 1;
         if (end < editStart)
         {
             newStart = start;
@@ -758,15 +789,27 @@ public sealed partial class WorkbookTemplateEditor
         }
     }
 
-    private static void ShiftHyperlinksOnRowInsert(XElement wsRoot, int insertAtRow, int count)
+    private static void ShiftHyperlinks(XElement wsRoot, bool isRow, bool isDelete, int startIndex, int count)
     {
         XElement? hyperlinks = wsRoot.Element(S + "hyperlinks");
         if (hyperlinks is null) return;
-        foreach (XElement hl in hyperlinks.Elements(S + "hyperlink"))
+        foreach (XElement hl in hyperlinks.Elements(S + "hyperlink").ToList())
         {
-            if ((string?)hl.Attribute("ref") is { Length: > 0 } cRef && A1CellAddress.TryParse(cRef, out A1CellAddress addr) && addr.Row >= insertAtRow)
-                hl.SetAttributeValue("ref", A1Notation.ToCellAddress(addr.Row + count, addr.Column));
+            if ((string?)hl.Attribute("ref") is not { Length: > 0 } cRef) continue;
+            if (TryShiftSingleRange(cRef, isRow, isDelete, startIndex, count, out string shifted))
+            {
+                if (!string.Equals(shifted, cRef, StringComparison.Ordinal))
+                {
+                    hl.SetAttributeValue("ref", shifted);
+                }
+            }
+            else
+            {
+                hl.Remove();
+            }
         }
+
+        if (!hyperlinks.HasElements) hyperlinks.Remove();
     }
 
     private static void ShiftMergeCellsOnColInsert(XElement wsRoot, int insertAtCol, int count)
@@ -784,18 +827,7 @@ public sealed partial class WorkbookTemplateEditor
         }
     }
 
-    private static void ShiftHyperlinksOnColInsert(XElement wsRoot, int insertAtCol, int count)
-    {
-        XElement? hyperlinks = wsRoot.Element(S + "hyperlinks");
-        if (hyperlinks is null) return;
-        foreach (XElement hl in hyperlinks.Elements(S + "hyperlink"))
-        {
-            if ((string?)hl.Attribute("ref") is { Length: > 0 } cRef && A1CellAddress.TryParse(cRef, out A1CellAddress addr) && addr.Column >= insertAtCol)
-                hl.SetAttributeValue("ref", A1Notation.ToCellAddress(addr.Row, addr.Column + count));
-        }
-    }
-
-    private static void ShiftMergeCellsOnColDelete(XElement wsRoot, int delStart, int delEnd, int count)
+    private static void ShiftMergeCellsOnColDelete(XElement wsRoot, int delStart, long delEnd, int count)
     {
         XElement? mergeCells = wsRoot.Element(S + "mergeCells");
         if (mergeCells is null) return;
@@ -816,35 +848,31 @@ public sealed partial class WorkbookTemplateEditor
         else mergeCells.SetAttributeValue("count", cnt.ToString(CultureInfo.InvariantCulture));
     }
 
-    private static void ShiftHyperlinksOnColDelete(XElement wsRoot, int delStart, int delEnd, int count)
-    {
-        XElement? hyperlinks = wsRoot.Element(S + "hyperlinks");
-        if (hyperlinks is null) return;
-        foreach (XElement hl in hyperlinks.Elements(S + "hyperlink").ToList())
-        {
-            if ((string?)hl.Attribute("ref") is not { Length: > 0 } cRef || !A1CellAddress.TryParse(cRef, out A1CellAddress addr)) continue;
-            if (addr.Column >= delStart && addr.Column <= delEnd) hl.Remove();
-            else if (addr.Column > delEnd) hl.SetAttributeValue("ref", A1Notation.ToCellAddress(addr.Row, addr.Column - count));
-        }
-
-        if (!hyperlinks.HasElements) hyperlinks.Remove();
-    }
-
     private static void ShiftColumnsMetadata(XElement wsRoot, int insertAtCol, int count)
     {
         XElement? cols = wsRoot.Element(S + "cols");
         if (cols is null) return;
-        foreach (XElement col in cols.Elements(S + "col"))
+        foreach (XElement col in cols.Elements(S + "col").ToList())
         {
             int min = ParseIntAttr(col, "min", 0);
             int max = ParseIntAttr(col, "max", 0);
             if (max < insertAtCol || min < 1) continue;
-            col.SetAttributeValue("min", (min >= insertAtCol ? min + count : min).ToString(CultureInfo.InvariantCulture));
-            col.SetAttributeValue("max", (max + count).ToString(CultureInfo.InvariantCulture));
+            long newMin = min >= insertAtCol ? (long)min + count : min;
+            if (newMin > A1CellAddress.MaxColumn)
+            {
+                col.Remove();
+                continue;
+            }
+
+            long newMax = Math.Min(A1CellAddress.MaxColumn, (long)max + count);
+            col.SetAttributeValue("min", newMin.ToString(CultureInfo.InvariantCulture));
+            col.SetAttributeValue("max", newMax.ToString(CultureInfo.InvariantCulture));
         }
+
+        if (!cols.HasElements) cols.Remove();
     }
 
-    private static void ShiftColumnsMetadataOnDelete(XElement wsRoot, int delStart, int delEnd, int count)
+    private static void ShiftColumnsMetadataOnDelete(XElement wsRoot, int delStart, long delEnd, int count)
     {
         XElement? cols = wsRoot.Element(S + "cols");
         if (cols is null) return;

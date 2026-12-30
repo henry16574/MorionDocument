@@ -213,6 +213,20 @@ public static partial class MarkdownBlockParser
         return line[idx..];
     }
 
+    private static bool IsGfmTableStartAt(IReadOnlyList<string> lines, int index, int end)
+    {
+        if (index + 1 >= end || CountLeadingSpaces(lines[index], 4) >= 4 || !lines[index].Contains('|') || !lines[index + 1].Contains('|')) return false;
+        List<string> headerCells = SplitTableRow(lines[index]);
+        List<string> delimiterCells = SplitTableRow(lines[index + 1]);
+        if (headerCells.Count == 0 || headerCells.Count != delimiterCells.Count) return false;
+        for (int c = 0; c < delimiterCells.Count; c++)
+        {
+            if (!TryParseTableAlignment(delimiterCells[c], out _)) return false;
+        }
+
+        return true;
+    }
+
     private static bool TryParseGfmTable(IReadOnlyList<string> lines, ref int index, int end, int lineNum, [NotNullWhen(true)] out MarkdownTableBlock? table)
     {
         table = null;
@@ -274,24 +288,47 @@ public static partial class MarkdownBlockParser
         if (end - start > 0 && trimmed[end - 1] == '|' && !IsEscapedAt(trimmed, end - 1)) end--;
 
         int cellStart = start;
-        bool inCode = false;
-        int codeTicks = 0;
 
         for (int i = start; i < end; i++)
         {
             char c = trimmed[i];
-            if (c == '\\' && i + 1 < end) { i++; continue; }
-            if (c == '`')
+            if (c == '\\' && i + 1 < end)
             {
-                int run = 0;
-                while (i + run < end && trimmed[i + run] == '`') run++;
-                if (!inCode) { inCode = true; codeTicks = run; }
-                else if (run == codeTicks) { inCode = false; codeTicks = 0; }
-                i += run - 1;
+                i++;
                 continue;
             }
 
-            if (c == '|' && !inCode)
+            if (c == '`')
+            {
+                int openTicks = 0;
+                while (i + openTicks < end && trimmed[i + openTicks] == '`') openTicks++;
+
+                int search = i + openTicks;
+                int closeEnd = -1;
+                while (search < end)
+                {
+                    if (trimmed[search] == '`')
+                    {
+                        int closeTicks = 0;
+                        while (search + closeTicks < end && trimmed[search + closeTicks] == '`') closeTicks++;
+                        if (closeTicks == openTicks)
+                        {
+                            closeEnd = search + closeTicks;
+                            break;
+                        }
+
+                        search += closeTicks;
+                        continue;
+                    }
+
+                    search++;
+                }
+
+                i = closeEnd >= 0 ? closeEnd - 1 : i + openTicks - 1;
+                continue;
+            }
+
+            if (c == '|')
             {
                 cells.Add(trimmed[cellStart..i].Trim());
                 cellStart = i + 1;

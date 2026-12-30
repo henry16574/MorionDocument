@@ -16,9 +16,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Morion.Document.Graphics\Morion.Document.Graphics.csproj" />
     <ProjectReference Include="..\..\src\Morion.Document\Morion.Document.csproj" />
-    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj" Condition="Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
-    <PackageReference Include="Morion.Graphics" Condition="!Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
-    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics.SourceGen\Morion.Graphics.SourceGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishTrimmed;PublishSingleFile;PublishAot;SelfContained;RuntimeIdentifier" Condition="Exists('..\..\..\Morion Graphics\src\Morion.Graphics.SourceGen\Morion.Graphics.SourceGen.csproj')" />
+    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj" Condition="'$(UseLocalMorionGraphics)' == 'true' and Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
+    <PackageReference Include="Morion.Graphics" Condition="'$(UseLocalMorionGraphics)' != 'true' or !Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
+    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics.SourceGen\Morion.Graphics.SourceGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishTrimmed;PublishSingleFile;PublishAot;SelfContained;RuntimeIdentifier" Condition="'$(UseLocalMorionGraphics)' == 'true' and Exists('..\..\..\Morion Graphics\src\Morion.Graphics.SourceGen\Morion.Graphics.SourceGen.csproj')" />
   </ItemGroup>
 
   <ItemGroup>

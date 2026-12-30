@@ -12,7 +12,7 @@ namespace Morion.Document.Spreadsheet;
 
 internal ref struct SpreadsheetUtf8BufferWriter
 {
-    private static readonly SearchValues<char> XmlTextEscapeChars = SearchValues.Create("&<>");
+    private static readonly SearchValues<char> XmlTextEscapeChars = SearchValues.Create("&<>\r");
     private static readonly SearchValues<char> XmlAttrEscapeChars = SearchValues.Create("&<>\"\r\n\t");
     private static readonly byte[] ColUtf8Chars;
     private static readonly byte[] ColUtf8Lengths;
@@ -29,7 +29,7 @@ internal ref struct SpreadsheetUtf8BufferWriter
     public SpreadsheetUtf8BufferWriter(Stream stream, int initialCapacity = 32768)
     {
         _stream = stream;
-        _buffer = ArrayPool<byte>.Shared.Rent(initialCapacity);
+        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(64, initialCapacity));
         _pos = 0;
     }
 
@@ -187,7 +187,7 @@ internal ref struct SpreadsheetUtf8BufferWriter
                 case '<': WriteRaw("&lt;"u8); break;
                 case '>': WriteRaw("&gt;"u8); break;
                 case '"' when isAttribute: WriteRaw("&quot;"u8); break;
-                case '\r' when isAttribute: WriteRaw("&#xD;"u8); break;
+                case '\r': WriteRaw("&#xD;"u8); break;
                 case '\n' when isAttribute: WriteRaw("&#xA;"u8); break;
                 case '\t' when isAttribute: WriteRaw("&#x9;"u8); break;
                 default: WriteByte((byte)ch); break;
@@ -200,10 +200,11 @@ internal ref struct SpreadsheetUtf8BufferWriter
 
     private void WriteUtf8CharsUnescaped(scoped ReadOnlySpan<char> chars)
     {
+        int maxChunkChars = Math.Min(4096, Math.Max(1, _buffer.Length / 3));
         while (!chars.IsEmpty)
         {
-            int chunkChars = Math.Min(chars.Length, 4096);
-            if (chunkChars < chars.Length && char.IsHighSurrogate(chars[chunkChars - 1]))
+            int chunkChars = Math.Min(chars.Length, maxChunkChars);
+            if (chunkChars < chars.Length && chunkChars > 1 && char.IsHighSurrogate(chars[chunkChars - 1]))
             {
                 chunkChars--;
             }
@@ -491,14 +492,15 @@ internal static partial class SpreadsheetXmlWriter
                 {
                     NamedRangeModel nr = workbook.NamedRanges[i];
                     w.WriteRaw("<definedName name=\""u8);
-                    w.WriteXmlEscapedAttr(nr.Name.AsSpan());
+                    w.WriteXmlEscapedAttr(SanitizeXmlFast(nr.Name).AsSpan());
                     if (namedRangeLocalIds[i] >= 0)
                     {
                         w.WriteRaw("\" localSheetId=\""u8);
                         w.WriteInt32(namedRangeLocalIds[i]);
                     }
                     w.WriteRaw("\">"u8);
-                    w.WriteXmlEscapedText(nr.Formula.AsSpan());
+                    string xmlFormula = ExcelFormulaXmlCompatibility.AddXmlCompatibilityPrefixes(nr.Formula);
+                    w.WriteXmlEscapedText(SanitizeXmlFast(xmlFormula).AsSpan());
                     w.WriteRaw("</definedName>"u8);
                 }
                 w.WriteRaw("</definedNames>"u8);

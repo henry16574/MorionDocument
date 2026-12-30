@@ -64,13 +64,18 @@ internal sealed partial class EvalContext
     private readonly Dictionary<string, (int MaxRow, int MaxCol)> _spillMaxBounds = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<(int OriginRow, int OriginCol, A1Range Range)>> _savedSpillIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (int MinRow, int MinCol, int MaxRow, int MaxCol)> _usedBoundsCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxEvalDepth = 512;
     private readonly List<Dictionary<string, FormulaValue>> _scopes = new(4);
     private int _scopeDepth;
+    private int _scopeBase;
     private List<double>? _scratchDoubles1;
     private List<double>? _scratchDoubles2;
     private readonly bool _useDeterministicRng;
     private ulong _rngState;
     private int _recursionDepth;
+    private int _evalDepth;
+    private int _speculativeDepth;
+    private int _cycleHitCounter;
 
     public EvalContext(WorkbookReadData workbook, FormulaEvaluationOptions? options = null, int estimatedFormulaCells = 16)
     {
@@ -89,7 +94,7 @@ internal sealed partial class EvalContext
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long PackCellKey(int sheetIndex, int row1Based, int col1Based) =>
-        ((long)sheetIndex << 40) | ((long)row1Based << 20) | (uint)col1Based;
+        ((long)sheetIndex << 34) | ((long)(uint)(row1Based - 1) << 14) | (uint)(col1Based - 1);
 
     public WorkbookReadData Workbook { get; }
     public FormulaEvaluationOptions Options { get; }
@@ -97,7 +102,7 @@ internal sealed partial class EvalContext
     public int CurrentRow { get; set; }
     public int CurrentCol { get; set; }
     public TimeProvider TimeProvider => Options.TimeProvider ?? TimeProvider.System;
-    public bool IsDate1904 => Workbook.IsDate1904;
+    public bool IsDate1904 => Workbook.IsDate1904 || Options.Use1904DateSystem;
 
     public IReadOnlyDictionary<CellKey, FormulaArea> SpillOrigins => _spillOrigins;
     public IReadOnlyDictionary<CellKey, FormulaValue> SpilledCells => _spilledCells;
@@ -204,9 +209,18 @@ internal sealed partial class EvalContext
         }
     }
 
+    public int IsolateScope()
+    {
+        int prevBase = _scopeBase;
+        _scopeBase = _scopeDepth;
+        return prevBase;
+    }
+
+    public void RestoreScope(int previousBase) => _scopeBase = previousBase;
+
     public void PopScope()
     {
-        if (_scopeDepth > 0)
+        if (_scopeDepth > _scopeBase)
         {
             _scopeDepth--;
             _scopes[_scopeDepth].Clear();
@@ -215,20 +229,20 @@ internal sealed partial class EvalContext
 
     public void SetLocalVariable(string name, FormulaValue value)
     {
-        if (_scopeDepth == 0) PushScope();
+        if (_scopeDepth <= _scopeBase) PushScope();
         _scopes[_scopeDepth - 1][NormalizeLocalName(name)] = value;
     }
 
     public bool TryResolveLocalVariable(string name, out FormulaValue value)
     {
-        if (_scopeDepth == 0)
+        if (_scopeDepth <= _scopeBase)
         {
             value = FormulaValue.Empty;
             return false;
         }
 
         string normalized = NormalizeLocalName(name);
-        for (int i = _scopeDepth - 1; i >= 0; i--)
+        for (int i = _scopeDepth - 1; i >= _scopeBase; i--)
         {
             if (_scopes[i].TryGetValue(normalized, out value)) return true;
         }
@@ -239,9 +253,9 @@ internal sealed partial class EvalContext
 
     public IReadOnlyDictionary<string, FormulaValue> CaptureCurrentScope()
     {
-        if (_scopeDepth == 0) return EmptyScope;
+        if (_scopeDepth <= _scopeBase) return EmptyScope;
         var captured = new Dictionary<string, FormulaValue>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < _scopeDepth; i++)
+        for (int i = _scopeBase; i < _scopeDepth; i++)
         {
             foreach (KeyValuePair<string, FormulaValue> kvp in _scopes[i]) captured[kvp.Key] = kvp.Value;
         }
@@ -348,10 +362,16 @@ internal sealed partial class EvalContext
             return CellToFormulaValue(cell);
         }
 
-        if (!_activeStack.Add(packedKey)) return FormulaValue.FromError(FormulaValue.CircularRefError);
+        if (!_activeStack.Add(packedKey))
+        {
+            if (_speculativeDepth > 0) _cycleHitCounter++;
+            return FormulaValue.FromError(FormulaValue.CircularRefError);
+        }
 
         string prevSheet = ActiveSheetName;
         int prevRow = CurrentRow, prevCol = CurrentCol;
+        int prevScopeBase = IsolateScope();
+        int cyclesBefore = _cycleHitCounter;
         ActiveSheetName = sheet.Name;
         CurrentRow = row1Based;
         CurrentCol = col1Based;
@@ -361,16 +381,22 @@ internal sealed partial class EvalContext
             FormulaValue evaluated = cell.PreParsedAst is { } ast
                 ? Eval(ast, sheet.Name)
                 : EvaluateExpression(sheet.Name, cell.Formula!);
-            if (evaluated.Kind == FormulaValueKind.Array && evaluated.RawArray is { } matrix)
-            {
-                evaluated = RegisterDynamicArraySpill(sheet, new CellKey(sheet.Name, row1Based, col1Based), matrix, evaluated);
-            }
 
-            _cache[packedKey] = evaluated;
+            bool taintedBySpeculativeCycle = _speculativeDepth > 0 && _cycleHitCounter > cyclesBefore;
+            if (!taintedBySpeculativeCycle)
+            {
+                if (evaluated.Kind == FormulaValueKind.Array && evaluated.RawArray is { } matrix)
+                {
+                    evaluated = RegisterDynamicArraySpill(sheet, new CellKey(sheet.Name, row1Based, col1Based), matrix, evaluated);
+                }
+
+                _cache[packedKey] = evaluated;
+            }
             return evaluated;
         }
         finally
         {
+            RestoreScope(prevScopeBase);
             ActiveSheetName = prevSheet;
             CurrentRow = prevRow;
             CurrentCol = prevCol;
@@ -479,35 +505,89 @@ internal sealed partial class EvalContext
 
     private void TryMaterializeUpstreamSpills(WorksheetReadData sheet, int targetRow, int targetCol)
     {
-        foreach (KeyValuePair<(int Row, int Col), SpreadsheetCellData> kvp in sheet.CoordLookup)
+        if (_speculativeDepth >= 4) return;
+        _speculativeDepth++;
+        try
         {
-            if (!kvp.Value.HasFormula || kvp.Key.Row > targetRow || kvp.Key.Col > targetCol) continue;
-            long candidatePacked = PackCellKey(sheet.SheetIndex, kvp.Key.Row, kvp.Key.Col);
-            if (_cache.ContainsKey(candidatePacked) || _activeStack.Contains(candidatePacked)) continue;
+            foreach (KeyValuePair<(int Row, int Col), SpreadsheetCellData> kvp in sheet.CoordLookup)
+            {
+                if (!kvp.Value.HasFormula || kvp.Key.Row > targetRow || kvp.Key.Col > targetCol) continue;
+                long candidatePacked = PackCellKey(sheet.SheetIndex, kvp.Key.Row, kvp.Key.Col);
+                if (_cache.ContainsKey(candidatePacked) || _activeStack.Contains(candidatePacked)) continue;
 
-            EvaluateSheetCellSlow(sheet, kvp.Key.Row, kvp.Key.Col);
-            if (_spilledCells.ContainsKey(new CellKey(sheet.Name, targetRow, targetCol))) return;
+                EvaluateSheetCellSlow(sheet, kvp.Key.Row, kvp.Key.Col);
+                if (_spilledCells.ContainsKey(new CellKey(sheet.Name, targetRow, targetCol))) return;
+            }
+        }
+        finally
+        {
+            _speculativeDepth--;
         }
     }
 
-    public FormulaValue Eval(FormulaExpression expr, string currentSheet) => expr switch
+    private void TryMaterializeSpillsForFullRange(
+        WorksheetReadData sheet,
+        int endRow,
+        int endCol,
+        bool isFullCol,
+        bool isFullRow)
     {
-        FormulaLiteralExpression lit => lit.Value,
-        FormulaErrorExpression err => FormulaValue.FromError(err.ErrorCode),
-        FormulaOmittedArgumentExpression => FormulaValue.Omitted,
-        FormulaArrayLiteralExpression arrLit => EvalArrayLiteral(arrLit, currentSheet),
-        FormulaCellReferenceExpression cellRef => EvalCellRef(cellRef, currentSheet),
-        FormulaRangeReferenceExpression or FormulaStructuredReferenceExpression or FormulaSpillRangeExpression
-            => EvalReferenceAsValue(expr, currentSheet),
-        FormulaNameExpression nameExpr => EvalName(nameExpr, currentSheet),
-        FormulaImplicitIntersectionExpression imp => EvalImplicitIntersection(imp.Operand, currentSheet),
-        FormulaUnaryExpression unary => EvalUnary(unary, currentSheet),
-        FormulaBinaryExpression bin => EvalBinary(bin, currentSheet),
-        FormulaUnionExpression => FormulaValue.FromError(FormulaValue.ValueError),
-        FormulaFunctionCallExpression call => EvalFunctionCall(call, currentSheet),
-        FormulaInvokeExpression invoke => EvalInvoke(invoke, currentSheet),
-        _ => FormulaValue.FromError(FormulaValue.ValueError)
-    };
+        if (!sheet.HasAnyFormulaCell || _speculativeDepth >= 4) return;
+        _speculativeDepth++;
+        try
+        {
+            foreach (KeyValuePair<(int Row, int Col), SpreadsheetCellData> kvp in sheet.CoordLookup)
+            {
+                if (!kvp.Value.HasFormula) continue;
+                if (isFullCol && kvp.Key.Col > endCol) continue;
+                if (isFullRow && kvp.Key.Row > endRow) continue;
+
+                long candidatePacked = PackCellKey(sheet.SheetIndex, kvp.Key.Row, kvp.Key.Col);
+                if (_cache.ContainsKey(candidatePacked) || _activeStack.Contains(candidatePacked)) continue;
+
+                EvaluateSheetCellSlow(sheet, kvp.Key.Row, kvp.Key.Col);
+            }
+        }
+        finally
+        {
+            _speculativeDepth--;
+        }
+    }
+
+    public FormulaValue Eval(FormulaExpression expr, string currentSheet)
+    {
+        switch (expr)
+        {
+            case FormulaLiteralExpression lit: return lit.Value;
+            case FormulaErrorExpression err: return FormulaValue.FromError(err.ErrorCode);
+            case FormulaOmittedArgumentExpression: return FormulaValue.Omitted;
+            case FormulaUnionExpression: return FormulaValue.FromError(FormulaValue.ValueError);
+        }
+
+        if (_evalDepth >= MaxEvalDepth) return FormulaValue.FromError(FormulaValue.NumError);
+        _evalDepth++;
+        try
+        {
+            return expr switch
+            {
+                FormulaArrayLiteralExpression arrLit => EvalArrayLiteral(arrLit, currentSheet),
+                FormulaCellReferenceExpression cellRef => EvalCellRef(cellRef, currentSheet),
+                FormulaRangeReferenceExpression or FormulaStructuredReferenceExpression or FormulaSpillRangeExpression
+                    => EvalReferenceAsValue(expr, currentSheet),
+                FormulaNameExpression nameExpr => EvalName(nameExpr, currentSheet),
+                FormulaImplicitIntersectionExpression imp => EvalImplicitIntersection(imp.Operand, currentSheet),
+                FormulaUnaryExpression unary => EvalUnary(unary, currentSheet),
+                FormulaBinaryExpression bin => EvalBinary(bin, currentSheet),
+                FormulaFunctionCallExpression call => EvalFunctionCall(call, currentSheet),
+                FormulaInvokeExpression invoke => EvalInvoke(invoke, currentSheet),
+                _ => FormulaValue.FromError(FormulaValue.ValueError)
+            };
+        }
+        finally
+        {
+            _evalDepth--;
+        }
+    }
 
     private FormulaValue EvalCellRef(FormulaCellReferenceExpression cellRef, string currentSheet)
     {
@@ -605,13 +685,18 @@ internal sealed partial class EvalContext
         }
 
         string guardKey = $"{def.LocalSheetId?.ToString(CultureInfo.InvariantCulture) ?? "G"}:{def.Name}";
-        if (!_activeDefinedNames.Add(guardKey)) return FormulaValue.FromError(FormulaValue.CircularRefError);
+        if (!_activeDefinedNames.Add(guardKey))
+        {
+            if (_speculativeDepth > 0) _cycleHitCounter++;
+            return FormulaValue.FromError(FormulaValue.CircularRefError);
+        }
         if (!TryEnterRecursion())
         {
             _activeDefinedNames.Remove(guardKey);
             return FormulaValue.FromError(FormulaValue.NumError);
         }
 
+        int prevScopeBase = IsolateScope();
         try
         {
             string evalSheet = def.LocalSheetId.HasValue && def.LocalSheetId.Value >= 0 && def.LocalSheetId.Value < Workbook.Sheets.Count
@@ -621,6 +706,7 @@ internal sealed partial class EvalContext
         }
         finally
         {
+            RestoreScope(prevScopeBase);
             ExitRecursion();
             _activeDefinedNames.Remove(guardKey);
         }
@@ -632,6 +718,22 @@ internal sealed partial class EvalContext
         {
             if (reference.Areas.Count != 1) return FormulaValue.FromError(FormulaValue.ValueError);
             FormulaArea area = reference.Areas[0];
+            if (reference.IsFullColumn || reference.IsFullRow)
+            {
+                if (reference.IsFullColumn && !reference.IsFullRow && area.ColCount == 1 &&
+                    CurrentRow >= 1 && CurrentRow <= A1CellAddress.MaxRow)
+                {
+                    FormulaValue v = EvaluateCell(area.SheetName, CurrentRow, area.StartCol);
+                    return v.Kind == FormulaValueKind.Array ? v.AsScalar() : v;
+                }
+                if (reference.IsFullRow && !reference.IsFullColumn && area.RowCount == 1 &&
+                    CurrentCol >= 1 && CurrentCol <= A1CellAddress.MaxColumn)
+                {
+                    FormulaValue v = EvaluateCell(area.SheetName, area.StartRow, CurrentCol);
+                    return v.Kind == FormulaValueKind.Array ? v.AsScalar() : v;
+                }
+                return FormulaValue.FromError(FormulaValue.ValueError);
+            }
             if (area.RowCount == 1 && area.ColCount == 1)
             {
                 FormulaValue v = EvaluateCell(area.SheetName, area.StartRow, area.StartCol);
@@ -683,6 +785,12 @@ internal sealed partial class EvalContext
         if (bin.Operator is FormulaBinaryOperator.Range or FormulaBinaryOperator.Intersection)
             return EvalReferenceAsValue(bin, currentSheet);
 
+        if (_evalDepth >= 32 &&
+            bin.Left is FormulaBinaryExpression { Operator: not (FormulaBinaryOperator.Range or FormulaBinaryOperator.Intersection) })
+        {
+            return EvalBinaryChain(bin, currentSheet);
+        }
+
         FormulaValue left = Eval(bin.Left, currentSheet);
         FormulaValue right = Eval(bin.Right, currentSheet);
         if (left.Kind != FormulaValueKind.Array && right.Kind != FormulaValueKind.Array)
@@ -692,6 +800,36 @@ internal sealed partial class EvalContext
 
         return SpreadsheetFormulaEvaluator.BroadcastBinary(
             left, right, (l, r) => ApplyScalarBinary(bin.Operator, l, r), Options.MaxArrayElements);
+    }
+
+    private FormulaValue EvalBinaryChain(FormulaBinaryExpression root, string currentSheet)
+    {
+        var stack = new Stack<FormulaBinaryExpression>();
+        FormulaExpression current = root;
+        while (current is FormulaBinaryExpression b &&
+               b.Operator is not (FormulaBinaryOperator.Range or FormulaBinaryOperator.Intersection))
+        {
+            stack.Push(b);
+            current = b.Left;
+        }
+
+        FormulaValue acc = Eval(current, currentSheet);
+        while (stack.Count > 0)
+        {
+            FormulaBinaryExpression node = stack.Pop();
+            FormulaValue right = Eval(node.Right, currentSheet);
+            if (acc.Kind != FormulaValueKind.Array && right.Kind != FormulaValueKind.Array)
+            {
+                acc = ApplyScalarBinary(node.Operator, acc, right);
+            }
+            else
+            {
+                acc = SpreadsheetFormulaEvaluator.BroadcastBinary(
+                    acc, right, (l, r) => ApplyScalarBinary(node.Operator, l, r), Options.MaxArrayElements);
+            }
+        }
+
+        return acc;
     }
 
     private static FormulaValue ApplyScalarBinary(FormulaBinaryOperator op, FormulaValue left, FormulaValue right)
@@ -739,7 +877,7 @@ internal sealed partial class EvalContext
 
     private FormulaValue EvalFunctionCall(FormulaFunctionCallExpression call, string currentSheet)
     {
-        if (_scopeDepth > 0)
+        if (_scopeDepth > _scopeBase)
         {
             if (TryResolveLocalVariable(call.RawFunctionName, out FormulaValue localCallee) && localCallee.IsLambda)
                 return InvokeEvaluatedArguments(localCallee, call.Arguments, currentSheet);

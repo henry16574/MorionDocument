@@ -146,6 +146,8 @@ internal static class PdfSvgPageExporter
                 case 4:
                 {
                     PdfLayoutTextRun run = layout.TextRuns[idx];
+                    string cleanText = OoxmlXmlSecurity.StripInvalidXmlChars(run.Text);
+                    if (string.IsNullOrEmpty(cleanText)) break;
                     string fill = NormalizeSvgColor(run.ColorHex, "#111827");
                     string family = run.IsMonospace
                         ? "Consolas, 'Courier New', monospace"
@@ -153,12 +155,13 @@ internal static class PdfSvgPageExporter
                     string weight = run.IsBold ? " font-weight=\"bold\"" : string.Empty;
                     string style = run.IsItalic ? " font-style=\"italic\"" : string.Empty;
                     string opacityAttr = run.Opacity < 0.999 ? $" fill-opacity=\"{F(run.Opacity)}\"" : string.Empty;
+                    double anchorX = run.OriginXPt ?? run.LeftPt;
                     double baselineY = run.BaselineTopDownPt > 0.01 ? run.BaselineTopDownPt : run.TopPt + run.FontSizePt * 0.85;
                     string transformAttr = Math.Abs(run.RotationDegrees) > 0.05
-                        ? string.Create(CultureInfo.InvariantCulture, $" transform=\"rotate({F(-run.RotationDegrees)} {F(run.LeftPt)} {F(baselineY)})\"")
+                        ? string.Create(CultureInfo.InvariantCulture, $" transform=\"rotate({F(-run.RotationDegrees)} {F(anchorX)} {F(baselineY)})\"")
                         : string.Empty;
                     sb.Append(CultureInfo.InvariantCulture,
-                        $"  <text x=\"{F(run.LeftPt)}\" y=\"{F(baselineY)}\" font-family=\"{WebUtility.HtmlEncode(family)}\" font-size=\"{F(run.FontSizePt)}\" fill=\"{WebUtility.HtmlEncode(fill)}\"{weight}{style}{opacityAttr}{transformAttr}>{WebUtility.HtmlEncode(run.Text)}</text>\n");
+                        $"  <text x=\"{F(anchorX)}\" y=\"{F(baselineY)}\" font-family=\"{WebUtility.HtmlEncode(family)}\" font-size=\"{F(run.FontSizePt)}\" fill=\"{WebUtility.HtmlEncode(fill)}\"{weight}{style}{opacityAttr}{transformAttr}>{WebUtility.HtmlEncode(cleanText)}</text>\n");
                     break;
                 }
             }

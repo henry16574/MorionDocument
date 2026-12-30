@@ -76,7 +76,8 @@ public static partial class WordDocumentReader
 
         var paraToCommentId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var rawEntries = new List<(string Id, string Author, string Text, string? ParaId, DateTime? Date, List<WordReadParagraph> Paras)>();
-        var emptyRels = new Dictionary<string, RelEntry>(StringComparer.Ordinal);
+        string commentsDir = Path.GetDirectoryName(commentsPath)?.Replace('\\', '/') ?? "word";
+        Dictionary<string, RelEntry> commentRels = ParseRelationships(LoadXmlPart(xmlMap, BuildRelsPath(commentsPath)), commentsDir);
 
         foreach (XElement cm in commentsDoc.Root.Elements().Where(e => e.Name.LocalName == "comment"))
         {
@@ -86,7 +87,7 @@ public static partial class WordDocumentReader
 
             var paras = new List<WordReadParagraph>();
             var tables = new List<WordReadTable>();
-            ParseContainerChildren(cm, emptyRels, styleHeadingLevels, paras, tables, null, null, readCtx: null);
+            ParseContainerChildren(cm, commentRels, styleHeadingLevels, paras, tables, null, null, readCtx: null);
 
             string? lastParaId = null;
             foreach (XElement p in cm.Elements().Where(e => e.Name.LocalName == "p"))
@@ -341,9 +342,9 @@ public static partial class WordDocumentReader
             XDocument doc;
             try
             {
-                doc = XDocument.Parse(xml, LoadOptions.None);
+                doc = OoxmlXmlSecurity.ParseSecureXDocument(xml);
             }
-            catch
+            catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
             {
                 continue;
             }

@@ -42,7 +42,8 @@ internal static partial class PdfCanvasRenderer
 
         double maxVal = 1.0;
         foreach (ChartSeriesModel s in chart.SeriesItems)
-            foreach (double v in s.Values) maxVal = Math.Max(maxVal, v);
+            foreach (double v in s.Values)
+                if (double.IsFinite(v) && v > maxVal) maxVal = v;
         maxVal *= 1.15;
 
         double maxLabelW = 40.0;
@@ -52,7 +53,8 @@ internal static partial class PdfCanvasRenderer
             maxLabelW = Math.Max(maxLabelW, PdfWriterEngine.MeasureTextWidthPt(cat, 8.0, PdfFontFamily.Sans));
         }
 
-        double leftGutter = Math.Clamp(maxLabelW + 18.0, 56.0, cardW * 0.38);
+        double maxGutter = Math.Max(16.0, cardW * 0.38);
+        double leftGutter = Math.Clamp(maxLabelW + 18.0, Math.Min(56.0, maxGutter), maxGutter);
         double rightPad = chart.DataLabelsVisible ? 38.0 : 18.0;
         double px = cardX + leftGutter;
         double pw = Math.Max(48.0, cardW - leftGutter - rightPad);
@@ -79,12 +81,14 @@ internal static partial class PdfCanvasRenderer
             string col = s.ColorHex ?? chart.PaletteColors[si % chart.PaletteColors.Count];
             for (int ci = 0; ci < cats && ci < s.Values.Count; ci++)
             {
-                double val = Math.Max(0.0, s.Values[ci]), barW = (val / maxVal) * pw;
+                double rawVal = s.Values[ci];
+                double val = double.IsFinite(rawVal) ? Math.Max(0.0, rawVal) : 0.0;
+                double barW = (val / maxVal) * pw;
                 double barY = py + ci * slotH + (slotH - groupH) * 0.5 + si * bh;
                 if (barW > 0.2)
                     PdfWriterEngine.DrawRectTopDown(c.Stream, c.HeightPt, px, barY, barW, bh * 0.88, col, null, 0, Math.Min(2.5, bh * 0.25));
-                if (chart.DataLabelsVisible)
-                    PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, s.Values[ci].ToString("0.#", CultureInfo.InvariantCulture), px + barW + 4.0, 32.0, barY + bh * 0.44 + 2.8, 8.0, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Left);
+                if (chart.DataLabelsVisible && double.IsFinite(rawVal))
+                    PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, rawVal.ToString("0.#", CultureInfo.InvariantCulture), px + barW + 4.0, 32.0, barY + bh * 0.44 + 2.8, 8.0, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Left);
             }
         }
     }
@@ -99,11 +103,20 @@ internal static partial class PdfCanvasRenderer
             for (int ci = 0; ci < cats; ci++)
             {
                 double sum = 0.0;
-                foreach (ChartSeriesModel s in chart.SeriesItems) if (ci < s.Values.Count) sum += Math.Max(0.0, s.Values[ci]);
-                maxVal = Math.Max(maxVal, sum);
+                foreach (ChartSeriesModel s in chart.SeriesItems)
+                    if (ci < s.Values.Count && double.IsFinite(s.Values[ci]))
+                        sum += Math.Max(0.0, s.Values[ci]);
+                if (double.IsFinite(sum) && sum > maxVal) maxVal = sum;
             }
         }
-        else foreach (ChartSeriesModel s in chart.SeriesItems) foreach (double v in s.Values) maxVal = Math.Max(maxVal, v);
+        else
+        {
+            foreach (ChartSeriesModel s in chart.SeriesItems)
+                foreach (double v in s.Values)
+                    if (double.IsFinite(v) && v > maxVal) maxVal = v;
+        }
+
+        static double SafeNonNegative(double v) => double.IsFinite(v) && v > 0.0 ? v : 0.0;
 
         maxVal *= 1.1;
         for (int g = 0; g <= 4; g++)
@@ -131,19 +144,20 @@ internal static partial class PdfCanvasRenderer
                 {
                     c.Stream.Append(CultureInfo.InvariantCulture, $"q {c.RegisterOpacity(0.25)} gs {PdfWriterEngine.FormatColorOp(col, false)}\n{PdfWriterEngine.FormatNum(px + 0.5 * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph))} m\n");
                     for (int ci = 0; ci < s.Values.Count; ci++)
-                        c.Stream.Append(CultureInfo.InvariantCulture, $"{PdfWriterEngine.FormatNum(px + (ci + 0.5) * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph - (Math.Max(0.0, s.Values[ci]) / maxVal) * ph))} l\n");
+                        c.Stream.Append(CultureInfo.InvariantCulture, $"{PdfWriterEngine.FormatNum(px + (ci + 0.5) * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph - (SafeNonNegative(s.Values[ci]) / maxVal) * ph))} l\n");
                     c.Stream.Append(CultureInfo.InvariantCulture, $"{PdfWriterEngine.FormatNum(px + (s.Values.Count - 0.5) * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph))} l h f /GS0 gs Q\n");
                 }
                 c.Stream.Append(CultureInfo.InvariantCulture, $"q 1.6 w {PdfWriterEngine.FormatColorOp(col, true)}\n");
                 for (int ci = 0; ci < s.Values.Count; ci++)
-                    c.Stream.Append(CultureInfo.InvariantCulture, $"{PdfWriterEngine.FormatNum(px + (ci + 0.5) * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph - (Math.Max(0.0, s.Values[ci]) / maxVal) * ph))}{(ci == 0 ? " m\n" : " l\n")}");
+                    c.Stream.Append(CultureInfo.InvariantCulture, $"{PdfWriterEngine.FormatNum(px + (ci + 0.5) * slotW)} {PdfWriterEngine.FormatNum(c.HeightPt - (py + ph - (SafeNonNegative(s.Values[ci]) / maxVal) * ph))}{(ci == 0 ? " m\n" : " l\n")}");
                 c.Stream.Append("S Q\n");
                 for (int ci = 0; ci < s.Values.Count; ci++)
                 {
-                    double dotX = px + (ci + 0.5) * slotW, dotY = py + ph - (Math.Max(0.0, s.Values[ci]) / maxVal) * ph;
+                    double rawVal = s.Values[ci];
+                    double dotX = px + (ci + 0.5) * slotW, dotY = py + ph - (SafeNonNegative(rawVal) / maxVal) * ph;
                     PdfWriterEngine.DrawCircleTopDown(c.Stream, c.HeightPt, dotX, dotY, 2.5, col, DocumentFluentPalette.SurfaceCard);
-                    if (chart.DataLabelsVisible)
-                        PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, s.Values[ci].ToString("0.#", CultureInfo.InvariantCulture), dotX - 18.0, 36.0, dotY - 5.0, 7.5, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Center);
+                    if (chart.DataLabelsVisible && double.IsFinite(rawVal))
+                        PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, rawVal.ToString("0.#", CultureInfo.InvariantCulture), dotX - 18.0, 36.0, dotY - 5.0, 7.5, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Center);
                 }
             }
             else if (chart.ChartKind != ChartType.StackedColumn)
@@ -151,10 +165,11 @@ internal static partial class PdfCanvasRenderer
                 double bw = Math.Max(3.0, (slotW * 0.72) / serCount);
                 for (int ci = 0; ci < cats && ci < s.Values.Count; ci++)
                 {
-                    double bh = Math.Max(0.0, s.Values[ci] / maxVal) * ph, bx = px + ci * slotW + slotW * 0.14 + si * bw, barDrawW = bw * 0.9;
+                    double rawVal = s.Values[ci];
+                    double bh = (SafeNonNegative(rawVal) / maxVal) * ph, bx = px + ci * slotW + slotW * 0.14 + si * bw, barDrawW = bw * 0.9;
                     PdfWriterEngine.DrawRectTopDown(c.Stream, c.HeightPt, bx, py + ph - bh, barDrawW, bh, col, null, 0, 0);
-                    if (chart.DataLabelsVisible)
-                        PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, s.Values[ci].ToString("0.#", CultureInfo.InvariantCulture), bx - 6.0, barDrawW + 12.0, py + ph - bh - 3.5, 7.5, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Center);
+                    if (chart.DataLabelsVisible && double.IsFinite(rawVal))
+                        PdfWriterEngine.DrawAlignedLineTopDown(c.Stream, c.HeightPt, rawVal.ToString("0.#", CultureInfo.InvariantCulture), bx - 6.0, barDrawW + 12.0, py + ph - bh - 3.5, 7.5, PdfFontFamily.Bold, DocumentFluentPalette.TextPrimary, TextAlignment.Center);
                 }
             }
         }
@@ -168,7 +183,7 @@ internal static partial class PdfCanvasRenderer
                 for (int si = 0; si < chart.SeriesItems.Count; si++)
                 {
                     if (ci >= chart.SeriesItems[si].Values.Count) continue;
-                    double v = Math.Max(0.0, chart.SeriesItems[si].Values[ci]);
+                    double v = SafeNonNegative(chart.SeriesItems[si].Values[ci]);
                     string col = chart.SeriesItems[si].ColorHex ?? chart.PaletteColors[si % chart.PaletteColors.Count];
                     PdfWriterEngine.DrawRectTopDown(c.Stream, c.HeightPt, px + ci * slotW + (slotW - bw) * 0.5, py + ph - ((acc + v) / maxVal) * ph, bw, (v / maxVal) * ph, col, null, 0, 0);
                     acc += v;

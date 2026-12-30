@@ -221,8 +221,15 @@ internal static class PdfOverlayOperations
         }
     }
 
-    private static void CollectNameTreeEntries(PdfReaderDocument doc, PdfDict node, List<(string FileName, int FileSpecId)> output)
+    private static void CollectNameTreeEntries(
+        PdfReaderDocument doc,
+        PdfDict node,
+        List<(string FileName, int FileSpecId)> output,
+        HashSet<int>? visitedObjIds = null,
+        int depth = 0)
     {
+        if (depth > 32)
+            return;
         if (node.TryGet("Names", out PdfObject? rawNames) && doc.ResolveArray(rawNames) is { } arr)
         {
             for (int i = 0; i + 1 < arr.Count; i += 2)
@@ -234,10 +241,14 @@ internal static class PdfOverlayOperations
         }
         if (node.TryGet("Kids", out PdfObject? rawKids) && doc.ResolveArray(rawKids) is { } kids)
         {
+            visitedObjIds ??= [];
             foreach (PdfObject kid in kids.Items)
             {
-                if (kid is PdfIndirectRef kr && doc.ResolveObject(kr.ObjectNumber) is PdfDict kidDict)
-                    CollectNameTreeEntries(doc, kidDict, output);
+                if (kid is PdfIndirectRef kr && visitedObjIds.Add(kr.ObjectNumber) &&
+                    doc.ResolveObject(kr.ObjectNumber) is PdfDict kidDict)
+                {
+                    CollectNameTreeEntries(doc, kidDict, output, visitedObjIds, depth + 1);
+                }
             }
         }
     }

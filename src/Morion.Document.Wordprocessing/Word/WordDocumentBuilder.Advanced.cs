@@ -22,7 +22,7 @@ public sealed partial class WordDocumentBuilder
 
         DefaultEastAsiaFont = theme.Typography.EastAsiaFont;
         DefaultAsciiFont = theme.Typography.BodyFont;
-        DefaultFontSizePt = theme.Typography.BodySizePt > 0 ? theme.Typography.BodySizePt : 10.5;
+        DefaultFontSizePt = double.IsFinite(theme.Typography.BodySizePt) && theme.Typography.BodySizePt > 0 ? theme.Typography.BodySizePt : 10.5;
         DefaultTextColorHex = theme.Colors.TextPrimary;
 
         if (theme.Styles.WordMarginInches > 0 &&
@@ -220,8 +220,8 @@ public sealed partial class WordDocumentBuilder
         string? caption = null)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInches);
+        ValidatePositiveSize(widthInches, nameof(widthInches), "Chart width must be positive.");
+        ValidatePositiveSize(heightInches, nameof(heightInches), "Chart height must be positive.");
 
         var chart = new ChartBuilder();
         if (Theme is not null)
@@ -277,6 +277,11 @@ public sealed partial class WordDocumentBuilder
     public WordDocumentBuilder WithBackgroundImage(byte[] imageBytes, double opacity = 1.0)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
+        if (!double.IsFinite(opacity))
+        {
+            throw new ArgumentOutOfRangeException(nameof(opacity), opacity, "Background opacity must be finite.");
+        }
+
         OoxmlImageInfo info = OoxmlImageHelper.Inspect(imageBytes);
         BackgroundOptions ??= new DocumentBackgroundOptions();
         BackgroundOptions.ImageBytes = imageBytes;

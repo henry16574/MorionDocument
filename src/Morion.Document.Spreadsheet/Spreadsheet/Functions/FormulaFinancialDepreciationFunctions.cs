@@ -126,14 +126,25 @@ internal static partial class FormulaFinancialCoreFunctions
     private static double CalcVdb(double cost, double salvage, double life, double startPer, double endPer, double factor, bool noSwitch)
     {
         if (cost <= salvage || startPer >= endPer) return 0.0;
-        int totalPeriods = (int)Math.Ceiling(life);
+        double maxPeriodD = Math.Ceiling(Math.Min(life, endPer));
+        if (!double.IsFinite(maxPeriodD) || maxPeriodD <= 0.0) return 0.0;
+        long totalPeriods = maxPeriodD >= long.MaxValue ? long.MaxValue : (long)maxPeriodD;
+
         double book = cost;
         double rate = Math.Min(1.0, factor / life);
         double sum = 0.0;
         bool switched = false;
         double slDep = 0.0;
 
-        for (int p = 1; p <= totalPeriods; p++)
+        long firstP = 1;
+        if (noSwitch && startPer >= 10000.0 && rate > 0.0 && rate < 1.0)
+        {
+            long skip = startPer >= long.MaxValue ? long.MaxValue - 1 : (long)Math.Floor(startPer);
+            book = Math.Max(salvage, cost * Math.Pow(1.0 - rate, skip));
+            firstP = skip + 1;
+        }
+
+        for (long p = firstP; p <= totalPeriods; p++)
         {
             double remaining = Math.Max(0.0, book - salvage);
             double dep;
@@ -183,17 +194,22 @@ internal static partial class FormulaFinancialCoreFunctions
         if (per == 0) return FormulaValue.FromNumber(dep);
 
         double book = cost - dep;
-        int n = (int)Math.Ceiling(usePer - f0);
+        double nD = Math.Ceiling(usePer - f0);
+        if (per > nD) return FormulaValue.FromNumber(0.0);
         double lastHalfBase = 0.0;
 
         for (int i = 1; i <= per; i++)
         {
-            if (book <= salvage || i > n) { dep = 0.0; continue; }
-            if (i < n - 1) dep = Math.Round(adjRate * book, 0, MidpointRounding.AwayFromZero);
-            else if (i == n - 1)
+            if (book <= salvage || i > nD) { dep = 0.0; continue; }
+            if (i < nD - 1.0) dep = Math.Round(adjRate * book, 0, MidpointRounding.AwayFromZero);
+            else if (i == nD - 1.0)
             {
                 lastHalfBase = book;
                 dep = Math.Round(0.5 * lastHalfBase, 0, MidpointRounding.AwayFromZero);
+            }
+            else if (nD == 1.0)
+            {
+                dep = Math.Round(book, 0, MidpointRounding.AwayFromZero);
             }
             else dep = Math.Round(0.5 * lastHalfBase, 0, MidpointRounding.AwayFromZero);
 
@@ -255,10 +271,19 @@ internal static partial class FormulaFinancialCoreFunctions
         if (!TryEvalNum(ctx, sheet, args[5], out rate, out err)) return false;
         if (!TryEvalOptNum(ctx, sheet, args, 6, 0.0, out double basisD, out err)) return false;
 
-        per = (int)Math.Truncate(perD);
-        basis = (int)Math.Truncate(basisD);
-        if (cost < 0.0 || salvage < 0.0 || salvage >= cost || rate <= 0.0 || per < 0 ||
-            dPurch < 0.0 || dFirst < dPurch || basis is < 0 or > 4 or 2)
+        double perT = Math.Truncate(perD);
+        double basisT = Math.Truncate(basisD);
+        double maxSerial = FormulaDateTimeFunctions.GetMaxExcelSerial(ctx.IsDate1904);
+        if (!double.IsFinite(perT) || perT < 0.0 || perT > int.MaxValue ||
+            !double.IsFinite(basisT) || basisT < 0.0 || basisT > 4.0)
+        {
+            err = FormulaValue.FromError(FormulaValue.NumError);
+            return false;
+        }
+        per = (int)perT;
+        basis = (int)basisT;
+        if (cost < 0.0 || salvage < 0.0 || salvage >= cost || rate <= 0.0 ||
+            dPurch < 0.0 || dPurch > maxSerial || dFirst < dPurch || dFirst > maxSerial || basis == 2)
         {
             err = FormulaValue.FromError(FormulaValue.NumError);
             return false;

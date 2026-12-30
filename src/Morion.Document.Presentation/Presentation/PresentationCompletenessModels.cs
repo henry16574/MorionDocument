@@ -224,6 +224,8 @@ public sealed class PresentationViewPropertiesBuilder
         PresentationSplitterBarState? horizontalBarState = null,
         bool preferSingleView = false)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(restoredLeftPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(restoredTopPercent);
         RestoredLeftPercentThousandths = Math.Clamp((int)Math.Round(restoredLeftPercent * 1000.0), 0, 100000);
         RestoredTopPercentThousandths = Math.Clamp((int)Math.Round(restoredTopPercent * 1000.0), 0, 100000);
         ShowOutlineIconsValue = showOutlineIcons;
@@ -305,8 +307,8 @@ public sealed class PresentationViewPropertiesBuilder
     /// <summary>Sets the slide editor grid spacing (<c>p:gridSpacing</c>) in inches.</summary>
     public PresentationViewPropertiesBuilder GridSpacingInches(double xInches, double yInches)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(xInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(yInches);
         return GridSpacingEmu(OoxmlUnits.InchesToEmu(xInches), OoxmlUnits.InchesToEmu(yInches));
     }
 }

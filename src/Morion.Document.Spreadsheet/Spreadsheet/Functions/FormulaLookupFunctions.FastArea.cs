@@ -18,15 +18,21 @@ internal static partial class FormulaLookupFunctions
             return false;
         }
 
-        if (!FormulaLookupReferenceFunctions.TryParseIndexCoords(ctx, sheet, args, area.RowCount, area.ColCount, out int rowNum, out int colNum, out string? idxErr))
+        bool isFullCol = args[0] is FormulaRangeReferenceExpression { IsFullColumn: true };
+        bool isFullRow = args[0] is FormulaRangeReferenceExpression { IsFullRow: true };
+        int logicalRows = isFullCol ? A1CellAddress.MaxRow : area.RowCount;
+        int logicalCols = isFullRow ? A1CellAddress.MaxColumn : area.ColCount;
+        if (!FormulaLookupReferenceFunctions.TryParseIndexCoords(ctx, sheet, args, logicalRows, logicalCols, out int rowNum, out int colNum, out string? idxErr))
         {
             result = FormulaValue.FromError(idxErr ?? FormulaValue.RefError);
             return true;
         }
 
-        int r1 = rowNum == 0 ? area.StartRow : area.StartRow + rowNum - 1;
+        int baseRow = isFullCol ? 1 : area.StartRow;
+        int baseCol = isFullRow ? 1 : area.StartCol;
+        int r1 = rowNum == 0 ? area.StartRow : baseRow + rowNum - 1;
         int r2 = rowNum == 0 ? area.EndRow : r1;
-        int c1 = colNum == 0 ? area.StartCol : area.StartCol + colNum - 1;
+        int c1 = colNum == 0 ? area.StartCol : baseCol + colNum - 1;
         int c2 = colNum == 0 ? area.EndCol : c1;
 
         if (r1 == r2 && c1 == c2)
@@ -102,6 +108,12 @@ internal static partial class FormulaLookupFunctions
                 return true;
             }
 
+            if (retArea.ColCount > ctx.Options.MaxArrayElements)
+            {
+                result = FormulaValue.FromError(FormulaValue.CalcError);
+                return true;
+            }
+
             var rowSlice = new FormulaValue[1, retArea.ColCount];
             for (int c = 0; c < retArea.ColCount; c++)
             {
@@ -117,6 +129,12 @@ internal static partial class FormulaLookupFunctions
         {
             FormulaValue v = ctx.EvaluateSheetCell(targetRetWs, retArea.StartRow, targetCol);
             result = v.Kind == FormulaValueKind.Array ? v.AsScalar() : v;
+            return true;
+        }
+
+        if (retArea.RowCount > ctx.Options.MaxArrayElements)
+        {
+            result = FormulaValue.FromError(FormulaValue.CalcError);
             return true;
         }
 
@@ -343,29 +361,44 @@ internal static partial class FormulaLookupFunctions
     {
         int lo = 0, hi = len - 1;
         int bestSmaller = -1, bestLarger = -1;
+        bool lookupEmpty = lookup.Kind == FormulaValueKind.Empty;
         while (lo <= hi)
         {
             int mid = lo + ((hi - lo) >> 1);
             FormulaValue midVal = GetAreaVectorCell(ctx, ws, area, vertical, mid);
+            if (midVal.Kind == FormulaValueKind.Empty)
+            {
+                if (lookupEmpty) return mid;
+                // Excel sorts blank cells last in both ascending and descending order.
+                hi = mid - 1;
+                continue;
+            }
+            if (lookupEmpty)
+            {
+                lo = mid + 1;
+                continue;
+            }
+
+            bool sameKind = SpreadsheetFormulaEvaluator.SameComparableKind(midVal, lookup);
             int cmp = SpreadsheetFormulaEvaluator.CompareValues(midVal, lookup);
-            if (cmp == 0 && SpreadsheetFormulaEvaluator.SameComparableKind(midVal, lookup)) return mid;
+            if (cmp == 0 && sameKind) return mid;
 
             if (cmp < 0)
             {
-                bestSmaller = mid;
+                if (sameKind) bestSmaller = mid;
                 if (ascending) lo = mid + 1; else hi = mid - 1;
             }
             else
             {
-                bestLarger = mid;
+                if (sameKind) bestLarger = mid;
                 if (ascending) hi = mid - 1; else lo = mid + 1;
             }
         }
 
         return matchMode switch
         {
-            -1 => bestSmaller >= 0 && SpreadsheetFormulaEvaluator.SameComparableKind(GetAreaVectorCell(ctx, ws, area, vertical, bestSmaller), lookup) ? bestSmaller : -1,
-            1 => bestLarger >= 0 && SpreadsheetFormulaEvaluator.SameComparableKind(GetAreaVectorCell(ctx, ws, area, vertical, bestLarger), lookup) ? bestLarger : -1,
+            -1 => bestSmaller,
+            1 => bestLarger,
             _ => -1
         };
     }

@@ -265,8 +265,16 @@ internal static partial class WordTrackChangesService
             var restored = oldPr is not null ? new XElement(oldPr) : new XElement(W + "pPr");
             restored.Elements(W + "rPr").Remove();
             restored.Elements(W + "sectPr").Remove();
-            if (outerRPr is not null) restored.Add(new XElement(outerRPr));
-            if (outerSectPr is not null) restored.Add(new XElement(outerSectPr));
+            if (outerRPr is not null)
+            {
+                outerRPr.Remove();
+                restored.Add(outerRPr);
+            }
+            if (outerSectPr is not null)
+            {
+                outerSectPr.Remove();
+                restored.Add(outerSectPr);
+            }
             if (restored.HasElements || restored.HasAttributes)
             {
                 parentPr.ReplaceWith(restored);
@@ -350,7 +358,8 @@ internal static partial class WordTrackChangesService
     private static void ConvertDeletionToNormalContent(XElement delEl)
     {
         List<XElement> delTextElements = delEl.Descendants()
-            .Where(e => e.Name.LocalName is "delText" or "delInstrText")
+            .Where(e => e.Name.LocalName is "delText" or "delInstrText" &&
+                        !HasNestedDeletionAncestor(e, delEl))
             .ToList();
 
         foreach (XElement dt in delTextElements)
@@ -364,6 +373,19 @@ internal static partial class WordTrackChangesService
             TemplateXmlHelpers.SetTextPreservingWhitespace(replacement, dt.Value);
             dt.ReplaceWith(replacement);
         }
+    }
+
+    private static bool HasNestedDeletionAncestor(XElement element, XElement scopeRoot)
+    {
+        for (XElement? cur = element.Parent; cur is not null && !ReferenceEquals(cur, scopeRoot); cur = cur.Parent)
+        {
+            if (cur.Name.Namespace == W && cur.Name.LocalName is "del" or "moveFrom")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsInlineTrackChangeElement(XElement el) =>

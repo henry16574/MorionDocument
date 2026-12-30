@@ -122,16 +122,36 @@ public static class OoxmlChartSvgRenderer
 
         int nCats = Math.Max(1, categories.Count);
         double[]? catAbsSums = null;
+        double[]? catAbsScales = null;
         if (percentStacked)
         {
             catAbsSums = new double[nCats];
+            catAbsScales = new double[nCats];
             for (int c = 0; c < nCats; c++)
             {
+                double maxCatAbs = 0;
+                foreach (ChartSeriesData s in seriesList)
+                {
+                    double raw = c < s.Values.Count ? s.Values[c] : 0;
+                    if (double.IsFinite(raw))
+                    {
+                        double abs = Math.Abs(raw);
+                        if (abs > maxCatAbs) maxCatAbs = abs;
+                    }
+                }
+
+                double scale = maxCatAbs > 1e150 ? 1.0 / maxCatAbs : 1.0;
                 double absSum = 0;
                 foreach (ChartSeriesData s in seriesList)
                 {
-                    absSum += Math.Abs(c < s.Values.Count ? s.Values[c] : 0);
+                    double raw = c < s.Values.Count ? s.Values[c] : 0;
+                    if (double.IsFinite(raw))
+                    {
+                        absSum += Math.Abs(raw) * scale;
+                    }
                 }
+
+                catAbsScales[c] = scale;
                 catAbsSums[c] = absSum;
             }
         }
@@ -139,14 +159,26 @@ public static class OoxmlChartSvgRenderer
         double GetSeriesVal(ChartSeriesData s, int catIdx)
         {
             double raw = catIdx < s.Values.Count ? s.Values[catIdx] : 0;
+            if (!double.IsFinite(raw)) return 0.0;
             if (!percentStacked) return raw;
             double denom = catAbsSums![catIdx];
-            return denom > 1e-12 ? (raw / denom) * 100.0 : 0.0;
+            return denom > 1e-12 ? ((raw * catAbsScales![catIdx]) / denom) * 100.0 : 0.0;
         }
 
         static string GetBarFillColor(ChartSeriesData s, int catIdx) =>
             s.PointColors.TryGetValue(catIdx, out string? ptColor) && !string.IsNullOrEmpty(ptColor) ? ptColor : s.ColorHex;
 
+        double maxAbs = 0;
+        for (int c = 0; c < nCats; c++)
+        {
+            foreach (ChartSeriesData s in seriesList)
+            {
+                double abs = Math.Abs(GetSeriesVal(s, c));
+                if (double.IsFinite(abs) && abs > maxAbs) maxAbs = abs;
+            }
+        }
+
+        double coordScale = maxAbs > 1e150 ? 1.0 / maxAbs : 1.0;
         double maxVal = 0;
         double minVal = 0;
         if (stacked)
@@ -157,7 +189,7 @@ public static class OoxmlChartSvgRenderer
                 double sumNeg = 0;
                 foreach (ChartSeriesData s in seriesList)
                 {
-                    double v = GetSeriesVal(s, c);
+                    double v = GetSeriesVal(s, c) * coordScale;
                     if (v >= 0) sumPos += v; else sumNeg += v;
                 }
                 maxVal = Math.Max(maxVal, sumPos);
@@ -173,17 +205,19 @@ public static class OoxmlChartSvgRenderer
         {
             foreach (ChartSeriesData s in seriesList)
             {
-                foreach (double v in s.Values)
+                foreach (double raw in s.Values)
                 {
+                    if (!double.IsFinite(raw)) continue;
+                    double v = raw * coordScale;
                     if (v > maxVal) maxVal = v;
                     if (v < minVal) minVal = v;
                 }
             }
         }
 
-        if (Math.Abs(maxVal - minVal) < 1e-9)
+        if (!double.IsFinite(maxVal - minVal) || Math.Abs(maxVal - minVal) < 1e-9)
         {
-            maxVal = minVal + 10.0;
+            maxVal = minVal + (coordScale == 1.0 ? 10.0 : 1.0);
         }
 
         double range = maxVal - minVal;
@@ -193,10 +227,10 @@ public static class OoxmlChartSvgRenderer
         {
             for (int t = 0; t <= ticks; t++)
             {
-                double val = minVal + range * t / ticks;
+                double sVal = minVal + range * t / ticks;
                 double x = plotX + plotW * t / ticks;
                 sb.Append(CultureInfo.InvariantCulture, $"<line x1=\"{x:0.#}\" y1=\"{plotY:0.#}\" x2=\"{x:0.#}\" y2=\"{plotY + plotH:0.#}\" stroke=\"#EDEDED\" stroke-width=\"1\"/>");
-                string tickLabel = percentStacked ? string.Create(CultureInfo.InvariantCulture, $"{val:0.#}%") : FormatAxisVal(val);
+                string tickLabel = percentStacked ? string.Create(CultureInfo.InvariantCulture, $"{sVal:0.#}%") : FormatScaledAxisVal(sVal, coordScale, maxAbs);
                 sb.Append(CultureInfo.InvariantCulture, $"<text x=\"{x:0.#}\" y=\"{plotY + plotH + 16:0.#}\" text-anchor=\"middle\" font-size=\"10\" fill=\"#616161\">{tickLabel}</text>");
             }
 
@@ -217,7 +251,7 @@ public static class OoxmlChartSvgRenderer
                     double by = cy + (rowH - bh) / 2.0;
                     foreach (ChartSeriesData s in seriesList)
                     {
-                        double v = GetSeriesVal(s, c);
+                        double v = GetSeriesVal(s, c) * coordScale;
                         double baseVal = v >= 0 ? posAcc : negAcc;
                         double topVal = baseVal + v;
                         if (v >= 0) posAcc = topVal; else negAcc = topVal;
@@ -232,7 +266,7 @@ public static class OoxmlChartSvgRenderer
                     double topPad = rowH * 0.14;
                     for (int si = 0; si < seriesList.Count; si++)
                     {
-                        double v = GetSeriesVal(seriesList[si], c);
+                        double v = GetSeriesVal(seriesList[si], c) * coordScale;
                         double vx = plotX + ((v - minVal) / range) * plotW;
                         double rx = Math.Min(zeroX, vx);
                         double rw = Math.Max(1.0, Math.Abs(vx - zeroX));
@@ -246,9 +280,9 @@ public static class OoxmlChartSvgRenderer
         {
             for (int t = 0; t <= ticks; t++)
             {
-                double val = minVal + range * t / ticks;
+                double sVal = minVal + range * t / ticks;
                 double y = plotY + plotH - (plotH * t / ticks);
-                string tickLabel = percentStacked ? string.Create(CultureInfo.InvariantCulture, $"{val:0.#}%") : FormatAxisVal(val);
+                string tickLabel = percentStacked ? string.Create(CultureInfo.InvariantCulture, $"{sVal:0.#}%") : FormatScaledAxisVal(sVal, coordScale, maxAbs);
                 sb.Append(CultureInfo.InvariantCulture, $"<line x1=\"{plotX:0.#}\" y1=\"{y:0.#}\" x2=\"{plotX + plotW:0.#}\" y2=\"{y:0.#}\" stroke=\"#EDEDED\" stroke-width=\"1\"/>");
                 sb.Append(CultureInfo.InvariantCulture, $"<text x=\"{plotX - 8:0.#}\" y=\"{y + 4:0.#}\" text-anchor=\"end\" font-size=\"10\" fill=\"#616161\">{tickLabel}</text>");
             }
@@ -275,7 +309,7 @@ public static class OoxmlChartSvgRenderer
                         double bx = plotX + c * colW + (colW - bw) / 2.0;
                         foreach (ChartSeriesData s in seriesList)
                         {
-                            double v = GetSeriesVal(s, c);
+                            double v = GetSeriesVal(s, c) * coordScale;
                             double baseVal = v >= 0 ? posAcc : negAcc;
                             double topVal = baseVal + v;
                             if (v >= 0) posAcc = topVal; else negAcc = topVal;
@@ -291,7 +325,7 @@ public static class OoxmlChartSvgRenderer
                         double startX = plotX + c * colW + (colW - groupW) / 2.0;
                         for (int si = 0; si < seriesList.Count; si++)
                         {
-                            double v = GetSeriesVal(seriesList[si], c);
+                            double v = GetSeriesVal(seriesList[si], c) * coordScale;
                             double vy = plotY + plotH - ((v - minVal) / range) * plotH;
                             double ry = Math.Min(zeroY, vy);
                             double rh = Math.Max(1.0, Math.Abs(zeroY - vy));
@@ -308,8 +342,10 @@ public static class OoxmlChartSvgRenderer
                     var pts = new List<(double X, double Y)>(s.Values.Count);
                     for (int c = 0; c < s.Values.Count; c++)
                     {
+                        double raw = s.Values[c];
+                        double v = double.IsFinite(raw) ? raw * coordScale : 0.0;
                         double px = plotX + (c + 0.5) * colW;
-                        double py = plotY + plotH - ((s.Values[c] - minVal) / range) * plotH;
+                        double py = plotY + plotH - ((v - minVal) / range) * plotH;
                         pts.Add((px, py));
                     }
 
@@ -355,14 +391,23 @@ public static class OoxmlChartSvgRenderer
         double outerR = 112;
         double innerR = holePct > 0 ? outerR * holePct / 100.0 : 0;
 
+        double maxPos = 0;
+        for (int i = 0; i < series.Values.Count; i++)
+        {
+            double v = series.Values[i];
+            if (double.IsFinite(v) && v > maxPos) maxPos = v;
+        }
+
+        double radialScale = maxPos > 1e150 ? 1.0 / maxPos : 1.0;
         double total = 0;
         for (int i = 0; i < series.Values.Count; i++)
         {
-            if (series.Values[i] > 0) total += series.Values[i];
+            double v = series.Values[i];
+            if (double.IsFinite(v) && v > 0) total += v * radialScale;
         }
 
         var legendItems = new List<(string Label, string ColorHex)>();
-        if (total <= 0)
+        if (!double.IsFinite(total) || total <= 0)
         {
             sb.Append(CultureInfo.InvariantCulture, $"<circle cx=\"{cx:0.#}\" cy=\"{cy:0.#}\" r=\"{outerR:0.#}\" fill=\"#E0E0E0\"/>");
             return;
@@ -371,7 +416,8 @@ public static class OoxmlChartSvgRenderer
         double angle = -Math.PI / 2.0;
         for (int i = 0; i < series.Values.Count; i++)
         {
-            double val = Math.Max(0, series.Values[i]);
+            double rawVal = series.Values[i];
+            double val = double.IsFinite(rawVal) && rawVal > 0 ? rawVal * radialScale : 0;
             string color = series.PointColors.TryGetValue(i, out string? pc) ? pc : DefaultPalette[i % DefaultPalette.Length];
             string cat = i < categories.Count ? categories[i] : string.Create(CultureInfo.InvariantCulture, $"Slice {i + 1}");
             double pct = val / total * 100.0;
@@ -522,11 +568,50 @@ public static class OoxmlChartSvgRenderer
     private static int ParseIdx(XElement pt) =>
         int.TryParse((string?)pt.Attribute("idx"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) ? idx : 0;
 
-    private static string FormatAxisVal(double val) =>
-        Math.Abs(val) >= 1000 ? val.ToString("#,##0.##", CultureInfo.InvariantCulture) : val.ToString("0.##", CultureInfo.InvariantCulture);
+    private static string FormatScaledAxisVal(double scaledVal, double coordScale, double maxAbs)
+    {
+        if (coordScale == 1.0)
+        {
+            return FormatAxisVal(scaledVal);
+        }
 
-    private static string Truncate(string s, int maxLen) =>
-        s.Length <= maxLen ? s : s[..(maxLen - 1)] + "\u2026";
+        double actual = scaledVal * maxAbs;
+        if (double.IsFinite(actual))
+        {
+            return FormatAxisVal(actual);
+        }
+
+        if (scaledVal == 0)
+        {
+            return "0";
+        }
+
+        double log10 = Math.Log10(Math.Abs(scaledVal)) + Math.Log10(maxAbs);
+        double exp = Math.Floor(log10);
+        double mantissa = Math.Pow(10.0, log10 - exp);
+        return string.Create(CultureInfo.InvariantCulture, $"{(scaledVal < 0 ? "-" : string.Empty)}{mantissa:0.##}E+{exp:0}");
+    }
+
+    private static string FormatAxisVal(double val)
+    {
+        if (!double.IsFinite(val)) return "0";
+        double abs = Math.Abs(val);
+        if (abs >= 1e15) return val.ToString("0.##E+0", CultureInfo.InvariantCulture);
+        return abs >= 1000 ? val.ToString("#,##0.##", CultureInfo.InvariantCulture) : val.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    private static string Truncate(string s, int maxLen)
+    {
+        if (s.Length <= maxLen) return s;
+        if (maxLen <= 1) return "\u2026";
+        int cut = maxLen - 1;
+        if (cut > 0 && char.IsHighSurrogate(s[cut - 1]))
+        {
+            cut--;
+        }
+
+        return s[..cut] + "\u2026";
+    }
 
     private static string BuildEmptySvg(string title) =>
         $"<svg viewBox=\"0 0 640 360\" xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{HtmlExportShared.Encode(title)}\"><rect x=\"1\" y=\"1\" width=\"638\" height=\"358\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"#E0E0E0\"/><text x=\"320\" y=\"180\" text-anchor=\"middle\" font-size=\"14\" fill=\"#616161\">{HtmlExportShared.Encode(title)}</text></svg>";

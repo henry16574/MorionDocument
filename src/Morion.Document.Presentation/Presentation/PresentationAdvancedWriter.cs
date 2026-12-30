@@ -100,9 +100,8 @@ internal static class PresentationAdvancedWriter
 
     private static XElement BuildHlinkElement(string localName, ResolvedActionLink link)
     {
-        var hlink = new XElement(A + localName,
-            new XAttribute(R + "id", link.RelId ?? string.Empty));
-
+        // ECMA-376 CT_Hyperlink / OpenXML SDK requires r:id (empty string for ppaction://hlinkshowjump).
+        var hlink = new XElement(A + localName, new XAttribute(R + "id", link.RelId ?? string.Empty));
         if (!string.IsNullOrEmpty(link.ActionUri))
         {
             hlink.Add(new XAttribute("action", link.ActionUri));
@@ -110,7 +109,7 @@ internal static class PresentationAdvancedWriter
 
         if (!string.IsNullOrEmpty(link.Tooltip))
         {
-            hlink.Add(new XAttribute("tooltip", link.Tooltip));
+            hlink.Add(new XAttribute("tooltip", OoxmlXmlSecurity.StripInvalidXmlChars(link.Tooltip)));
         }
 
         return hlink;
@@ -469,7 +468,7 @@ internal static class PresentationAdvancedWriter
         {
             pPr.Add(new XElement(A + "buClr",
                 PresentationSchemeColorHelper.BuildColorElement(theme.PrimaryColorHex, theme, SchemeColorHint.Accent)));
-            var autoNum = new XElement(A + "buAutoNum", new XAttribute("type", para.AutoNumberScheme));
+            var autoNum = new XElement(A + "buAutoNum", new XAttribute("type", OoxmlXmlSecurity.StripInvalidXmlChars(para.AutoNumberScheme)));
             if (para.AutoNumberStartAt > 1)
             {
                 autoNum.Add(new XAttribute("startAt", para.AutoNumberStartAt.ToString(CultureInfo.InvariantCulture)));
@@ -479,9 +478,11 @@ internal static class PresentationAdvancedWriter
         }
         else if (para.IsBullet)
         {
+            string safeBullet = OoxmlXmlSecurity.StripInvalidXmlChars(para.BulletChar);
+            if (safeBullet.Length == 0) safeBullet = "\u2022";
             pPr.Add(new XElement(A + "buClr",
                 PresentationSchemeColorHelper.BuildColorElement(theme.PrimaryColorHex, theme, SchemeColorHint.Accent)));
-            pPr.Add(new XElement(A + "buChar", new XAttribute("char", para.BulletChar)));
+            pPr.Add(new XElement(A + "buChar", new XAttribute("char", safeBullet)));
         }
 
         PresentationCompletenessXmlWriter.AppendTabStopList(pPr, para.TabStops);
@@ -524,7 +525,7 @@ internal static class PresentationAdvancedWriter
                 PresentationCompletenessXmlWriter.ApplyExtendedRunPr(fldRPr, run.ExtraFormatting);
                 pElem.Add(new XElement(A + "fld",
                     new XAttribute("id", fldId),
-                    new XAttribute("type", run.FieldType),
+                    new XAttribute("type", OoxmlXmlSecurity.StripInvalidXmlChars(run.FieldType)),
                     fldRPr,
                     PresentationElementsWriter.BuildTextElement(clean)));
                 continue;

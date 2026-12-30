@@ -23,7 +23,8 @@ public static partial class SpreadsheetFormulaEvaluator
         EmptyTextComparison = 3,
         NumericComparison = 4,
         BooleanComparison = 5,
-        TextComparison = 6
+        TextComparison = 6,
+        ErrorComparison = 7
     }
 
     internal readonly struct PreparedCriteria
@@ -79,6 +80,16 @@ public static partial class SpreadsheetFormulaEvaluator
                 return new PreparedCriteria(PreparedCriteriaKind.ExactEmpty);
             }
 
+            if (criteria.Kind == FormulaValueKind.Error)
+            {
+                return new PreparedCriteria(
+                    PreparedCriteriaKind.ErrorComparison,
+                    CriteriaCompareOp.Equal,
+                    sourceText: criteria.ErrorCode,
+                    textOffset: 0,
+                    textLength: criteria.ErrorCode.Length);
+            }
+
             string rawStr = criteria.TextValue;
             ReadOnlySpan<char> text = rawStr.AsSpan();
             CriteriaCompareOp op = CriteriaCompareOp.Equal;
@@ -117,7 +128,8 @@ public static partial class SpreadsheetFormulaEvaluator
             }
 
             ReadOnlySpan<char> trimmed = text.Trim();
-            if (double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double rhsNum))
+            if (double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double rhsNum) &&
+                double.IsFinite(rhsNum))
             {
                 return new PreparedCriteria(PreparedCriteriaKind.NumericComparison, op, rhsNumber: rhsNum);
             }
@@ -130,6 +142,18 @@ public static partial class SpreadsheetFormulaEvaluator
             if (trimmed.Equals("FALSE", StringComparison.OrdinalIgnoreCase))
             {
                 return new PreparedCriteria(PreparedCriteriaKind.BooleanComparison, op, rhsBool: false);
+            }
+
+            if (IsExcelErrorLiteral(trimmed))
+            {
+                int leadSpaces = 0;
+                while (leadSpaces < text.Length && char.IsWhiteSpace(text[leadSpaces])) leadSpaces++;
+                return new PreparedCriteria(
+                    PreparedCriteriaKind.ErrorComparison,
+                    op,
+                    sourceText: rawStr,
+                    textOffset: offset + leadSpaces,
+                    textLength: trimmed.Length);
             }
 
             bool hasWildcard = op is CriteriaCompareOp.Equal or CriteriaCompareOp.NotEqual &&
@@ -150,9 +174,22 @@ public static partial class SpreadsheetFormulaEvaluator
                 cellVal = cellVal.AsScalar();
             }
 
+            if (Kind == PreparedCriteriaKind.ErrorComparison)
+            {
+                ReadOnlySpan<char> targetErr = SourceText.AsSpan(TextOffset, TextLength);
+                bool matched = cellVal.IsError &&
+                               cellVal.ErrorCode.AsSpan().Equals(targetErr, StringComparison.OrdinalIgnoreCase);
+                return Op switch
+                {
+                    CriteriaCompareOp.Equal => matched,
+                    CriteriaCompareOp.NotEqual => !matched,
+                    _ => false
+                };
+            }
+
             if (cellVal.IsError)
             {
-                return false;
+                return Op == CriteriaCompareOp.NotEqual;
             }
 
             switch (Kind)
@@ -161,6 +198,7 @@ public static partial class SpreadsheetFormulaEvaluator
                     if (cellVal.Kind == FormulaValueKind.Number) return cellVal.NumberValue == RhsNumber;
                     return cellVal.Kind == FormulaValueKind.Text &&
                            double.TryParse(cellVal.TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double cNum) &&
+                           double.IsFinite(cNum) &&
                            cNum == RhsNumber;
 
                 case PreparedCriteriaKind.ExactBoolean:
@@ -171,9 +209,26 @@ public static partial class SpreadsheetFormulaEvaluator
 
                 case PreparedCriteriaKind.EmptyTextComparison:
                 {
-                    bool isEmpty = cellVal.Kind == FormulaValueKind.Empty ||
-                                   (cellVal.Kind == FormulaValueKind.Text && cellVal.TextValue.Length == 0);
-                    return Op == CriteriaCompareOp.NotEqual ? !isEmpty : (Op == CriteriaCompareOp.Equal && isEmpty);
+                    if (Op is CriteriaCompareOp.Equal or CriteriaCompareOp.NotEqual)
+                    {
+                        bool isEmpty = cellVal.Kind == FormulaValueKind.Empty ||
+                                       (cellVal.Kind == FormulaValueKind.Text && cellVal.TextValue.Length == 0);
+                        return Op == CriteriaCompareOp.NotEqual ? !isEmpty : isEmpty;
+                    }
+
+                    if (cellVal.Kind != FormulaValueKind.Text)
+                    {
+                        return false;
+                    }
+
+                    return Op switch
+                    {
+                        CriteriaCompareOp.Greater => cellVal.TextValue.Length > 0,
+                        CriteriaCompareOp.GreaterEqual => true,
+                        CriteriaCompareOp.Less => false,
+                        CriteriaCompareOp.LessEqual => cellVal.TextValue.Length == 0,
+                        _ => false
+                    };
                 }
 
                 case PreparedCriteriaKind.NumericComparison:
@@ -195,7 +250,8 @@ public static partial class SpreadsheetFormulaEvaluator
 
                     if (Op is CriteriaCompareOp.Equal or CriteriaCompareOp.NotEqual &&
                         cellVal.Kind == FormulaValueKind.Text &&
-                        double.TryParse(cellVal.TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double cellParsedNum))
+                        double.TryParse(cellVal.TextValue.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double cellParsedNum) &&
+                        double.IsFinite(cellParsedNum))
                     {
                         bool eq = cellParsedNum == RhsNumber;
                         return Op == CriteriaCompareOp.Equal ? eq : !eq;
@@ -206,8 +262,22 @@ public static partial class SpreadsheetFormulaEvaluator
 
                 case PreparedCriteriaKind.BooleanComparison:
                 {
-                    bool eq = cellVal.Kind == FormulaValueKind.Boolean && cellVal.BooleanValue == RhsBool;
-                    return Op == CriteriaCompareOp.NotEqual ? !eq : (Op == CriteriaCompareOp.Equal && eq);
+                    if (cellVal.Kind == FormulaValueKind.Boolean)
+                    {
+                        int cmp = cellVal.BooleanValue.CompareTo(RhsBool);
+                        return Op switch
+                        {
+                            CriteriaCompareOp.Equal => cmp == 0,
+                            CriteriaCompareOp.NotEqual => cmp != 0,
+                            CriteriaCompareOp.Greater => cmp > 0,
+                            CriteriaCompareOp.GreaterEqual => cmp >= 0,
+                            CriteriaCompareOp.Less => cmp < 0,
+                            CriteriaCompareOp.LessEqual => cmp <= 0,
+                            _ => false
+                        };
+                    }
+
+                    return Op == CriteriaCompareOp.NotEqual;
                 }
 
                 default:
@@ -238,6 +308,23 @@ public static partial class SpreadsheetFormulaEvaluator
                 }
             }
         }
+        internal static bool IsExcelErrorLiteral(ReadOnlySpan<char> s) =>
+            s.Length >= 4 && s[0] == '#' &&
+            (s.Equals(FormulaValue.NotAvailableError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.DivZeroError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.ValueError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.RefError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.NameError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.NumError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.NullError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.SpillError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.CalcError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.FieldError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.BlockedError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.UnknownError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.ConnectError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.GettingDataError, StringComparison.OrdinalIgnoreCase) ||
+             s.Equals(FormulaValue.CircularRefError, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static bool ExactOrWildcardEquals(FormulaValue candidate, FormulaValue target, bool allowWildcards)

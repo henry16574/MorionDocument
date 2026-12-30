@@ -19,7 +19,55 @@ internal static class HtmlToPdfLayoutCompiler
         PdfPageSize pageSize = ResolvePageSize(opts, styleEngine.PageConfig);
         PdfMargins margins = ResolveMargins(opts, styleEngine.PageConfig);
         double contentW = Math.Max(72.0, pageSize.WidthPt - margins.LeftPt - margins.RightPt);
-        double rootFontPt = opts.DefaultFontSizePt > 1.0 ? opts.DefaultFontSizePt : 10.5;
+        double rootFontPt = double.IsFinite(opts.DefaultFontSizePt) && opts.DefaultFontSizePt > 1.0
+            ? opts.DefaultFontSizePt
+            : 10.5;
+
+        HtmlElementNode? htmlEl = FindElementByTag(root, "html");
+        HtmlElementNode? bodyEl = htmlEl is not null ? FindElementByTag(htmlEl, "body") : FindElementByTag(root, "body");
+        var baseStyle = new HtmlCssComputedStyle
+        {
+            FontSizePt = rootFontPt,
+            FontFamily = opts.DefaultFontFamily
+        };
+        var ancestors = new List<HtmlElementNode>();
+        HtmlCssComputedStyle parentForBody = baseStyle;
+        bool rootHidden = false;
+
+        if (htmlEl is not null)
+        {
+            HtmlCssComputedStyle htmlStyle = styleEngine.ComputeStyle(
+                htmlEl, ancestors, baseStyle, rootFontPt, contentW, opts.DefaultFontFamily);
+            if (double.IsFinite(htmlStyle.FontSizePt) && htmlStyle.FontSizePt > 1.0)
+                rootFontPt = htmlStyle.FontSizePt;
+            if (htmlStyle.Display == HtmlDisplayKind.None)
+                rootHidden = true;
+            parentForBody = htmlStyle;
+            ancestors.Add(htmlEl);
+        }
+
+        HtmlElementNode contentRoot;
+        HtmlCssComputedStyle rootStyle;
+        if (bodyEl is not null)
+        {
+            contentRoot = bodyEl;
+            rootStyle = styleEngine.ComputeStyle(
+                bodyEl, ancestors, parentForBody, rootFontPt, contentW, opts.DefaultFontFamily);
+            if (rootStyle.Display == HtmlDisplayKind.None)
+                rootHidden = true;
+            ancestors.Add(bodyEl);
+        }
+        else if (htmlEl is not null)
+        {
+            contentRoot = htmlEl;
+            rootStyle = parentForBody;
+        }
+        else
+        {
+            contentRoot = root;
+            rootStyle = styleEngine.ComputeStyle(
+                root, ancestors, baseStyle, rootFontPt, contentW, opts.DefaultFontFamily);
+        }
 
         string? htmlTitle = FindTitleText(root);
         string? effectiveTitle = !string.IsNullOrWhiteSpace(opts.Title) ? opts.Title : htmlTitle;
@@ -72,22 +120,16 @@ internal static class HtmlToPdfLayoutCompiler
             builder.WithFooter(f => CompileFragmentIntoContainer(f, ftrRoot, ctx, contentW));
         }
 
-        HtmlElementNode? bodyEl = FindElementByTag(root, "body");
-        HtmlElementNode contentRoot = bodyEl ?? root;
-        var baseStyle = new HtmlCssComputedStyle
-        {
-            FontSizePt = rootFontPt,
-            FontFamily = opts.DefaultFontFamily
-        };
-        var ancestors = new List<HtmlElementNode>();
-        HtmlCssComputedStyle rootStyle = styleEngine.ComputeStyle(
-            contentRoot, ancestors, baseStyle, rootFontPt, contentW, opts.DefaultFontFamily);
-
-        if (!string.IsNullOrWhiteSpace(rootStyle.BackgroundHex))
-            builder.WithBackgroundColor(rootStyle.BackgroundHex);
+        string? pageBg = !string.IsNullOrWhiteSpace(rootStyle.BackgroundHex)
+            ? rootStyle.BackgroundHex
+            : (htmlEl is not null && !string.IsNullOrWhiteSpace(parentForBody.BackgroundHex) ? parentForBody.BackgroundHex : null);
+        if (!string.IsNullOrWhiteSpace(pageBg))
+            builder.WithBackgroundColor(pageBg);
 
         builder.Compose(rootContainer =>
         {
+            if (rootHidden)
+                return;
             rootContainer.Column(col =>
             {
                 CompileNodeListIntoColumn(col, contentRoot.Children, ancestors, rootStyle, ctx, contentW, listOrdered: false, listStart: 1);
@@ -204,6 +246,35 @@ internal static class HtmlToPdfLayoutCompiler
         bool listOrdered,
         int listNumber)
     {
+        if (!style.MarginAutoHorizontal && (style.MarginLeftPt > 0.1 || style.MarginRightPt > 0.1))
+        {
+            double maxHorizontalMargin = Math.Max(0.0, availWidthPt - 24.0);
+            double ml = Math.Min(Math.Max(0.0, style.MarginLeftPt), maxHorizontalMargin);
+            double mr = Math.Min(Math.Max(0.0, style.MarginRightPt), Math.Max(0.0, maxHorizontalMargin - ml));
+            if (ml > 0.1 || mr > 0.1)
+            {
+                double boxedAvailW = Math.Max(24.0, availWidthPt - ml - mr);
+                container.Padding(0.0, mr, 0.0, ml).Column(marginWrap =>
+                {
+                    CompileElementBoxCore(marginWrap.Item(), el, ancestors, style, ctx, boxedAvailW, listOrdered, listNumber);
+                });
+                return;
+            }
+        }
+
+        CompileElementBoxCore(container, el, ancestors, style, ctx, availWidthPt, listOrdered, listNumber);
+    }
+
+    private static void CompileElementBoxCore(
+        PdfLayoutContainer container,
+        HtmlElementNode el,
+        List<HtmlElementNode> ancestors,
+        HtmlCssComputedStyle style,
+        HtmlCompileContext ctx,
+        double availWidthPt,
+        bool listOrdered,
+        int listNumber)
+    {
         if (style.WidthPt.HasValue)
             container.Width(Math.Min(availWidthPt, style.WidthPt.Value));
         if (style.MaxWidthPt.HasValue)
@@ -215,6 +286,8 @@ internal static class HtmlToPdfLayoutCompiler
 
         if (style.MarginAutoHorizontal)
             container.AlignCenter();
+        else if (style.MarginLeftAuto)
+            container.AlignRight();
 
         bool allowAlpha = ctx.Options.PdfAConformance is not (PdfAConformanceLevel.PdfA1b or PdfAConformanceLevel.PdfA1a);
         if (allowAlpha && style.Opacity < 0.995)
@@ -226,7 +299,7 @@ internal static class HtmlToPdfLayoutCompiler
         if (style.BackgroundGradient is { } grad)
         {
             if (grad.IsRadial) container.BackgroundRadialGradient(grad.StartHex, grad.EndHex, grad.Stops);
-            else container.BackgroundLinearGradient(grad.StartHex, grad.EndHex, grad.AngleDegrees, grad.Stops);
+            else container.BackgroundLinearGradient(grad.StartHex, grad.EndHex, grad.AngleDegrees - 90.0, grad.Stops);
         }
         else if (!string.IsNullOrWhiteSpace(style.BackgroundHex))
         {
@@ -686,15 +759,18 @@ internal static class HtmlToPdfLayoutCompiler
     {
         pt = 0.0;
         if (string.IsNullOrWhiteSpace(raw)) return false;
-        return HtmlCssComputedStyle.TryParseLengthPt(raw, 10.5, 10.5, refW, out pt) && pt > 0;
+        return HtmlCssComputedStyle.TryParseLengthPt(raw, 10.5, 10.5, refW, out pt) && double.IsFinite(pt) && pt > 0;
     }
 
     private static PdfPageSize ResolvePageSize(HtmlToPdfOptions opts, HtmlPageConfig cssPage)
     {
         if (opts.PageSize is { } explicitSize)
             return explicitSize;
-        if (cssPage.WidthPt is > 36 && cssPage.HeightPt is > 36)
-            return new PdfPageSize(cssPage.WidthPt.Value, cssPage.HeightPt.Value);
+        if (cssPage.WidthPt is { } cw && cssPage.HeightPt is { } ch &&
+            double.IsFinite(cw) && double.IsFinite(ch) && cw > 36 && ch > 36)
+        {
+            return new PdfPageSize(cw, ch);
+        }
         return PdfPageSize.A4Portrait;
     }
 
@@ -703,12 +779,15 @@ internal static class HtmlToPdfLayoutCompiler
         if (opts.Margins is { } explicitMargins)
             return explicitMargins;
 
+        static double FiniteOrDefault(double? value) =>
+            value is { } v && double.IsFinite(v) && v >= 0.0 ? v : 48.0;
+
         var m = new PdfMargins();
         m.Set(
-            cssPage.MarginTopPt ?? 48.0,
-            cssPage.MarginRightPt ?? 48.0,
-            cssPage.MarginBottomPt ?? 48.0,
-            cssPage.MarginLeftPt ?? 48.0);
+            FiniteOrDefault(cssPage.MarginTopPt),
+            FiniteOrDefault(cssPage.MarginRightPt),
+            FiniteOrDefault(cssPage.MarginBottomPt),
+            FiniteOrDefault(cssPage.MarginLeftPt));
         return m;
     }
 

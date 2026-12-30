@@ -188,7 +188,8 @@ public static partial class PdfToWorkbookConverter
 
     private static List<ExtractedSheetRow> ExtractPageRows(PdfPageLayout layout, PdfToWorkbookOptions options)
     {
-        var allRows = new List<ExtractedSheetRow>();
+        var blocks = new List<(double TopPt, int Order, List<ExtractedSheetRow> Rows)>();
+        int nextBlockOrder = 0;
         var consumedLines = new HashSet<int>();
 
         // 1. Bordered/filled table grids yield exact column/row boundaries and merged spans directly
@@ -217,6 +218,7 @@ public static partial class PdfToWorkbookConverter
 
             if (firstNonEmpty < 0) continue;
 
+            var tableRows = new List<ExtractedSheetRow>(lastNonEmpty - firstNonEmpty + 1);
             bool firstRowWasBanner = false;
             for (int r = firstNonEmpty; r <= lastNonEmpty; r++)
             {
@@ -287,7 +289,12 @@ public static partial class PdfToWorkbookConverter
                     isHeaderCandidate = false;
                 }
 
-                allRows.Add(new ExtractedSheetRow(table.RowEdgesPt[r], cells, isHeaderCandidate, isFullWidthBanner));
+                tableRows.Add(new ExtractedSheetRow(table.RowEdgesPt[r], cells, isHeaderCandidate, isFullWidthBanner));
+            }
+
+            if (tableRows.Count > 0)
+            {
+                blocks.Add((table.RowEdgesPt[firstNonEmpty], nextBlockOrder++, tableRows));
             }
         }
 
@@ -345,11 +352,22 @@ public static partial class PdfToWorkbookConverter
                 }
 
                 bool isHeaderCand = nonEmptyCount >= 2 && boldCount >= (nonEmptyCount + 1) / 2;
-                allRows.Add(new ExtractedSheetRow(row.TopPt, cells, isHeaderCand));
+                blocks.Add((row.TopPt, nextBlockOrder++, [new ExtractedSheetRow(row.TopPt, cells, isHeaderCand)]));
             }
         }
 
-        allRows.Sort(static (a, b) => a.TopPt.CompareTo(b.TopPt));
+        blocks.Sort(static (a, b) =>
+        {
+            int cmp = a.TopPt.CompareTo(b.TopPt);
+            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+        });
+
+        var allRows = new List<ExtractedSheetRow>();
+        foreach ((_, _, List<ExtractedSheetRow> blockRows) in blocks)
+        {
+            allRows.AddRange(blockRows);
+        }
+
         return allRows;
     }
 

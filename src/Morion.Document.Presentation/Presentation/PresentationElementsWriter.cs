@@ -219,7 +219,7 @@ internal static partial class PresentationElementsWriter
                 pPr.Add(new XElement(A + "buClr", PresentationSchemeColorHelper.BuildColorElement(bulletColor, theme, SchemeColorHint.Accent)));
                 if (!string.IsNullOrEmpty(model.Style.AutoNumberScheme))
                 {
-                    var autoNum = new XElement(A + "buAutoNum", new XAttribute("type", model.Style.AutoNumberScheme));
+                    var autoNum = new XElement(A + "buAutoNum", new XAttribute("type", OoxmlXmlSecurity.StripInvalidXmlChars(model.Style.AutoNumberScheme)));
                     if (model.Style.AutoNumberStartAt > 1)
                     {
                         autoNum.Add(new XAttribute("startAt", model.Style.AutoNumberStartAt.ToString(CultureInfo.InvariantCulture)));
@@ -229,7 +229,9 @@ internal static partial class PresentationElementsWriter
                 }
                 else
                 {
-                    pPr.Add(new XElement(A + "buChar", new XAttribute("char", model.Style.BulletChar)));
+                    string safeBullet = OoxmlXmlSecurity.StripInvalidXmlChars(model.Style.BulletChar);
+                    if (safeBullet.Length == 0) safeBullet = "\u2022";
+                    pPr.Add(new XElement(A + "buChar", new XAttribute("char", safeBullet)));
                 }
 
                 var rPr = BuildRunPr(sz, false, false, model.Style.TextColorHex, theme.BodyFontName, theme.EastAsiaFontName, lang: lang, theme: theme, colorHint: SchemeColorHint.Text);
@@ -297,13 +299,28 @@ internal static partial class PresentationElementsWriter
             : model.Style.BorderColorHex;
 
         string? imageFillRelId = null;
+        string? imageFillSvgRelId = null;
         if (!isLine && model.Style.ImageFillBytes is { } fillImgBytes && pkg is not null && !string.IsNullOrEmpty(slidePart))
         {
             OoxmlImageInfo fillInfo = OoxmlImageHelper.Inspect(fillImgBytes);
             mediaCounter++;
-            string path = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.{fillInfo.Extension}");
-            pkg.AddBinaryPart(path, fillImgBytes, fillInfo.Extension, fillInfo.ContentType);
-            imageFillRelId = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.{fillInfo.Extension}"));
+            if (fillInfo.Format == OoxmlImageFormat.Svg)
+            {
+                byte[] pngFallback = DrawingMlBlipHelper.BuildSvgFallbackPng(fillImgBytes, fillInfo.WidthPx, fillInfo.HeightPx);
+                string pngPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.png");
+                pkg.AddBinaryPart(pngPath, pngFallback, "png", "image/png");
+                imageFillRelId = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.png"));
+
+                string svgPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.svg");
+                pkg.AddBinaryPart(svgPath, fillImgBytes, fillInfo.Extension, fillInfo.ContentType);
+                imageFillSvgRelId = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.svg"));
+            }
+            else
+            {
+                string path = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.{fillInfo.Extension}");
+                pkg.AddBinaryPart(path, fillImgBytes, fillInfo.Extension, fillInfo.ContentType);
+                imageFillRelId = pkg.AddRelationship(slidePart, RelImage, string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.{fillInfo.Extension}"));
+            }
         }
 
         SchemeColorHint shapeFillHint = string.IsNullOrEmpty(border) ? SchemeColorHint.Accent : SchemeColorHint.Surface;
@@ -326,7 +343,8 @@ internal static partial class PresentationElementsWriter
             threeD: model.Style.ThreeDOptions,
             imageFillTile: model.Style.ImageFillTileOptions,
             imageFillColorTransforms: model.Style.ImageFillColorTransforms,
-            extendedEffects: model.Style.ExtendedEffectsOptions);
+            extendedEffects: model.Style.ExtendedEffectsOptions,
+            imageFillSvgRelId: imageFillSvgRelId);
 
         string[]? textLines = string.IsNullOrEmpty(model.Style.TextValue)
             ? null
@@ -586,7 +604,8 @@ internal static partial class PresentationElementsWriter
         SlideShape3DOptions? threeD = null,
         DrawingPictureTileOptions? imageFillTile = null,
         DrawingImageColorTransforms? imageFillColorTransforms = null,
-        DrawingExtendedEffectsOptions? extendedEffects = null)
+        DrawingExtendedEffectsOptions? extendedEffects = null,
+        string? imageFillSvgRelId = null)
     {
         var xfrm = new XElement(A + "xfrm");
         if (Math.Abs(rotationDegrees) > 1e-6)
@@ -615,6 +634,7 @@ internal static partial class PresentationElementsWriter
         {
             var blip = new XElement(A + "blip", new XAttribute(R + "embed", imageFillRelId));
             PresentationCompletenessXmlWriter.ApplyImageColorTransforms(blip, imageFillColorTransforms);
+            DrawingMlBlipHelper.AppendSvgBlipExtension(blip, imageFillSvgRelId);
             spPr.Add(new XElement(A + "blipFill",
                 blip,
                 imageFillTile is not null
@@ -632,7 +652,8 @@ internal static partial class PresentationElementsWriter
                     new XElement(A + "srgbClr", new XAttribute("val", hex))));
             }
 
-            double normDeg = ((gradientFill.AngleDegrees % 360.0) + 360.0) % 360.0;
+            double deg = double.IsFinite(gradientFill.AngleDegrees) ? gradientFill.AngleDegrees : 0.0;
+            double normDeg = ((deg % 360.0) + 360.0) % 360.0;
             int ang = (int)Math.Round(normDeg * 60000.0) % 21600000;
             spPr.Add(new XElement(A + "gradFill",
                 gsLst,
@@ -641,7 +662,7 @@ internal static partial class PresentationElementsWriter
         else if (patternFill is not null)
         {
             spPr.Add(new XElement(A + "pattFill",
-                new XAttribute("prst", patternFill.PresetPattern),
+                new XAttribute("prst", OoxmlXmlSecurity.StripInvalidXmlChars(patternFill.PresetPattern)),
                 new XElement(A + "fgClr", new XElement(A + "srgbClr", new XAttribute("val", patternFill.ForegroundHex))),
                 new XElement(A + "bgClr", new XElement(A + "srgbClr", new XAttribute("val", patternFill.BackgroundHex)))));
         }
@@ -807,8 +828,10 @@ internal static partial class PresentationElementsWriter
         PresentationAdvancedWriter.ResolvedActionLink? clickLink = null,
         PresentationAdvancedWriter.ResolvedActionLink? hoverLink = null)
     {
+        string safeLang = OoxmlXmlSecurity.StripInvalidXmlChars(lang);
+        if (string.IsNullOrWhiteSpace(safeLang)) safeLang = "en-US";
         var rPr = new XElement(A + "rPr",
-            new XAttribute("lang", lang),
+            new XAttribute("lang", safeLang),
             new XAttribute("sz", sz));
         if (bold) rPr.Add(new XAttribute("b", "1"));
         if (italic) rPr.Add(new XAttribute("i", "1"));
@@ -825,9 +848,9 @@ internal static partial class PresentationElementsWriter
 
         rPr.Add(new XElement(A + "solidFill",
             PresentationSchemeColorHelper.BuildColorElement(colorHex, theme, colorHint)));
-        rPr.Add(new XElement(A + "latin", new XAttribute("typeface", resolvedLatin)));
-        rPr.Add(new XElement(A + "ea", new XAttribute("typeface", resolvedEa)));
-        rPr.Add(new XElement(A + "cs", new XAttribute("typeface", resolvedCs)));
+        rPr.Add(new XElement(A + "latin", new XAttribute("typeface", OoxmlXmlSecurity.StripInvalidXmlChars(resolvedLatin))));
+        rPr.Add(new XElement(A + "ea", new XAttribute("typeface", OoxmlXmlSecurity.StripInvalidXmlChars(resolvedEa))));
+        rPr.Add(new XElement(A + "cs", new XAttribute("typeface", OoxmlXmlSecurity.StripInvalidXmlChars(resolvedCs))));
 
         if (clickLink.HasValue)
         {

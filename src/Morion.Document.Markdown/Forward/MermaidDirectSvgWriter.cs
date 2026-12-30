@@ -233,6 +233,11 @@ internal static partial class MermaidDirectSvgWriter
 
     public static void AppendSvg(StringBuilder sb, MermaidLayoutDiagram layout, bool useCssVariables)
     {
+        if (layout is null || !layout.IsValidSemanticContract(out _))
+        {
+            layout = MermaidLayoutEngine.CreateUnknownFallback(layout?.FallbackRawText, layout?.Title, MermaidLayoutOptions.Default);
+        }
+
         string bgColor = ResolveColor(TokenBg, TokenBg, useCssVariables);
         string textColor = ResolveColor(TokenText, TokenText, useCssVariables);
 
@@ -759,15 +764,28 @@ internal static partial class MermaidDirectSvgWriter
                 AppendNumericCharEntity(sb, c);
                 segmentStart = i + 1;
             }
-            else if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+            else if (char.IsHighSurrogate(c))
             {
                 if (i > segmentStart)
                 {
                     sb.Append(value.Slice(segmentStart, i - segmentStart));
                 }
 
-                AppendNumericCharEntity(sb, char.ConvertToUtf32(c, value[i + 1]));
-                i++;
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    AppendNumericCharEntity(sb, char.ConvertToUtf32(c, value[i + 1]));
+                    i++;
+                }
+
+                segmentStart = i + 1;
+            }
+            else if (char.IsLowSurrogate(c) || c is '\uFFFE' or '\uFFFF')
+            {
+                if (i > segmentStart)
+                {
+                    sb.Append(value.Slice(segmentStart, i - segmentStart));
+                }
+
                 segmentStart = i + 1;
             }
         }

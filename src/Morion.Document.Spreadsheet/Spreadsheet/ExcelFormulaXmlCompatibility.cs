@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Xml.Linq;
 using Morion.Document.Templates;
 
@@ -13,7 +13,7 @@ namespace Morion.Document.Spreadsheet;
 /// (<c>_xlfn.</c> / <c>_xlfn._xlws.</c> / <c>_xlpm.</c> prefixes), dynamic array metadata (<c>xl/metadata.xml</c>),
 /// external workbook reference detection, and <c>xl/calcChain.xml</c> invalidation.
 /// </summary>
-public static class ExcelFormulaXmlCompatibility
+public static partial class ExcelFormulaXmlCompatibility
 {
     internal const string MetadataPartPath = "xl/metadata.xml";
     internal const string CalcChainPartPath = "xl/calcChain.xml";
@@ -180,7 +180,6 @@ public static class ExcelFormulaXmlCompatibility
                     if (!HasKnownXmlPrefix(ident) && (xlwsLookup.Contains(ident) || xlfnLookup.Contains(ident)))
                     {
                         needsRewrite = true;
-                        break;
                     }
                 }
 
@@ -347,41 +346,11 @@ public static class ExcelFormulaXmlCompatibility
     /// </summary>
     public static XDocument BuildDynamicArrayMetadataXml()
     {
-        var root = new XElement(S + "metadata",
-            new XAttribute(XNamespace.Xmlns + "xda", Xda.NamespaceName),
-            new XElement(S + "metadataTypes",
-                new XAttribute("count", "1"),
-                new XElement(S + "metadataType",
-                    new XAttribute("name", "XLDAPR"),
-                    new XAttribute("minSupportedVersion", "120000"),
-                    new XAttribute("copy", "1"),
-                    new XAttribute("pasteAll", "1"),
-                    new XAttribute("pasteValues", "1"),
-                    new XAttribute("merge", "1"),
-                    new XAttribute("splitFirst", "1"),
-                    new XAttribute("rowColShift", "1"),
-                    new XAttribute("clearFormats", "1"),
-                    new XAttribute("clearComments", "1"),
-                    new XAttribute("assign", "1"),
-                    new XAttribute("coerce", "1"),
-                    new XAttribute("cellMeta", "1"))),
-            new XElement(S + "futureMetadata",
-                new XAttribute("name", "XLDAPR"),
-                new XAttribute("count", "1"),
-                new XElement(S + "bk",
-                    new XElement(S + "extLst",
-                        new XElement(S + "ext",
-                            new XAttribute("uri", DynamicArrayExtUri),
-                            new XElement(Xda + "dynamicArrayProperties",
-                                new XAttribute("fDynamic", "1"),
-                                new XAttribute("fCollapsed", "0")))))),
-            new XElement(S + "cellMetadata",
-                new XAttribute("count", "1"),
-                new XElement(S + "bk",
-                    new XElement(S + "rc",
-                        new XAttribute("t", "1"),
-                        new XAttribute("v", "0")))));
-
+        var root = new XElement(S + "metadata", new XAttribute(XNamespace.Xmlns + "xda", Xda.NamespaceName));
+        bool mutated = false;
+        int typeIdx = EnsureMetadataType(root, S, "XLDAPR", isCellMeta: true, ref mutated);
+        int futureIdx = EnsureFutureBlock(EnsureFutureMetadata(root, S, "XLDAPR", ref mutated), S, isRichValue: false, rvIdx0Based: 0, ref mutated);
+        EnsureMetadataBlock(root, S, "cellMetadata", typeIdx, futureIdx, ref mutated);
         return new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
     }
 
@@ -404,463 +373,190 @@ public static class ExcelFormulaXmlCompatibility
                     (!string.IsNullOrEmpty(type) && type.EndsWith("/calcChain", StringComparison.OrdinalIgnoreCase)) ||
                     (!string.IsNullOrEmpty(target) &&
                      string.Equals(OoxmlPackageValidator.ResolveTargetPath("xl", target), CalcChainPartPath, StringComparison.OrdinalIgnoreCase));
-                if (isCalcChain)
-                {
-                    rel.Remove();
-                }
+                if (isCalcChain) rel.Remove();
             }
         }
     }
 
-    internal static void EnsureDynamicArrayMetadataPart(TemplatePackage package)
+    internal static int EnsureDynamicArrayMetadataPart(TemplatePackage package)
     {
         ArgumentNullException.ThrowIfNull(package);
         if (!package.XmlParts.TryGetValue(MetadataPartPath, out XDocument? existingDoc) || existingDoc.Root is null)
         {
             package.XmlParts[MetadataPartPath] = BuildDynamicArrayMetadataXml();
-        }
-        else
-        {
-            bool hasXldapr = existingDoc.Root.Descendants()
-                .Any(e => e.Name.LocalName == "metadataType" &&
-                          string.Equals((string?)e.Attribute("name"), "XLDAPR", StringComparison.OrdinalIgnoreCase));
-            if (!hasXldapr)
-            {
-                XElement? valMeta = existingDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "valueMetadata");
-                int rvCount = valMeta is not null
-                    ? valMeta.Elements().Count(e => e.Name.LocalName == "bk")
-                    : 0;
-                XNamespace s = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-                package.XmlParts[MetadataPartPath] = SpreadsheetRichDataXmlWriter.BuildCombinedMetadataXml(
-                    hasDynamicArray: true,
-                    richValueRecordCount: rvCount,
-                    s);
-                package.MarkDirty(MetadataPartPath);
-            }
+            EnsureMetadataPackageWiring(package, markDirty: true);
+            return 1;
         }
 
+        return EnsureMetadataEntryCore(package, existingDoc.Root, isRichValue: false, rvIdx0Based: 0, forceDirty: false);
+    }
+
+    internal static int AppendRichValueMetadataEntry(TemplatePackage package, int richValueIndex0Based)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (!package.XmlParts.TryGetValue(MetadataPartPath, out XDocument? existingDoc) || existingDoc.Root is null)
+        {
+            existingDoc = new XDocument(
+                new XDeclaration("1.0", "utf-8", "yes"),
+                new XElement(S + "metadata",
+                    new XAttribute(XNamespace.Xmlns + "x", S.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "xlrd", SpreadsheetRichDataXmlWriter.Xlrd.NamespaceName)));
+            package.XmlParts[MetadataPartPath] = existingDoc;
+        }
+
+        return EnsureMetadataEntryCore(package, existingDoc.Root!, isRichValue: true, rvIdx0Based: richValueIndex0Based, forceDirty: true);
+    }
+
+    private static int EnsureMetadataEntryCore(TemplatePackage package, XElement root, bool isRichValue, int rvIdx0Based, bool forceDirty)
+    {
+        XNamespace s = root.Name.Namespace == XNamespace.None ? S : root.Name.Namespace;
+        string prefix = isRichValue ? "xlrd" : "xda";
+        XNamespace extNs = isRichValue ? SpreadsheetRichDataXmlWriter.Xlrd : Xda;
+        string typeName = isRichValue ? "XLRICHVALUE" : "XLDAPR";
+        string blockContainer = isRichValue ? "valueMetadata" : "cellMetadata";
+
+        bool mutated = forceDirty;
+        if (root.GetPrefixOfNamespace(extNs) is null && root.Attribute(XNamespace.Xmlns + prefix) is null)
+        {
+            root.Add(new XAttribute(XNamespace.Xmlns + prefix, extNs.NamespaceName));
+            mutated = true;
+        }
+
+        int typeIdx = EnsureMetadataType(root, s, typeName, isCellMeta: !isRichValue, ref mutated);
+        XElement futureEl = EnsureFutureMetadata(root, s, typeName, ref mutated);
+        int futureIdx = EnsureFutureBlock(futureEl, s, isRichValue, rvIdx0Based, ref mutated);
+        int metaIdx = EnsureMetadataBlock(root, s, blockContainer, typeIdx, futureIdx, ref mutated);
+        EnsureMetadataPackageWiring(package, markDirty: mutated);
+        return metaIdx;
+    }
+
+    private static void EnsureMetadataPackageWiring(TemplatePackage package, bool markDirty)
+    {
+        if (markDirty) package.MarkDirty(MetadataPartPath);
         package.SetOverrideContentType(MetadataPartPath, MetadataContentType);
         XDocument wbRels = package.GetOrCreateRels("xl/workbook.xml");
         bool hasRel = wbRels.Descendants().Any(e =>
             e.Name.LocalName == "Relationship" &&
             (string.Equals((string?)e.Attribute("Type"), RelSheetMetadata, StringComparison.OrdinalIgnoreCase) ||
              string.Equals((string?)e.Attribute("Target"), "metadata.xml", StringComparison.OrdinalIgnoreCase)));
-        if (!hasRel)
-        {
-            package.AddRelationship("xl/workbook.xml", RelSheetMetadata, "metadata.xml");
-        }
+        if (!hasRel) package.AddRelationship("xl/workbook.xml", RelSheetMetadata, "metadata.xml");
     }
 
-    private static string RewriteFunctionPrefixesOnly(
-        string formula,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlwsLookup,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlfnLookup)
+    private static int EnsureMetadataType(XElement root, XNamespace s, string typeName, bool isCellMeta, ref bool mutated)
     {
-        ReadOnlySpan<char> span = formula.AsSpan();
-        var sb = new StringBuilder(formula.Length + 24);
-        int lastCopied = 0;
-        int i = 0;
-
-        while (i < span.Length)
+        XElement? typesEl = root.Elements().FirstOrDefault(e => e.Name.LocalName == "metadataTypes");
+        if (typesEl is null)
         {
-            char c = span[i];
-            if (c == '"') { i = SkipStringLiteral(span, i); continue; }
-            if (c == '\'') { i = SkipQuotedSheetName(span, i); continue; }
-            if (c == '[') { i = SkipBracketedSegment(span, i); continue; }
-
-            if (IsIdentifierStart(c))
-            {
-                int start = i;
-                i++;
-                while (i < span.Length && IsIdentifierPart(span[i])) i++;
-
-                int nextNonSpace = SkipSpaces(span, i);
-                if (nextNonSpace < span.Length && span[nextNonSpace] == '(' && !IsPrecededByMemberOrSheet(span, start))
-                {
-                    ReadOnlySpan<char> ident = span[start..i];
-                    if (!HasKnownXmlPrefix(ident))
-                    {
-                        string? prefix = xlwsLookup.Contains(ident)
-                            ? "_xlfn._xlws."
-                            : (xlfnLookup.Contains(ident) ? "_xlfn." : null);
-                        if (prefix is not null)
-                        {
-                            sb.Append(span[lastCopied..start]);
-                            sb.Append(prefix);
-                            sb.Append(ident);
-                            lastCopied = i;
-                        }
-                    }
-                }
-
-                continue;
-            }
-
-            i++;
+            typesEl = new XElement(s + "metadataTypes", new XAttribute("count", "0"));
+            InsertMetadataChildInOrder(root, typesEl);
+            mutated = true;
         }
 
-        if (lastCopied == 0)
+        int idx = 0;
+        foreach (XElement mt in typesEl.Elements().Where(e => e.Name.LocalName == "metadataType"))
         {
-            return formula;
+            idx++;
+            if (string.Equals((string?)mt.Attribute("name"), typeName, StringComparison.OrdinalIgnoreCase)) return idx;
         }
 
-        sb.Append(span[lastCopied..]);
-        return sb.ToString();
+        var added = new XElement(s + "metadataType",
+            new XAttribute("name", typeName), new XAttribute("minSupportedVersion", "120000"),
+            new XAttribute("copy", "1"), new XAttribute("pasteAll", "1"), new XAttribute("pasteValues", "1"),
+            new XAttribute("merge", "1"), new XAttribute("splitFirst", "1"), new XAttribute("rowColShift", "1"),
+            new XAttribute("clearFormats", "1"), new XAttribute("clearComments", "1"),
+            new XAttribute("assign", "1"), new XAttribute("coerce", "1"));
+        if (isCellMeta) added.Add(new XAttribute("cellMeta", "1"));
+        typesEl.Add(added);
+        typesEl.SetAttributeValue("count", (idx + 1).ToString(CultureInfo.InvariantCulture));
+        mutated = true;
+        return idx + 1;
     }
 
-    private static string RewriteWithLexicalParams(
-        string formula,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlwsLookup,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlfnLookup)
+    private static XElement EnsureFutureMetadata(XElement root, XNamespace s, string name, ref bool mutated)
     {
-        ReadOnlySpan<char> span = formula.AsSpan();
-        var sb = new StringBuilder(formula.Length + 48);
-        var scopeStack = new List<HashSet<string>>(4);
-        RewriteSlice(span, 0, span.Length, sb, scopeStack, xlwsLookup, xlfnLookup);
-        string rewritten = sb.ToString();
-        return string.Equals(rewritten, formula, StringComparison.Ordinal) ? formula : rewritten;
+        XElement? existing = root.Elements().FirstOrDefault(e =>
+            e.Name.LocalName == "futureMetadata" &&
+            string.Equals((string?)e.Attribute("name"), name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) return existing;
+        var created = new XElement(s + "futureMetadata", new XAttribute("name", name), new XAttribute("count", "0"));
+        InsertMetadataChildInOrder(root, created);
+        mutated = true;
+        return created;
     }
 
-    private static void RewriteSlice(
-        ReadOnlySpan<char> span,
-        int startIndex,
-        int endIndex,
-        StringBuilder sb,
-        List<HashSet<string>> scopeStack,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlwsLookup,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlfnLookup)
+    private static int EnsureFutureBlock(XElement futureEl, XNamespace s, bool isRichValue, int rvIdx0Based, ref bool mutated)
     {
-        int i = startIndex;
-        while (i < endIndex)
+        int idx = 0;
+        foreach (XElement bk in futureEl.Elements().Where(e => e.Name.LocalName == "bk"))
         {
-            char c = span[i];
-            if (c == '"')
+            if (isRichValue)
             {
-                int next = Math.Min(endIndex, SkipStringLiteral(span, i));
-                sb.Append(span[i..next]);
-                i = next;
-                continue;
+                XElement? rvb = bk.Descendants().FirstOrDefault(e => e.Name.LocalName == "rvb");
+                if (rvb is not null &&
+                    int.TryParse((string?)rvb.Attribute("i"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) &&
+                    parsed == rvIdx0Based) return idx;
             }
-
-            if (c == '\'')
+            else
             {
-                int next = Math.Min(endIndex, SkipQuotedSheetName(span, i));
-                sb.Append(span[i..next]);
-                i = next;
-                continue;
+                XElement? dap = bk.Descendants().FirstOrDefault(e => e.Name.LocalName == "dynamicArrayProperties");
+                if (dap is not null &&
+                    ((string?)dap.Attribute("fDynamic") is "1" or "true") &&
+                    ((string?)dap.Attribute("fCollapsed") is null or "0" or "false")) return idx;
             }
-
-            if (c == '[')
-            {
-                int next = Math.Min(endIndex, SkipBracketedSegment(span, i));
-                sb.Append(span[i..next]);
-                i = next;
-                continue;
-            }
-
-            if (IsIdentifierStart(c))
-            {
-                int identStart = i;
-                i++;
-                while (i < endIndex && IsIdentifierPart(span[i])) i++;
-                ReadOnlySpan<char> ident = span[identStart..i];
-
-                int nextNonSpace = SkipSpaces(span[..endIndex], i);
-                bool isCall = nextNonSpace < endIndex && span[nextNonSpace] == '(';
-                bool precededByMemberOrSheet = IsPrecededByMemberOrSheet(span, identStart);
-
-                if (isCall && !precededByMemberOrSheet)
-                {
-                    ReadOnlySpan<char> bare = StripKnownXmlPrefixes(ident);
-                    bool isLet = bare.Equals("LET", StringComparison.OrdinalIgnoreCase);
-                    bool isLambda = bare.Equals("LAMBDA", StringComparison.OrdinalIgnoreCase);
-                    if ((isLet || isLambda) && TryFindMatchingCloseParen(span, nextNonSpace, endIndex, out int closeParen))
-                    {
-                        if (!HasKnownXmlPrefix(ident))
-                        {
-                            sb.Append("_xlfn.");
-                        }
-
-                        sb.Append(ident);
-                        sb.Append(span[i..(nextNonSpace + 1)]);
-                        RewriteLetOrLambdaArgs(span, nextNonSpace + 1, closeParen, isLet, sb, scopeStack, xlwsLookup, xlfnLookup);
-                        sb.Append(')');
-                        i = closeParen + 1;
-                        continue;
-                    }
-
-                    if (!HasKnownXmlPrefix(ident))
-                    {
-                        if (IsInLexicalScope(ident, scopeStack))
-                        {
-                            sb.Append("_xlpm.");
-                            sb.Append(ident);
-                            continue;
-                        }
-
-                        if (xlwsLookup.Contains(ident))
-                        {
-                            sb.Append("_xlfn._xlws.");
-                            sb.Append(ident);
-                            continue;
-                        }
-
-                        if (xlfnLookup.Contains(ident))
-                        {
-                            sb.Append("_xlfn.");
-                            sb.Append(ident);
-                            continue;
-                        }
-                    }
-
-                    sb.Append(ident);
-                    continue;
-                }
-
-                if (!precededByMemberOrSheet &&
-                    !HasKnownXmlPrefix(ident) &&
-                    IsInLexicalScope(ident, scopeStack))
-                {
-                    sb.Append("_xlpm.");
-                }
-
-                sb.Append(ident);
-                continue;
-            }
-
-            sb.Append(c);
-            i++;
+            idx++;
         }
+
+        XElement payload = isRichValue
+            ? new XElement(s + "ext", new XAttribute("uri", SpreadsheetRichDataXmlWriter.RichValueExtUri),
+                new XElement(SpreadsheetRichDataXmlWriter.Xlrd + "rvb", new XAttribute("i", rvIdx0Based.ToString(CultureInfo.InvariantCulture))))
+            : new XElement(s + "ext", new XAttribute("uri", DynamicArrayExtUri),
+                new XElement(Xda + "dynamicArrayProperties", new XAttribute("fDynamic", "1"), new XAttribute("fCollapsed", "0")));
+        futureEl.Add(new XElement(s + "bk", new XElement(s + "extLst", payload)));
+        futureEl.SetAttributeValue("count", (idx + 1).ToString(CultureInfo.InvariantCulture));
+        mutated = true;
+        return idx;
     }
 
-    private static void RewriteLetOrLambdaArgs(
-        ReadOnlySpan<char> span,
-        int argsStart,
-        int argsEnd,
-        bool isLet,
-        StringBuilder sb,
-        List<HashSet<string>> scopeStack,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlwsLookup,
-        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> xlfnLookup)
+    private static int EnsureMetadataBlock(XElement root, XNamespace s, string containerName, int typeIdx, int futureIdx, ref bool mutated)
     {
-        List<(int Start, int End)> argRanges = SplitTopLevelArgs(span, argsStart, argsEnd);
-        var localScope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        scopeStack.Add(localScope);
-        try
+        XElement? container = root.Elements().FirstOrDefault(e => e.Name.LocalName == containerName);
+        if (container is null)
         {
-            for (int a = 0; a < argRanges.Count; a++)
-            {
-                if (a > 0) sb.Append(',');
-                (int aStart, int aEnd) = argRanges[a];
-                bool isParamDecl = isLet
-                    ? (a % 2 == 0 && a + 1 < argRanges.Count)
-                    : (a + 1 < argRanges.Count);
-
-                if (isParamDecl)
-                {
-                    int trimStart = aStart;
-                    while (trimStart < aEnd && char.IsWhiteSpace(span[trimStart])) trimStart++;
-                    int trimEnd = aEnd;
-                    while (trimEnd > trimStart && char.IsWhiteSpace(span[trimEnd - 1])) trimEnd--;
-                    ReadOnlySpan<char> paramTok = span[trimStart..trimEnd];
-                    if (paramTok.Length > 0 && IsValidSimpleParamToken(paramTok))
-                    {
-                        sb.Append(span[aStart..trimStart]);
-                        ReadOnlySpan<char> bareParam = StripKnownXmlPrefixes(paramTok);
-                        localScope.Add(bareParam.ToString());
-                        if (!paramTok.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase))
-                        {
-                            sb.Append("_xlpm.");
-                        }
-
-                        sb.Append(paramTok);
-                        sb.Append(span[trimEnd..aEnd]);
-                        continue;
-                    }
-                }
-
-                RewriteSlice(span, aStart, aEnd, sb, scopeStack, xlwsLookup, xlfnLookup);
-            }
+            container = new XElement(s + containerName, new XAttribute("count", "0"));
+            InsertMetadataChildInOrder(root, container);
+            mutated = true;
         }
-        finally
+
+        int idx = 0;
+        foreach (XElement bk in container.Elements().Where(e => e.Name.LocalName == "bk"))
         {
-            scopeStack.RemoveAt(scopeStack.Count - 1);
+            idx++;
+            List<XElement> rcs = bk.Elements().Where(e => e.Name.LocalName == "rc").ToList();
+            if (rcs.Count == 1 &&
+                int.TryParse((string?)rcs[0].Attribute("t"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int t) &&
+                int.TryParse((string?)rcs[0].Attribute("v"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) &&
+                t == typeIdx && v == futureIdx) return idx;
         }
+
+        container.Add(new XElement(s + "bk",
+            new XElement(s + "rc",
+                new XAttribute("t", typeIdx.ToString(CultureInfo.InvariantCulture)),
+                new XAttribute("v", futureIdx.ToString(CultureInfo.InvariantCulture)))));
+        container.SetAttributeValue("count", (idx + 1).ToString(CultureInfo.InvariantCulture));
+        mutated = true;
+        return idx + 1;
     }
 
-    private static List<(int Start, int End)> SplitTopLevelArgs(ReadOnlySpan<char> span, int start, int end)
+    private static void InsertMetadataChildInOrder(XElement root, XElement child)
     {
-        var result = new List<(int Start, int End)>(4);
-        int parenDepth = 0;
-        int braceDepth = 0;
-        int segStart = start;
-        int i = start;
-        while (i < end)
+        static int Order(string localName) => localName switch
         {
-            char c = span[i];
-            if (c == '"') { i = Math.Min(end, SkipStringLiteral(span, i)); continue; }
-            if (c == '\'') { i = Math.Min(end, SkipQuotedSheetName(span, i)); continue; }
-            if (c == '[') { i = Math.Min(end, SkipBracketedSegment(span, i)); continue; }
-
-            if (c == '(') parenDepth++;
-            else if (c == ')' && parenDepth > 0) parenDepth--;
-            else if (c == '{') braceDepth++;
-            else if (c == '}' && braceDepth > 0) braceDepth--;
-            else if (c == ',' && parenDepth == 0 && braceDepth == 0)
-            {
-                result.Add((segStart, i));
-                segStart = i + 1;
-            }
-
-            i++;
-        }
-
-        result.Add((segStart, end));
-        return result;
-    }
-
-    private static bool TryFindMatchingCloseParen(ReadOnlySpan<char> span, int openParenIndex, int limit, out int closeParenIndex)
-    {
-        int depth = 0;
-        int i = openParenIndex;
-        while (i < limit)
-        {
-            char c = span[i];
-            if (c == '"') { i = Math.Min(limit, SkipStringLiteral(span, i)); continue; }
-            if (c == '\'') { i = Math.Min(limit, SkipQuotedSheetName(span, i)); continue; }
-            if (c == '[') { i = Math.Min(limit, SkipBracketedSegment(span, i)); continue; }
-
-            if (c == '(') depth++;
-            else if (c == ')')
-            {
-                depth--;
-                if (depth == 0)
-                {
-                    closeParenIndex = i;
-                    return true;
-                }
-            }
-
-            i++;
-        }
-
-        closeParenIndex = -1;
-        return false;
-    }
-
-    private static bool IsInLexicalScope(ReadOnlySpan<char> ident, List<HashSet<string>> scopeStack)
-    {
-        if (scopeStack.Count == 0) return false;
-        string name = ident.ToString();
-        for (int i = scopeStack.Count - 1; i >= 0; i--)
-        {
-            if (scopeStack[i].Contains(name))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsValidSimpleParamToken(ReadOnlySpan<char> tok)
-    {
-        if (tok.IsEmpty || !IsIdentifierStart(tok[0])) return false;
-        for (int i = 1; i < tok.Length; i++)
-        {
-            if (!IsIdentifierPart(tok[i])) return false;
-        }
-        return true;
-    }
-
-    private static bool HasKnownXmlPrefix(ReadOnlySpan<char> ident) =>
-        ident.StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ||
-        ident.StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase) ||
-        ident.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase);
-
-    private static ReadOnlySpan<char> StripKnownXmlPrefixes(ReadOnlySpan<char> ident)
-    {
-        while (true)
-        {
-            if (ident.StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase)) ident = ident[6..];
-            else if (ident.StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase)) ident = ident[6..];
-            else if (ident.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase)) ident = ident[6..];
-            else break;
-        }
-
-        return ident;
-    }
-
-    private static bool IsPrecededByMemberOrSheet(ReadOnlySpan<char> span, int start) =>
-        start > 0 && (span[start - 1] == '!' || span[start - 1] == '.');
-
-    private static bool IsIdentifierStart(char c) => char.IsAsciiLetter(c) || c == '_';
-
-    private static bool IsIdentifierPart(char c) => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '.';
-
-    private static int SkipSpaces(ReadOnlySpan<char> span, int index)
-    {
-        while (index < span.Length && span[index] == ' ') index++;
-        return index;
-    }
-
-    private static int SkipStringLiteral(ReadOnlySpan<char> span, int index)
-    {
-        index++; // opening '"'
-        while (index < span.Length)
-        {
-            if (span[index] == '"')
-            {
-                if (index + 1 < span.Length && span[index + 1] == '"')
-                {
-                    index += 2;
-                    continue;
-                }
-                return index + 1;
-            }
-            index++;
-        }
-        return span.Length;
-    }
-
-    private static int SkipQuotedSheetName(ReadOnlySpan<char> span, int index)
-    {
-        index++; // opening '\''
-        while (index < span.Length)
-        {
-            if (span[index] == '\'')
-            {
-                if (index + 1 < span.Length && span[index + 1] == '\'')
-                {
-                    index += 2;
-                    continue;
-                }
-                return index + 1;
-            }
-            index++;
-        }
-        return span.Length;
-    }
-
-    private static int SkipBracketedSegment(ReadOnlySpan<char> span, int index)
-    {
-        int depth = 0;
-        while (index < span.Length)
-        {
-            char ch = span[index];
-            if (ch == '\'' && index + 1 < span.Length)
-            {
-                index += 2;
-                continue;
-            }
-            if (ch == '[') depth++;
-            else if (ch == ']')
-            {
-                depth--;
-                if (depth == 0) return index + 1;
-            }
-            index++;
-        }
-        return span.Length;
+            "metadataTypes" => 0, "metadataStrings" => 1, "mdxMetadata" => 2,
+            "futureMetadata" => 3, "cellMetadata" => 4, "valueMetadata" => 5, "extLst" => 6, _ => 7
+        };
+        int targetOrder = Order(child.Name.LocalName);
+        XElement? after = root.Elements().FirstOrDefault(e => Order(e.Name.LocalName) > targetOrder);
+        if (after is not null) after.AddBeforeSelf(child);
+        else root.Add(child);
     }
 }

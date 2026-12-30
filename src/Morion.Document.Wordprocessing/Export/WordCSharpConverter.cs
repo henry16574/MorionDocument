@@ -89,7 +89,7 @@ internal static class WordCSharpConverter
 
     private static void EmitPageSetup(StringBuilder sb, XElement body, SortedSet<string> extraUsings)
     {
-        XElement? sectPr = body.Descendants(W + "sectPr").LastOrDefault();
+        XElement? sectPr = EnumerateLiveSectionProperties(body).LastOrDefault();
         if (sectPr is null) return;
 
         var calls = new List<string>();
@@ -97,6 +97,7 @@ internal static class WordCSharpConverter
         if (pgSz is not null &&
             double.TryParse((string?)pgSz.Attribute(W + "w"), NumberStyles.Float, CultureInfo.InvariantCulture, out double wTwips) &&
             double.TryParse((string?)pgSz.Attribute(W + "h"), NumberStyles.Float, CultureInfo.InvariantCulture, out double hTwips) &&
+            double.IsFinite(wTwips) && double.IsFinite(hTwips) &&
             wTwips > 0 && hTwips > 0)
         {
             double wIn = wTwips / 1440.0;
@@ -113,10 +114,11 @@ internal static class WordCSharpConverter
             double.TryParse((string?)pgMar.Attribute(W + "top"), NumberStyles.Float, CultureInfo.InvariantCulture, out double top) &&
             double.TryParse((string?)pgMar.Attribute(W + "right"), NumberStyles.Float, CultureInfo.InvariantCulture, out double right) &&
             double.TryParse((string?)pgMar.Attribute(W + "bottom"), NumberStyles.Float, CultureInfo.InvariantCulture, out double bottom) &&
-            double.TryParse((string?)pgMar.Attribute(W + "left"), NumberStyles.Float, CultureInfo.InvariantCulture, out double left))
+            double.TryParse((string?)pgMar.Attribute(W + "left"), NumberStyles.Float, CultureInfo.InvariantCulture, out double left) &&
+            double.IsFinite(top) && double.IsFinite(right) && double.IsFinite(bottom) && double.IsFinite(left))
         {
             calls.Add(string.Create(CultureInfo.InvariantCulture,
-                $".MarginsInches({CSharpCodeFormattingHelper.FormatDouble(top / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(right / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(bottom / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(left / 1440.0)})"));
+                $".MarginsInches({CSharpCodeFormattingHelper.FormatDouble(Math.Abs(top) / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(Math.Abs(right) / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(Math.Abs(bottom) / 1440.0)}, {CSharpCodeFormattingHelper.FormatDouble(Math.Abs(left) / 1440.0)})"));
         }
 
         string? textDirVal = (string?)sectPr.Element(W + "textDirection")?.Attribute(W + "val");
@@ -232,7 +234,7 @@ internal static class WordCSharpConverter
                 continue;
             }
 
-            XElement? numPr = el.Element(W + "pPr")?.Element(W + "numPr");
+            XElement? numPr = GetActiveNumPr(el);
             if (numPr is not null)
             {
                 string numId = (string?)numPr.Element(W + "numId")?.Attribute(W + "val") ?? "1";
@@ -241,7 +243,7 @@ internal static class WordCSharpConverter
 
                 while (i < children.Count && children[i].Name == W + "p")
                 {
-                    XElement? nextNumPr = children[i].Element(W + "pPr")?.Element(W + "numPr");
+                    XElement? nextNumPr = GetActiveNumPr(children[i]);
                     if (nextNumPr is null) break;
                     string nextNumId = (string?)nextNumPr.Element(W + "numId")?.Attribute(W + "val") ?? "1";
                     bool nextOrd = orderedListMap.TryGetValue(nextNumId, out bool nord) && nord;
@@ -293,25 +295,37 @@ internal static class WordCSharpConverter
         ref int paragraphCount,
         ref int imageCount)
     {
-        if (HasExplicitPageBreak(pEl) && string.IsNullOrWhiteSpace(ExtractParagraphPlainText(pEl)) && !pEl.Descendants(W + "drawing").Any())
+        if (HasExplicitPageBreak(pEl) && string.IsNullOrWhiteSpace(ExtractParagraphPlainText(pEl)) && !EnumerateNonFallbackDrawings(pEl).Any())
         {
             sb.AppendLine("doc.AddPageBreak();");
             return;
         }
 
-        foreach (XElement drawing in pEl.Descendants(W + "drawing"))
+        bool emittedDrawing = false;
+        foreach (XElement drawing in EnumerateNonFallbackDrawings(pEl))
         {
+            emittedDrawing = true;
             EmitInlineDrawing(sb, drawing, pkg, docRels, options, assets, warnings, ref usesFileIo, ref imageCount);
         }
 
         XElement? pPr = pEl.Element(W + "pPr");
         string? styleId = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
-        int? outlineLvl = int.TryParse((string?)pPr?.Element(W + "outlineLvl")?.Attribute(W + "val"),
-            NumberStyles.Integer, CultureInfo.InvariantCulture, out int ol) && ol is >= 0 and <= 8
-            ? ol + 1
-            : null;
-        int? headingLevel = outlineLvl;
-        if (!headingLevel.HasValue && !string.IsNullOrEmpty(styleId) && styleHeadingLevels.TryGetValue(styleId, out int mapped))
+        int? headingLevel = null;
+        bool suppressHeading = false;
+        if (int.TryParse((string?)pPr?.Element(W + "outlineLvl")?.Attribute(W + "val"),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out int ol))
+        {
+            if (ol is >= 0 and <= 8)
+            {
+                headingLevel = ol + 1;
+            }
+            else if (ol == 9)
+            {
+                suppressHeading = true;
+            }
+        }
+
+        if (!suppressHeading && !headingLevel.HasValue && !string.IsNullOrEmpty(styleId) && styleHeadingLevels.TryGetValue(styleId, out int mapped))
         {
             headingLevel = mapped;
         }
@@ -358,7 +372,7 @@ internal static class WordCSharpConverter
 
         if (runs.Count == 0 && bookmarks.Count == 0 && !align.HasValue && !rtl && shadingHex is null)
         {
-            if (pEl.Descendants(W + "drawing").Any())
+            if (emittedDrawing)
             {
                 return;
             }
@@ -600,14 +614,19 @@ internal static class WordCSharpConverter
     private static void ComputeRowSpans(List<(bool IsHeader, List<ParsedWordCell> Cells)> rows)
     {
         var activeRestarts = new Dictionary<int, ParsedWordCell>();
+        var incrementedOrigins = new HashSet<ParsedWordCell>(ReferenceEqualityComparer.Instance);
         for (int r = 0; r < rows.Count; r++)
         {
+            incrementedOrigins.Clear();
             int col = 0;
             foreach (ParsedWordCell cell in rows[r].Cells)
             {
                 if (cell.IsVerticalContinue && activeRestarts.TryGetValue(col, out ParsedWordCell? anchor))
                 {
-                    anchor.RowSpan++;
+                    if (incrementedOrigins.Add(anchor))
+                    {
+                        anchor.RowSpan++;
+                    }
                 }
                 else
                 {
@@ -697,6 +716,16 @@ internal static class WordCSharpConverter
                 continue;
             }
 
+            if (child.Name.LocalName == "AlternateContent")
+            {
+                XElement? choice = child.Elements().FirstOrDefault(e => e.Name.LocalName == "Choice");
+                if (choice is not null)
+                {
+                    list.AddRange(ExtractRuns(choice, docRels, activeLink, activeAnchor));
+                }
+                continue;
+            }
+
             if (child.Name == W + "ins" || child.Name == W + "moveTo" || child.Name == W + "fldSimple" ||
                 child.Name == W + "smartTag" || child.Name == W + "customXml" || child.Name == W + "dir" || child.Name == W + "bdo")
             {
@@ -727,7 +756,7 @@ internal static class WordCSharpConverter
             string? uVal = (string?)rPr?.Element(W + "u")?.Attribute(W + "val");
             bool underline = rPr?.Element(W + "u") is not null && !string.Equals(uVal, "none", StringComparison.OrdinalIgnoreCase);
             double? fontSizePt = double.TryParse((string?)rPr?.Element(W + "sz")?.Attribute(W + "val"),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out double hp) && hp > 0 ? hp / 2.0 : null;
+                NumberStyles.Float, CultureInfo.InvariantCulture, out double hp) && double.IsFinite(hp) && hp > 0 ? hp / 2.0 : null;
             string? colorHex = NormalizeHex((string?)rPr?.Element(W + "color")?.Attribute(W + "val"));
             XElement? rFonts = rPr?.Element(W + "rFonts");
             string? fontName = (string?)rFonts?.Attribute(W + "ascii")
@@ -757,19 +786,76 @@ internal static class WordCSharpConverter
         return list;
     }
 
+    private static XElement? GetActiveNumPr(XElement pEl)
+    {
+        XElement? numPr = pEl.Element(W + "pPr")?.Element(W + "numPr");
+        if (numPr is null) return null;
+        string? rawNumId = (string?)numPr.Element(W + "numId")?.Attribute(W + "val");
+        return string.Equals(rawNumId, "0", StringComparison.Ordinal) ? null : numPr;
+    }
+
+    private static IEnumerable<XElement> EnumerateLiveSectionProperties(XElement body)
+    {
+        foreach (XElement child in body.Elements())
+        {
+            if (child.Name == W + "p")
+            {
+                XElement? sectPr = child.Element(W + "pPr")?.Element(W + "sectPr");
+                if (sectPr is not null) yield return sectPr;
+            }
+            else if (child.Name == W + "sectPr")
+            {
+                yield return child;
+            }
+        }
+    }
+
+    private static bool IsInsideMcFallback(XElement element, XElement scopeRoot)
+    {
+        for (XElement? cur = element.Parent; cur is not null && !ReferenceEquals(cur, scopeRoot); cur = cur.Parent)
+        {
+            if (cur.Name.LocalName == "Fallback")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<XElement> EnumerateNonFallbackDrawings(XElement pEl)
+    {
+        foreach (XElement drawing in pEl.Descendants(W + "drawing"))
+        {
+            if (!IsInsideMcFallback(drawing, pEl))
+            {
+                yield return drawing;
+            }
+        }
+    }
+
     private static bool HasExplicitPageBreak(XElement pEl) =>
-        pEl.Descendants(W + "br").Any(b => string.Equals((string?)b.Attribute(W + "type"), "page", StringComparison.OrdinalIgnoreCase));
+        pEl.Descendants(W + "br").Any(b =>
+            !IsInsideMcFallback(b, pEl) &&
+            string.Equals((string?)b.Attribute(W + "type"), "page", StringComparison.OrdinalIgnoreCase));
 
     private static string ExtractParagraphPlainText(XElement pEl)
     {
         var sb = new StringBuilder();
-        foreach (XElement desc in pEl.Descendants())
-        {
-            if (desc.Name == W + "t") sb.Append(desc.Value);
-            else if (desc.Name == W + "tab") sb.Append('\t');
-            else if (desc.Name == W + "br" || desc.Name == W + "cr") sb.Append('\n');
-        }
+        AppendParagraphPlainText(pEl, sb);
         return sb.ToString();
+    }
+
+    private static void AppendParagraphPlainText(XElement container, StringBuilder sb)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name.LocalName == "Fallback") continue;
+            if (child.Name == W + "t") sb.Append(child.Value);
+            else if (child.Name == W + "tab") sb.Append('\t');
+            else if (child.Name == W + "br" || child.Name == W + "cr") sb.Append('\n');
+            else AppendParagraphPlainText(child, sb);
+        }
     }
 
     private static string ExtractPlainPartText(XElement? root) =>
@@ -782,7 +868,7 @@ internal static class WordCSharpConverter
         string defaultPart,
         TemplatePackage pkg)
     {
-        XElement? sectPr = body.Descendants(W + "sectPr").LastOrDefault();
+        XElement? sectPr = EnumerateLiveSectionProperties(body).LastOrDefault();
         foreach (XElement r in sectPr?.Elements(W + refElementName) ?? Enumerable.Empty<XElement>())
         {
             string? rid = (string?)r.Attribute(R + "id");

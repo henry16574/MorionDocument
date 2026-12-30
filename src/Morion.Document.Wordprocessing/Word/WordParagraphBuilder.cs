@@ -143,7 +143,16 @@ public sealed partial class WordRunBuilder
     /// <summary>將文字執行設為上標（<c>w:vertAlign="superscript"</c>）。</summary>
     public WordRunBuilder Superscript(bool superscript = true) { IsSuperscript = superscript; if (superscript) IsSubscript = false; return this; }
     /// <summary>Performs the font size operation.</summary>
-    public WordRunBuilder FontSize(double pt) { FontSizePt = pt; return this; }
+    public WordRunBuilder FontSize(double pt)
+    {
+        if (!double.IsFinite(pt) || !(pt > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(pt), pt, "Font size must be a positive finite number.");
+        }
+
+        FontSizePt = pt;
+        return this;
+    }
 
     /// <summary>Performs the font family operation.</summary>
     public WordRunBuilder FontFamily(string ascii, string? eastAsia = null)
@@ -170,9 +179,14 @@ public sealed partial class WordRunBuilder
     /// <summary>Applies a Word 2010+ glow typography effect (<c>w14:glow</c>) to this run.</summary>
     public WordRunBuilder Glow(double radiusPt, string colorHex, double alphaPercent = 40.0)
     {
-        if (!double.IsFinite(radiusPt) || radiusPt <= 0.0)
+        if (!double.IsFinite(radiusPt) || !(radiusPt > 0.0))
         {
             throw new ArgumentOutOfRangeException(nameof(radiusPt), radiusPt, "Glow radius must be positive.");
+        }
+
+        if (!double.IsFinite(alphaPercent))
+        {
+            throw new ArgumentOutOfRangeException(nameof(alphaPercent), alphaPercent, "Glow alpha percentage must be finite.");
         }
 
         TextEffectsValue ??= new WordRunTextEffects();
@@ -188,6 +202,11 @@ public sealed partial class WordRunBuilder
         string colorHex = "000000",
         double alphaPercent = 43.0)
     {
+        ValidateFinite(blurRadiusPt, nameof(blurRadiusPt));
+        ValidateFinite(distancePt, nameof(distancePt));
+        ValidateFinite(directionDegrees, nameof(directionDegrees));
+        ValidateFinite(alphaPercent, nameof(alphaPercent));
+
         TextEffectsValue ??= new WordRunTextEffects();
         TextEffectsValue.Shadow = new WordTextShadowEffect(
             Math.Max(0.0, blurRadiusPt),
@@ -206,6 +225,12 @@ public sealed partial class WordRunBuilder
         double endPositionPercent = 55.0,
         double distancePt = 0.0)
     {
+        ValidateFinite(blurRadiusPt, nameof(blurRadiusPt));
+        ValidateFinite(startAlphaPercent, nameof(startAlphaPercent));
+        ValidateFinite(endAlphaPercent, nameof(endAlphaPercent));
+        ValidateFinite(endPositionPercent, nameof(endPositionPercent));
+        ValidateFinite(distancePt, nameof(distancePt));
+
         TextEffectsValue ??= new WordRunTextEffects();
         TextEffectsValue.Reflection = new WordTextReflectionEffect(
             Math.Max(0.0, blurRadiusPt),
@@ -214,6 +239,14 @@ public sealed partial class WordRunBuilder
             Math.Clamp(endPositionPercent, 0.0, 100.0),
             Math.Max(0.0, distancePt));
         return this;
+    }
+
+    private static void ValidateFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be finite.");
+        }
     }
 
     /// <summary>Attaches a preconfigured <see cref="WordRunTextEffects"/> bundle to this run.</summary>
@@ -427,25 +460,65 @@ public sealed partial class WordParagraphBuilder
     /// <summary>Performs the align operation.</summary>
     public WordParagraphBuilder Align(TextAlignment alignment) { Alignment = alignment; return this; }
     /// <summary>Performs the spacing before pt operation.</summary>
-    public WordParagraphBuilder SpacingBeforePt(double pt) { SpaceBeforePt = pt; return this; }
+    public WordParagraphBuilder SpacingBeforePt(double pt)
+    {
+        ValidateNonNegativeFinite(pt, nameof(pt));
+        SpaceBeforePt = pt;
+        return this;
+    }
     /// <summary>Performs the spacing after pt operation.</summary>
-    public WordParagraphBuilder SpacingAfterPt(double pt) { SpaceAfterPt = pt; return this; }
+    public WordParagraphBuilder SpacingAfterPt(double pt)
+    {
+        ValidateNonNegativeFinite(pt, nameof(pt));
+        SpaceAfterPt = pt;
+        return this;
+    }
     /// <summary>Performs the line spacing operation.</summary>
-    public WordParagraphBuilder LineSpacing(double multiple) { LineSpacingMultiple = multiple; return this; }
+    public WordParagraphBuilder LineSpacing(double multiple)
+    {
+        if (!double.IsFinite(multiple) || !(multiple > 0.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(multiple), multiple, "Line spacing multiple must be a positive finite number.");
+        }
+
+        LineSpacingMultiple = multiple;
+        return this;
+    }
     /// <summary>Performs the indent left pt operation.</summary>
-    public WordParagraphBuilder IndentLeftPt(double pt) { LeftIndentPt = pt; return this; }
+    public WordParagraphBuilder IndentLeftPt(double pt)
+    {
+        ValidateFinite(pt, nameof(pt));
+        LeftIndentPt = pt;
+        return this;
+    }
     /// <summary>Sets the right paragraph indentation in points (<c>w:ind/@w:right</c>).</summary>
-    public WordParagraphBuilder IndentRightPt(double pt) { RightIndentPt = pt; return this; }
+    public WordParagraphBuilder IndentRightPt(double pt)
+    {
+        ValidateFinite(pt, nameof(pt));
+        RightIndentPt = pt;
+        return this;
+    }
     /// <summary>Sets the first-line indentation in points (<c>w:ind/@w:firstLine</c>).</summary>
-    public WordParagraphBuilder FirstLineIndentPt(double pt) { FirstLineIndentPtValue = pt; return this; }
+    public WordParagraphBuilder FirstLineIndentPt(double pt)
+    {
+        ValidateNonNegativeFinite(pt, nameof(pt));
+        FirstLineIndentPtValue = pt;
+        return this;
+    }
     /// <summary>Performs the hanging pt operation.</summary>
-    public WordParagraphBuilder HangingPt(double pt) { HangingIndentPt = pt; return this; }
+    public WordParagraphBuilder HangingPt(double pt)
+    {
+        ValidateNonNegativeFinite(pt, nameof(pt));
+        HangingIndentPt = pt;
+        return this;
+    }
     /// <summary>Performs the shading operation.</summary>
     public WordParagraphBuilder Shading(string fillHex) { ShadingFillHex = DocumentColor.NormalizeHex(fillHex); return this; }
 
     /// <summary>Sets the top paragraph border (<c>w:pBdr/w:top</c>).</summary>
     public WordParagraphBuilder TopBorder(string colorHex, double widthPt = 1.0, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         TopBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt, SpacePt: 4);
         return this;
     }
@@ -457,6 +530,7 @@ public sealed partial class WordParagraphBuilder
     /// <summary>Sets the left paragraph border with an explicit line style (<c>w:pBdr/w:left</c>).</summary>
     public WordParagraphBuilder LeftBorder(string colorHex, double widthPt, WordBorderStyle style)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         LeftBorderColorHex = DocumentColor.NormalizeHex(colorHex);
         LeftBorderWidthPt = widthPt;
         LeftBorderStyle = style;
@@ -470,6 +544,7 @@ public sealed partial class WordParagraphBuilder
     /// <summary>Sets the bottom paragraph border with an explicit line style (<c>w:pBdr/w:bottom</c>).</summary>
     public WordParagraphBuilder BottomBorder(string colorHex, double widthPt, WordBorderStyle style)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         BottomBorderColorHex = DocumentColor.NormalizeHex(colorHex);
         BottomBorderWidthPt = widthPt;
         BottomBorderStyle = style;
@@ -479,8 +554,25 @@ public sealed partial class WordParagraphBuilder
     /// <summary>Sets the right paragraph border (<c>w:pBdr/w:right</c>).</summary>
     public WordParagraphBuilder RightBorder(string colorHex, double widthPt = 1.0, WordBorderStyle style = WordBorderStyle.Single)
     {
+        ValidateNonNegativeFinite(widthPt, nameof(widthPt));
         RightBorderEdge = new WordBorderEdge(style, DocumentColor.NormalizeHex(colorHex), widthPt, SpacePt: 8);
         return this;
+    }
+
+    private static void ValidateFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be finite.");
+        }
+    }
+
+    private static void ValidateNonNegativeFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be a non-negative finite number.");
+        }
     }
 
     /// <summary>Adds a custom tab stop (<c>w:tabs/w:tab</c>) at <paramref name="positionPt"/> points.</summary>

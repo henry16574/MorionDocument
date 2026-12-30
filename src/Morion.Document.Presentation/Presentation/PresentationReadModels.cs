@@ -327,7 +327,9 @@ public sealed record PresentationReadTransition(
     int? DurationMs = null,
     int? WheelSpokes = null,
     string? Pattern = null,
-    string? ExtensionPrefix = null);
+    string? ExtensionPrefix = null,
+    bool? ThroughBlack = null,
+    string? Orientation = null);
 
 /// <summary>
 /// Slide comment read from either legacy <c>p:cmLst</c> or modern Office 2021+ <c>p188:cmLst</c>.

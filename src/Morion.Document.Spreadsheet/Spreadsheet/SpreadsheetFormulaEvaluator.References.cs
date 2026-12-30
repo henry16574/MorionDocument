@@ -78,111 +78,149 @@ internal sealed partial class EvalContext
         reference = null!;
         errorCode = null;
 
-        switch (expr)
+        if (_evalDepth >= MaxEvalDepth)
         {
-            case FormulaCellReferenceExpression cellRef:
-                return TryResolveSheetSpan(
-                    cellRef.StartSheet ?? currentSheet,
-                    cellRef.EndSheet,
-                    cellRef.Row1Based, cellRef.Column1Based,
-                    cellRef.Row1Based, cellRef.Column1Based,
-                    isFullCol: false, isFullRow: false,
-                    out reference, out errorCode);
+            errorCode = FormulaValue.NumError;
+            return false;
+        }
 
-            case FormulaRangeReferenceExpression rangeRef:
-                return TryResolveSheetSpan(
-                    rangeRef.StartSheet ?? currentSheet,
-                    rangeRef.EndSheet,
-                    rangeRef.StartRow, rangeRef.StartColumn,
-                    rangeRef.EndRow, rangeRef.EndColumn,
-                    rangeRef.IsFullColumn, rangeRef.IsFullRow,
-                    out reference, out errorCode);
+        _evalDepth++;
+        try
+        {
+            switch (expr)
+            {
+                case FormulaCellReferenceExpression cellRef:
+                    return TryResolveSheetSpan(
+                        cellRef.StartSheet ?? currentSheet,
+                        cellRef.EndSheet,
+                        cellRef.Row1Based, cellRef.Column1Based,
+                        cellRef.Row1Based, cellRef.Column1Based,
+                        isFullCol: false, isFullRow: false,
+                        out reference, out errorCode);
 
-            case FormulaUnionExpression union:
-                var allAreas = new List<FormulaArea>();
-                for (int i = 0; i < union.Areas.Count; i++)
-                {
-                    if (!TryResolveReference(union.Areas[i], currentSheet, out FormulaReference sub, out errorCode))
+                case FormulaRangeReferenceExpression rangeRef:
+                    return TryResolveSheetSpan(
+                        rangeRef.StartSheet ?? currentSheet,
+                        rangeRef.EndSheet,
+                        rangeRef.StartRow, rangeRef.StartColumn,
+                        rangeRef.EndRow, rangeRef.EndColumn,
+                        rangeRef.IsFullColumn, rangeRef.IsFullRow,
+                        out reference, out errorCode);
+
+                case FormulaUnionExpression union:
+                    var allAreas = new List<FormulaArea>();
+                    for (int i = 0; i < union.Areas.Count; i++)
+                    {
+                        if (!TryResolveReference(union.Areas[i], currentSheet, out FormulaReference sub, out errorCode))
+                        {
+                            return false;
+                        }
+                        allAreas.AddRange(sub.Areas);
+                    }
+                    reference = new FormulaReference(allAreas);
+                    return true;
+
+                case FormulaBinaryExpression { Operator: FormulaBinaryOperator.Range } rangeBin:
+                    if (!TryResolveReference(rangeBin.Left, currentSheet, out FormulaReference leftRef, out errorCode) ||
+                        !TryResolveReference(rangeBin.Right, currentSheet, out FormulaReference rightRef, out errorCode))
                     {
                         return false;
                     }
-                    allAreas.AddRange(sub.Areas);
-                }
-                reference = new FormulaReference(allAreas);
-                return true;
-
-            case FormulaBinaryExpression { Operator: FormulaBinaryOperator.Range } rangeBin:
-                if (!TryResolveReference(rangeBin.Left, currentSheet, out FormulaReference leftRef, out errorCode) ||
-                    !TryResolveReference(rangeBin.Right, currentSheet, out FormulaReference rightRef, out errorCode))
-                {
-                    return false;
-                }
-                if (leftRef.Areas.Count == 0 || rightRef.Areas.Count == 0)
-                {
-                    errorCode = FormulaValue.RefError;
-                    return false;
-                }
-                FormulaArea la = leftRef.Areas[0];
-                FormulaArea ra = rightRef.Areas[^1];
-                if (!StringComparer.OrdinalIgnoreCase.Equals(la.SheetName, ra.SheetName))
-                {
-                    errorCode = FormulaValue.ValueError;
-                    return false;
-                }
-                reference = new FormulaReference([new FormulaArea(
-                    la.SheetName,
-                    Math.Min(la.StartRow, ra.StartRow),
-                    Math.Min(la.StartCol, ra.StartCol),
-                    Math.Max(la.EndRow, ra.EndRow),
-                    Math.Max(la.EndCol, ra.EndCol))]);
-                return true;
-
-            case FormulaBinaryExpression { Operator: FormulaBinaryOperator.Intersection } interBin:
-                if (!TryResolveReference(interBin.Left, currentSheet, out FormulaReference iLeft, out errorCode) ||
-                    !TryResolveReference(interBin.Right, currentSheet, out FormulaReference iRight, out errorCode))
-                {
-                    return false;
-                }
-                var overlaps = new List<FormulaArea>();
-                for (int i = 0; i < iLeft.Areas.Count; i++)
-                {
-                    FormulaArea a = iLeft.Areas[i];
-                    for (int j = 0; j < iRight.Areas.Count; j++)
+                    if (leftRef.Areas.Count == 0 || rightRef.Areas.Count == 0)
                     {
-                        FormulaArea b = iRight.Areas[j];
-                        if (!StringComparer.OrdinalIgnoreCase.Equals(a.SheetName, b.SheetName)) continue;
-                        int sr = Math.Max(a.StartRow, b.StartRow);
-                        int sc = Math.Max(a.StartCol, b.StartCol);
-                        int er = Math.Min(a.EndRow, b.EndRow);
-                        int ec = Math.Min(a.EndCol, b.EndCol);
-                        if (sr <= er && sc <= ec)
+                        errorCode = FormulaValue.RefError;
+                        return false;
+                    }
+                    FormulaArea la = leftRef.Areas[0];
+                    FormulaArea ra = rightRef.Areas[^1];
+                    if (!StringComparer.OrdinalIgnoreCase.Equals(la.SheetName, ra.SheetName))
+                    {
+                        errorCode = FormulaValue.ValueError;
+                        return false;
+                    }
+                    bool rangeFullCol = leftRef.IsFullColumn || rightRef.IsFullColumn;
+                    bool rangeFullRow = leftRef.IsFullRow || rightRef.IsFullRow;
+                    reference = new FormulaReference(
+                        [new FormulaArea(
+                            la.SheetName,
+                            Math.Min(la.StartRow, ra.StartRow),
+                            Math.Min(la.StartCol, ra.StartCol),
+                            Math.Max(la.EndRow, ra.EndRow),
+                            Math.Max(la.EndCol, ra.EndCol))],
+                        rangeFullCol,
+                        rangeFullRow);
+                    return true;
+
+                case FormulaBinaryExpression { Operator: FormulaBinaryOperator.Intersection } interBin:
+                    if (!TryResolveReference(interBin.Left, currentSheet, out FormulaReference iLeft, out errorCode) ||
+                        !TryResolveReference(interBin.Right, currentSheet, out FormulaReference iRight, out errorCode))
+                    {
+                        return false;
+                    }
+                    var overlaps = new List<FormulaArea>();
+                    bool resFullCol = iLeft.IsFullColumn && iRight.IsFullColumn;
+                    bool resFullRow = iLeft.IsFullRow && iRight.IsFullRow;
+                    for (int i = 0; i < iLeft.Areas.Count; i++)
+                    {
+                        FormulaArea a = iLeft.Areas[i];
+                        int aStartRow = iLeft.IsFullColumn ? 1 : a.StartRow;
+                        int aEndRow = iLeft.IsFullColumn ? A1CellAddress.MaxRow : a.EndRow;
+                        int aStartCol = iLeft.IsFullRow ? 1 : a.StartCol;
+                        int aEndCol = iLeft.IsFullRow ? A1CellAddress.MaxColumn : a.EndCol;
+                        for (int j = 0; j < iRight.Areas.Count; j++)
                         {
-                            overlaps.Add(new FormulaArea(a.SheetName, sr, sc, er, ec));
+                            FormulaArea b = iRight.Areas[j];
+                            if (!StringComparer.OrdinalIgnoreCase.Equals(a.SheetName, b.SheetName)) continue;
+                            int bStartRow = iRight.IsFullColumn ? 1 : b.StartRow;
+                            int bEndRow = iRight.IsFullColumn ? A1CellAddress.MaxRow : b.EndRow;
+                            int bStartCol = iRight.IsFullRow ? 1 : b.StartCol;
+                            int bEndCol = iRight.IsFullRow ? A1CellAddress.MaxColumn : b.EndCol;
+                            int sr = Math.Max(aStartRow, bStartRow);
+                            int sc = Math.Max(aStartCol, bStartCol);
+                            int er = Math.Min(aEndRow, bEndRow);
+                            int ec = Math.Min(aEndCol, bEndCol);
+                            if (sr <= er && sc <= ec)
+                            {
+                                if ((resFullCol || resFullRow) &&
+                                    Workbook.TryGetSheet(a.SheetName, out WorksheetReadData? overlapSheet) &&
+                                    overlapSheet is not null)
+                                {
+                                    overlaps.Add(BoundAreaToSheet(overlapSheet, sr, sc, er, ec, resFullCol, resFullRow));
+                                }
+                                else
+                                {
+                                    overlaps.Add(new FormulaArea(a.SheetName, sr, sc, er, ec));
+                                }
+                            }
                         }
                     }
-                }
-                if (overlaps.Count == 0)
-                {
-                    errorCode = FormulaValue.NullError;
+                    if (overlaps.Count == 0)
+                    {
+                        errorCode = FormulaValue.NullError;
+                        return false;
+                    }
+                    reference = new FormulaReference(overlaps, resFullCol, resFullRow);
+                    return true;
+
+                case FormulaSpillRangeExpression spill:
+                    return TryResolveSpillReference(spill.Anchor, currentSheet, out reference, out errorCode);
+
+                case FormulaNameExpression nameExpr:
+                    return TryResolveDefinedNameReference(nameExpr, currentSheet, out reference, out errorCode);
+
+                case FormulaStructuredReferenceExpression tableRef:
+                    return TryResolveStructuredReference(tableRef, currentSheet, out reference, out errorCode);
+
+                case FormulaFunctionCallExpression call:
+                    return TryResolveFunctionReference(call, currentSheet, out reference, out errorCode);
+
+                default:
                     return false;
-                }
-                reference = new FormulaReference(overlaps);
-                return true;
-
-            case FormulaSpillRangeExpression spill:
-                return TryResolveSpillReference(spill.Anchor, currentSheet, out reference, out errorCode);
-
-            case FormulaNameExpression nameExpr:
-                return TryResolveDefinedNameReference(nameExpr, currentSheet, out reference, out errorCode);
-
-            case FormulaStructuredReferenceExpression tableRef:
-                return TryResolveStructuredReference(tableRef, currentSheet, out reference, out errorCode);
-
-            case FormulaFunctionCallExpression call:
-                return TryResolveFunctionReference(call, currentSheet, out reference, out errorCode);
-
-            default:
-                return false;
+            }
+        }
+        finally
+        {
+            _evalDepth--;
         }
     }
 
@@ -241,6 +279,11 @@ internal sealed partial class EvalContext
         if (!isFullCol && !isFullRow)
         {
             return new FormulaArea(ws.Name, startRow, startCol, endRow, endCol);
+        }
+
+        if (ws.HasAnyFormulaCell)
+        {
+            TryMaterializeSpillsForFullRange(ws, endRow, endCol, isFullCol, isFullRow);
         }
 
         (int minR, int minC, int maxR, int maxC) = GetCachedUsedBounds(ws);
@@ -315,10 +358,12 @@ internal sealed partial class EvalContext
         string guardKey = $"REF:{def.LocalSheetId?.ToString(CultureInfo.InvariantCulture) ?? "G"}:{def.Name}";
         if (!_activeDefinedNames.Add(guardKey))
         {
+            if (_speculativeDepth > 0) _cycleHitCounter++;
             errorCode = FormulaValue.CircularRefError;
             return false;
         }
 
+        int prevScopeBase = IsolateScope();
         try
         {
             FormulaExpression? parsed = SpreadsheetFormulaEvaluator.ParseFormulaExpression(def.Formula, out _);
@@ -330,6 +375,7 @@ internal sealed partial class EvalContext
         }
         finally
         {
+            RestoreScope(prevScopeBase);
             _activeDefinedNames.Remove(guardKey);
         }
     }
@@ -534,10 +580,14 @@ internal sealed partial class EvalContext
                 FormulaValue av = Eval(call.Arguments[3], currentSheet);
                 if (av.IsError) { reference = null!; errorCode = av.ErrorCode; return false; }
                 if (!av.TryAsNumber(out double ad)) { reference = null!; errorCode = FormulaValue.ValueError; return false; }
-                areaIdx = (int)Math.Truncate(ad);
+                double adT = Math.Truncate(ad);
+                if (adT < 1.0 || adT > areaRef.Areas.Count) { reference = null!; errorCode = FormulaValue.RefError; return false; }
+                areaIdx = (int)adT;
             }
             if (areaIdx < 1 || areaIdx > areaRef.Areas.Count) { reference = null!; errorCode = FormulaValue.RefError; return false; }
             FormulaArea area = areaRef.Areas[areaIdx - 1];
+            int logicalRows = areaRef.IsFullColumn ? A1CellAddress.MaxRow : area.RowCount;
+            int logicalCols = areaRef.IsFullRow ? A1CellAddress.MaxColumn : area.ColCount;
 
             int rowNum = 0;
             if (call.Arguments[1] is not FormulaOmittedArgumentExpression)
@@ -545,7 +595,9 @@ internal sealed partial class EvalContext
                 FormulaValue rv = Eval(call.Arguments[1], currentSheet);
                 if (rv.IsError) { reference = null!; errorCode = rv.ErrorCode; return false; }
                 if (!rv.TryAsNumber(out double rd)) { reference = null!; errorCode = FormulaValue.ValueError; return false; }
-                rowNum = (int)Math.Truncate(rd);
+                double rdT = Math.Truncate(rd);
+                if (rdT < 0.0 || rdT > A1CellAddress.MaxRow) { reference = null!; errorCode = rdT < 0.0 ? FormulaValue.ValueError : FormulaValue.RefError; return false; }
+                rowNum = (int)rdT;
             }
 
             int colNum = 0;
@@ -554,23 +606,33 @@ internal sealed partial class EvalContext
                 FormulaValue cv = Eval(call.Arguments[2], currentSheet);
                 if (cv.IsError) { reference = null!; errorCode = cv.ErrorCode; return false; }
                 if (!cv.TryAsNumber(out double cd)) { reference = null!; errorCode = FormulaValue.ValueError; return false; }
-                colNum = (int)Math.Truncate(cd);
+                double cdT = Math.Truncate(cd);
+                if (cdT < 0.0 || cdT > A1CellAddress.MaxColumn) { reference = null!; errorCode = cdT < 0.0 ? FormulaValue.ValueError : FormulaValue.RefError; return false; }
+                colNum = (int)cdT;
             }
-            else if (area.RowCount == 1 && area.ColCount > 1) { colNum = rowNum; rowNum = 1; }
-            else if (call.Arguments.Count == 2) { colNum = 1; }
+            else if (call.Arguments.Count == 2)
+            {
+                if (logicalRows == 1 && logicalCols > 1) { colNum = rowNum; rowNum = 1; }
+                else if (logicalCols == 1) { colNum = 1; }
+            }
 
-            int r1 = rowNum == 0 ? area.StartRow : area.StartRow + rowNum - 1;
-            int r2 = rowNum == 0 ? area.EndRow : r1;
-            int c1 = colNum == 0 ? area.StartCol : area.StartCol + colNum - 1;
-            int c2 = colNum == 0 ? area.EndCol : c1;
-            if (r1 < area.StartRow || r2 > area.EndRow || c1 < area.StartCol || c2 > area.EndCol)
+            if (rowNum > logicalRows || colNum > logicalCols)
             {
                 reference = null!;
                 errorCode = FormulaValue.RefError;
                 return false;
             }
 
-            reference = new FormulaReference([new FormulaArea(area.SheetName, r1, c1, r2, c2)]);
+            int baseRow = areaRef.IsFullColumn ? 1 : area.StartRow;
+            int baseCol = areaRef.IsFullRow ? 1 : area.StartCol;
+            int r1 = rowNum == 0 ? area.StartRow : baseRow + rowNum - 1;
+            int r2 = rowNum == 0 ? area.EndRow : r1;
+            int c1 = colNum == 0 ? area.StartCol : baseCol + colNum - 1;
+            int c2 = colNum == 0 ? area.EndCol : c1;
+            bool resFullCol = areaRef.IsFullColumn && rowNum == 0;
+            bool resFullRow = areaRef.IsFullRow && colNum == 0;
+
+            reference = new FormulaReference([new FormulaArea(area.SheetName, r1, c1, r2, c2)], resFullCol, resFullRow);
             errorCode = null;
             return true;
         }

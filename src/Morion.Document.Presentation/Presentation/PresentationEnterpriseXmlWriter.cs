@@ -72,7 +72,7 @@ internal static class PresentationEnterpriseXmlWriter
         {
             var showPr = new XElement(P + "showPr");
             if (showProps.LoopContinuouslyValue) showPr.Add(new XAttribute("loop", "1"));
-            if (!showProps.ShowNarrationValue) showPr.Add(new XAttribute("showNarration", "0"));
+            if (showProps.ShowNarrationValue) showPr.Add(new XAttribute("showNarration", "1"));
             if (!showProps.ShowAnimationValue) showPr.Add(new XAttribute("showAnimation", "0"));
             if (!showProps.UseTimingsValue) showPr.Add(new XAttribute("useTimings", "0"));
 
@@ -261,6 +261,67 @@ internal static class PresentationEnterpriseXmlWriter
         return new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
     }
 
+    internal static List<SlideModernCommentModel> DeduplicateModernCommentsForSlide(
+        IReadOnlyList<SlideModernCommentModel> slideComments,
+        int slideNum,
+        HashSet<string> usedIds)
+    {
+        var resolvedIds = new string[slideComments.Count];
+        var keptIdsOnSlide = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var remappedIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < slideComments.Count; i++)
+        {
+            string rawId = OoxmlXmlSecurity.StripInvalidXmlChars(slideComments[i].Id).Trim();
+            if (!string.IsNullOrEmpty(rawId) && usedIds.Add(rawId))
+            {
+                resolvedIds[i] = rawId;
+                keptIdsOnSlide.Add(rawId);
+                continue;
+            }
+
+            string freshId;
+            int attempt = 0;
+            do
+            {
+                attempt++;
+                freshId = DrawingMlEnumMaps.CreateDeterministicGuid(
+                    $"modern-cm-s{slideNum}-{i}-{attempt}-{rawId}");
+            }
+            while (!usedIds.Add(freshId));
+
+            resolvedIds[i] = freshId;
+            if (!string.IsNullOrEmpty(rawId))
+            {
+                remappedIds.TryAdd(rawId, freshId);
+            }
+        }
+
+        var result = new List<SlideModernCommentModel>(slideComments.Count);
+        for (int i = 0; i < slideComments.Count; i++)
+        {
+            SlideModernCommentModel cm = slideComments[i];
+            string finalId = resolvedIds[i];
+            string? sanitizedParent = cm.ParentCommentId is null
+                ? null
+                : OoxmlXmlSecurity.StripInvalidXmlChars(cm.ParentCommentId).Trim();
+            string? finalParent = string.IsNullOrEmpty(sanitizedParent) ? null : sanitizedParent;
+            if (!string.IsNullOrEmpty(finalParent) &&
+                !keptIdsOnSlide.Contains(finalParent) &&
+                remappedIds.TryGetValue(finalParent, out string? mappedParent))
+            {
+                finalParent = mappedParent;
+            }
+
+            result.Add(string.Equals(finalId, cm.Id, StringComparison.Ordinal) &&
+                       string.Equals(finalParent, cm.ParentCommentId, StringComparison.Ordinal)
+                ? cm
+                : cm with { Id = finalId, ParentCommentId = finalParent });
+        }
+
+        return result;
+    }
+
     public static XDocument BuildModernSlideCommentsXml(
         IReadOnlyList<(string AuthorGuid, SlideModernCommentModel Comment)> comments)
     {
@@ -273,68 +334,117 @@ internal static class PresentationEnterpriseXmlWriter
 
         foreach (var item in comments)
         {
-            if (!string.IsNullOrEmpty(item.Comment.ParentCommentId))
+            string? parentId = item.Comment.ParentCommentId;
+            if (string.IsNullOrEmpty(parentId) ||
+                string.Equals(parentId, item.Comment.Id, StringComparison.OrdinalIgnoreCase))
             {
-                if (!repliesByParent.TryGetValue(item.Comment.ParentCommentId, out var list))
+                topLevel.Add(item);
+            }
+            else
+            {
+                if (!repliesByParent.TryGetValue(parentId, out var list))
                 {
                     list = new List<(string, SlideModernCommentModel)>();
-                    repliesByParent[item.Comment.ParentCommentId] = list;
+                    repliesByParent[parentId] = list;
                 }
 
                 list.Add(item);
             }
-            else
-            {
-                topLevel.Add(item);
-            }
         }
 
-        // If any reply referenced an unknown parent ID, surface it as a top-level comment rather than dropping it.
-        var topLevelIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in topLevel) topLevelIds.Add(item.Comment.Id);
-        foreach (var kvp in repliesByParent)
+        var emittedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in topLevel)
         {
-            if (!topLevelIds.Contains(kvp.Key))
-            {
-                topLevel.AddRange(kvp.Value);
-            }
+            EmitModernTopLevelComment(root, entry, repliesByParent, emittedIds);
         }
 
-        foreach ((string authorGuid, SlideModernCommentModel cm) in topLevel)
+        // Promote remaining unconsumed replies (orphans / reply-to-reply / cycles) to top-level,
+        // starting with orphan roots whose parent is not another unemitted reply so chains stay grouped.
+        if (repliesByParent.Count > 0)
         {
-            long posX = OoxmlUnits.InchesToEmu(cm.XInches);
-            long posY = OoxmlUnits.InchesToEmu(cm.YInches);
-            var cmEl = new XElement(P188 + "cm",
-                new XAttribute("id", cm.Id),
-                new XAttribute("authorId", authorGuid),
-                new XAttribute("status", cm.Status),
-                new XAttribute("created", cm.CreatedUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)),
-                new XElement(P188 + "unknownAnchor"),
-                new XElement(P188 + "pos",
-                    new XAttribute("x", posX.ToString(CultureInfo.InvariantCulture)),
-                    new XAttribute("y", posY.ToString(CultureInfo.InvariantCulture))));
-
-            if (repliesByParent.TryGetValue(cm.Id, out var replies) && replies.Count > 0)
+            var pending = new List<(string AuthorGuid, SlideModernCommentModel Comment)>();
+            var pendingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in repliesByParent)
             {
-                var replyLst = new XElement(P188 + "replyLst");
-                foreach ((string rAuthorGuid, SlideModernCommentModel reply) in replies)
+                foreach (var item in kvp.Value)
                 {
-                    replyLst.Add(new XElement(P188 + "reply",
-                        new XAttribute("id", reply.Id),
-                        new XAttribute("authorId", rAuthorGuid),
-                        new XAttribute("status", reply.Status),
-                        new XAttribute("created", reply.CreatedUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)),
-                        BuildModernCommentTxBody(reply.Text)));
+                    if (!emittedIds.Contains(item.Comment.Id))
+                    {
+                        pending.Add(item);
+                        pendingIds.Add(item.Comment.Id);
+                    }
                 }
-
-                cmEl.Add(replyLst);
             }
 
-            cmEl.Add(BuildModernCommentTxBody(cm.Text));
-            root.Add(cmEl);
+            foreach (var item in pending)
+            {
+                if (string.IsNullOrEmpty(item.Comment.ParentCommentId) ||
+                    !pendingIds.Contains(item.Comment.ParentCommentId))
+                {
+                    EmitModernTopLevelComment(root, item, repliesByParent, emittedIds);
+                }
+            }
+
+            foreach (var item in pending)
+            {
+                EmitModernTopLevelComment(root, item, repliesByParent, emittedIds);
+            }
         }
 
         return new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
+    }
+
+    private static void EmitModernTopLevelComment(
+        XElement root,
+        (string AuthorGuid, SlideModernCommentModel Comment) entry,
+        Dictionary<string, List<(string AuthorGuid, SlideModernCommentModel Comment)>> repliesByParent,
+        HashSet<string> emittedIds)
+    {
+        (string authorGuid, SlideModernCommentModel cm) = entry;
+        if (!emittedIds.Add(cm.Id))
+        {
+            return;
+        }
+
+        long posX = OoxmlUnits.InchesToEmu(cm.XInches);
+        long posY = OoxmlUnits.InchesToEmu(cm.YInches);
+        var cmEl = new XElement(P188 + "cm",
+            new XAttribute("id", OoxmlXmlSecurity.StripInvalidXmlChars(cm.Id)),
+            new XAttribute("authorId", authorGuid),
+            new XAttribute("status", cm.Status),
+            new XAttribute("created", cm.CreatedUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)),
+            new XElement(P188 + "unknownAnchor"),
+            new XElement(P188 + "pos",
+                new XAttribute("x", posX.ToString(CultureInfo.InvariantCulture)),
+                new XAttribute("y", posY.ToString(CultureInfo.InvariantCulture))));
+
+        if (repliesByParent.Remove(cm.Id, out var replies) && replies.Count > 0)
+        {
+            XElement? replyLst = null;
+            foreach ((string rAuthorGuid, SlideModernCommentModel reply) in replies)
+            {
+                if (!emittedIds.Add(reply.Id))
+                {
+                    continue;
+                }
+
+                replyLst ??= new XElement(P188 + "replyLst");
+                replyLst.Add(new XElement(P188 + "reply",
+                    new XAttribute("id", OoxmlXmlSecurity.StripInvalidXmlChars(reply.Id)),
+                    new XAttribute("authorId", rAuthorGuid),
+                    new XAttribute("status", reply.Status),
+                    new XAttribute("created", reply.CreatedUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)),
+                    BuildModernCommentTxBody(reply.Text)));
+            }
+
+            if (replyLst is not null)
+            {
+                cmEl.Add(replyLst);
+            }
+        }
+
+        cmEl.Add(BuildModernCommentTxBody(cm.Text));
+        root.Add(cmEl);
     }
 
     public static XElement BuildTimingElement(IReadOnlyList<(uint ShapeId, SlideAnimationModel Model)> animations)
@@ -445,6 +555,7 @@ internal static class PresentationEnterpriseXmlWriter
         string fillAttr = anim.Rewind ? "remove" : "hold";
 
         var effectChildList = new XElement(P + "childTnLst");
+        bool appliedRepeatToInner = false;
         if (isMotion)
         {
             uint motionId = nextTnId++;
@@ -453,6 +564,7 @@ internal static class PresentationEnterpriseXmlWriter
                 new XAttribute("dur", durStr),
                 new XAttribute("fill", fillAttr));
             ApplyRepeatAndReverseAttributes(motionCTn, anim);
+            appliedRepeatToInner = true;
             effectChildList.Add(new XElement(P + "animMotion",
                 new XAttribute("origin", "layout"),
                 new XAttribute("path", anim.MotionPath!),
@@ -476,6 +588,7 @@ internal static class PresentationEnterpriseXmlWriter
                     new XAttribute("dur", durStr),
                     new XAttribute("fill", fillAttr));
                 ApplyRepeatAndReverseAttributes(effCTn, anim);
+                appliedRepeatToInner = true;
                 effectChildList.Add(new XElement(P + "animEffect",
                     new XAttribute("transition", transDir),
                     new XAttribute("filter", filter),
@@ -492,6 +605,7 @@ internal static class PresentationEnterpriseXmlWriter
                     new XAttribute("dur", durStr),
                     new XAttribute("fill", fillAttr));
                 ApplyRepeatAndReverseAttributes(effCTn, anim);
+                appliedRepeatToInner = true;
                 if (anim.Effect == SlideAnimationEffect.Spin)
                 {
                     effectChildList.Add(new XElement(P + "animRot",
@@ -530,7 +644,10 @@ internal static class PresentationEnterpriseXmlWriter
             new XAttribute("presetSubtype", presetSubtype.ToString(CultureInfo.InvariantCulture)),
             new XAttribute("fill", fillAttr),
             new XAttribute("nodeType", nodeType));
-        ApplyRepeatAndReverseAttributes(effectCTn, anim);
+        if (!appliedRepeatToInner)
+        {
+            ApplyRepeatAndReverseAttributes(effectCTn, anim);
+        }
         effectCTn.Add(
             new XElement(P + "stCondLst", new XElement(P + "cond", new XAttribute("delay", startDelay))),
             effectChildList);
@@ -584,15 +701,12 @@ internal static class PresentationEnterpriseXmlWriter
         string avRelId = pkg.AddRelationship(slidePart, model.IsVideo ? RelVideo : RelAudio, mediaRelTarget);
         string p14MediaRelId = pkg.AddRelationship(slidePart, RelMedia, mediaRelTarget);
 
-        mediaCounter++;
         byte[] posterBytes = model.PosterImageBytes ?? MinimalPosterPng;
         OoxmlImageInfo posterInfo = OoxmlImageHelper.Inspect(posterBytes);
-        string posterPath = string.Create(CultureInfo.InvariantCulture, $"ppt/media/image{mediaCounter}.{posterInfo.Extension}");
-        pkg.AddBinaryPart(posterPath, posterBytes, posterInfo.Extension, posterInfo.ContentType);
-        string posterRelId = pkg.AddRelationship(
-            slidePart,
-            RelImage,
-            string.Create(CultureInfo.InvariantCulture, $"../media/image{mediaCounter}.{posterInfo.Extension}"));
+        (string posterRelId, string? posterSvgRelId) = PresentationVisualsWriter.RegisterSlideImage(
+            pkg, slidePart, posterBytes, posterInfo, ref mediaCounter);
+        var posterBlip = new XElement(A + "blip", new XAttribute(R + "embed", posterRelId));
+        Media.DrawingMlBlipHelper.AppendSvgBlipExtension(posterBlip, posterSvgRelId);
 
         long x = OoxmlUnits.InchesToEmu(model.XInches);
         long y = OoxmlUnits.InchesToEmu(model.YInches);
@@ -619,7 +733,7 @@ internal static class PresentationEnterpriseXmlWriter
                                 new XAttribute(XNamespace.Xmlns + "p14", P14.NamespaceName),
                                 new XAttribute(R + "embed", p14MediaRelId)))))),
             new XElement(P + "blipFill",
-                new XElement(A + "blip", new XAttribute(R + "embed", posterRelId)),
+                posterBlip,
                 new XElement(A + "stretch", new XElement(A + "fillRect"))),
             new XElement(P + "spPr",
                 new XElement(A + "xfrm",

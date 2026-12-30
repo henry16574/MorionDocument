@@ -166,6 +166,15 @@ internal static partial class WordTrackChangesService
                 replacements.Add(BuildTextRunElement(afterSlice, runRPr));
             }
 
+            if (seg.TopElement.Name == W + "r" && RunHasPreservedNonTextContent(seg.TopElement))
+            {
+                XElement? preservedNonText = BuildPreservedNonTextRun(seg.TopElement);
+                if (preservedNonText is not null)
+                {
+                    replacements.Add(preservedNonText);
+                }
+            }
+
             if (replacements.Count > 0)
             {
                 foreach (XElement rep in replacements)
@@ -214,8 +223,13 @@ internal static partial class WordTrackChangesService
             string local = child.Name.LocalName;
             if (local == "r")
             {
-                int start = sb.Length;
                 string txt = ExtractVisibleText([child]);
+                if (txt.Length == 0 && RunHasPreservedNonTextContent(child))
+                {
+                    continue;
+                }
+
+                int start = sb.Length;
                 sb.Append(txt);
                 firstRPr ??= child.Element(W + "rPr");
                 segments.Add(new InlineSegment(child, child, IsPreservedWrapper: false, start, sb.Length, [child]));
@@ -270,6 +284,11 @@ internal static partial class WordTrackChangesService
             switch (child.Name.LocalName)
             {
                 case "r":
+                    if (ExtractVisibleText([child]).Length == 0 && RunHasPreservedNonTextContent(child))
+                    {
+                        break;
+                    }
+
                     directBaselineChildren.Add(child);
                     baselineRuns.Add(child);
                     allVisibleRuns.Add(child);
@@ -350,6 +369,41 @@ internal static partial class WordTrackChangesService
                 new XAttribute(W + "date", dateStr),
                 BuildTextRunElement(newText, templateRPr)));
         }
+    }
+
+    private static bool RunHasPreservedNonTextContent(XElement run)
+    {
+        foreach (XElement child in run.Elements())
+        {
+            if (child.Name.LocalName is "drawing" or "pict" or "footnoteReference" or "endnoteReference" or "commentReference" or "fldChar" or "instrText" or "object")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static XElement? BuildPreservedNonTextRun(XElement originalRun)
+    {
+        XElement? rPr = originalRun.Element(W + "rPr");
+        var preserved = new XElement(W + "r");
+        if (rPr is not null)
+        {
+            preserved.Add(new XElement(rPr));
+        }
+
+        bool any = false;
+        foreach (XElement child in originalRun.Elements())
+        {
+            if (child.Name.LocalName is "drawing" or "pict" or "footnoteReference" or "endnoteReference" or "commentReference" or "fldChar" or "instrText" or "object")
+            {
+                preserved.Add(new XElement(child));
+                any = true;
+            }
+        }
+
+        return any ? preserved : null;
     }
 
     private static void ComputeCommonPrefixAndSuffix(

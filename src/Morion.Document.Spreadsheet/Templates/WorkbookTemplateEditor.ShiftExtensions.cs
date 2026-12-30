@@ -65,7 +65,7 @@ public sealed partial class WorkbookTemplateEditor
         }
     }
 
-    private static void MaterializeSharedFormulaSlavesInDeletedAxis(XDocument wsDoc, bool isRow, int delStart, int delEnd)
+    private static void MaterializeSharedFormulasAffectedByAxisEdit(XDocument wsDoc, bool isRow, int editStart)
     {
         XElement? sheetData = wsDoc.Root?.Element(S + "sheetData");
         if (sheetData is null) return;
@@ -81,15 +81,169 @@ public sealed partial class WorkbookTemplateEditor
             }
 
             string? rAttr = (string?)c.Attribute("r");
-            if (string.IsNullOrWhiteSpace(rAttr) || !A1CellAddress.TryParse(rAttr, out A1CellAddress addr))
+            if (string.IsNullOrWhiteSpace(rAttr) || !A1CellAddress.TryParse(rAttr, out A1CellAddress masterAddr))
             {
                 continue;
             }
 
-            int coord = isRow ? addr.Row : addr.Column;
-            if (coord >= delStart && coord <= delEnd)
+            int maxCoord = isRow ? masterAddr.Row : masterAddr.Column;
+            if ((string?)fEl.Attribute("ref") is { Length: > 0 } refAttr && A1Range.TryParse(refAttr, out A1Range sharedRng))
+            {
+                maxCoord = Math.Max(maxCoord, isRow ? sharedRng.End.Row : sharedRng.End.Column);
+            }
+            else if ((string?)fEl.Attribute("si") is { Length: > 0 } siAttr)
+            {
+                foreach (XElement other in sheetData.Descendants(S + "c"))
+                {
+                    XElement? otherF = other.Element(S + "f");
+                    if (otherF is null ||
+                        !string.Equals((string?)otherF.Attribute("t"), "shared", StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals((string?)otherF.Attribute("si"), siAttr, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if ((string?)other.Attribute("r") is { Length: > 0 } oRef && A1CellAddress.TryParse(oRef, out A1CellAddress oAddr))
+                    {
+                        maxCoord = Math.Max(maxCoord, isRow ? oAddr.Row : oAddr.Column);
+                    }
+                }
+            }
+
+            if (maxCoord >= editStart)
             {
                 MaterializeSharedFormulaSlavesIfMaster(wsDoc, c);
+                fEl.Attribute("t")?.Remove();
+                fEl.Attribute("si")?.Remove();
+                fEl.Attribute("ref")?.Remove();
+            }
+        }
+    }
+
+    private static void ShiftArrayFormulaRefs(XElement wsRoot, bool isRow, bool isDelete, int startIndex, int count)
+    {
+        XElement? sheetData = wsRoot.Element(S + "sheetData");
+        if (sheetData is null) return;
+
+        foreach (XElement fEl in sheetData.Descendants(S + "f"))
+        {
+            if (!string.Equals((string?)fEl.Attribute("t"), "array", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if ((string?)fEl.Attribute("ref") is not { Length: > 0 } arrRef)
+            {
+                continue;
+            }
+
+            if (TryShiftSingleRange(arrRef, isRow, isDelete, startIndex, count, out string shifted))
+            {
+                if (!string.Equals(shifted, arrRef, StringComparison.Ordinal))
+                {
+                    fEl.SetAttributeValue("ref", shifted);
+                }
+            }
+            else
+            {
+                fEl.Attribute("ref")?.Remove();
+            }
+        }
+    }
+
+    private static void ShiftX14SqrefElements(XElement wsRoot, bool isRow, bool isDelete, int startIndex, int count)
+    {
+        XNamespace xm = SpreadsheetX14XmlWriter.Xm;
+        foreach (XElement sqrefEl in wsRoot.Descendants(xm + "sqref").ToList())
+        {
+            string raw = sqrefEl.Value;
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+
+            string? shifted = ShiftSqrefString(raw, isRow, isDelete, startIndex, count);
+            if (shifted is not null)
+            {
+                if (!string.Equals(shifted, raw, StringComparison.Ordinal))
+                {
+                    sqrefEl.Value = shifted;
+                }
+                continue;
+            }
+
+            XElement? parent = sqrefEl.Parent;
+            if (parent is null)
+            {
+                sqrefEl.Remove();
+                continue;
+            }
+
+            string parentName = parent.Name.LocalName;
+            if (string.Equals(parentName, "sparkline", StringComparison.Ordinal))
+            {
+                XElement? sparklines = parent.Parent;
+                parent.Remove();
+                if (sparklines is not null && !sparklines.Elements().Any(e => e.Name.LocalName == "sparkline"))
+                {
+                    XElement? group = sparklines.Parent;
+                    XElement? groups = group?.Parent;
+                    group?.Remove();
+                    if (groups is not null && !groups.Elements().Any(e => e.Name.LocalName == "sparklineGroup"))
+                    {
+                        RemoveEmptyExtContainer(groups);
+                    }
+                }
+            }
+            else if (string.Equals(parentName, "dataValidation", StringComparison.Ordinal))
+            {
+                XElement? dvs = parent.Parent;
+                parent.Remove();
+                if (dvs is not null)
+                {
+                    int remaining = dvs.Elements().Count(e => e.Name.LocalName == "dataValidation");
+                    if (remaining == 0)
+                    {
+                        RemoveEmptyExtContainer(dvs);
+                    }
+                    else
+                    {
+                        dvs.SetAttributeValue("count", remaining.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            else if (string.Equals(parentName, "conditionalFormatting", StringComparison.Ordinal))
+            {
+                XElement? cfs = parent.Parent;
+                parent.Remove();
+                if (cfs is not null)
+                {
+                    int remaining = cfs.Elements().Count(e => e.Name.LocalName == "conditionalFormatting");
+                    if (remaining == 0)
+                    {
+                        RemoveEmptyExtContainer(cfs);
+                    }
+                    else if (cfs.Attribute("count") is not null)
+                    {
+                        cfs.SetAttributeValue("count", remaining.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            else
+            {
+                sqrefEl.Remove();
+            }
+        }
+    }
+
+    private static void RemoveEmptyExtContainer(XElement container)
+    {
+        XElement? ext = container.Parent;
+        container.Remove();
+        if (ext is not null && string.Equals(ext.Name.LocalName, "ext", StringComparison.Ordinal) && !ext.HasElements)
+        {
+            XElement? extLst = ext.Parent;
+            ext.Remove();
+            if (extLst is not null && string.Equals(extLst.Name.LocalName, "extLst", StringComparison.Ordinal) && !extLst.HasElements)
+            {
+                extLst.Remove();
             }
         }
     }

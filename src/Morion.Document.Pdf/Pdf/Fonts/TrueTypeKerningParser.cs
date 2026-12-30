@@ -70,7 +70,7 @@ internal static class TrueTypeKerningParser
                 int format = coverage & 0xFF;
                 bool vertical = (coverage & 0x8000) != 0;
                 bool crossStream = (coverage & 0x4000) != 0;
-                int subEnd = Math.Min(kern.Length, pos + (int)Math.Max(8u, length));
+                int subEnd = (int)Math.Min((long)kern.Length, (long)pos + Math.Max(8u, length));
                 if (!vertical && !crossStream && format == 0 && pos + 16 <= subEnd)
                 {
                     ReadKernFormat0(kern.Slice(pos + 8, subEnd - (pos + 8)), pairs);

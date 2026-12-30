@@ -48,7 +48,7 @@ public sealed partial class PresentationBuilder
     /// </summary>
     public PresentationBuilder AddBlankSlide(int layoutIndex1Based = 1)
     {
-        int clamped = Math.Clamp(layoutIndex1Based, 1, PresentationSupportXmlWriter.StandardLayoutCatalog.Count);
+        int clamped = Math.Max(1, layoutIndex1Based);
         var slide = new PresentationSlideBuilder
         {
             AppliedTheme = AppliedTheme,

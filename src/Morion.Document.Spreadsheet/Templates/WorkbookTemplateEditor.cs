@@ -240,8 +240,8 @@ public sealed partial class WorkbookTemplateEditor
 
         if (ExcelFormulaXmlCompatibility.IsDynamicArrayFormula(safeCleaned))
         {
-            cell.SetAttributeValue("cm", "1");
-            ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            int cm = ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(_package);
+            cell.SetAttributeValue("cm", cm.ToString(CultureInfo.InvariantCulture));
         }
 
         UpdateWorksheetDimension(wsDoc.Root!, row1Based, col1Based);
@@ -665,6 +665,7 @@ public sealed partial class WorkbookTemplateEditor
         cell.Element(S + "v")?.Remove();
         cell.Element(S + "is")?.Remove();
         cell.Attribute("cm")?.Remove();
+        cell.Attribute("vm")?.Remove();
     }
 
     private int GetOrAddSharedString(string text)

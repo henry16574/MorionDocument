@@ -207,10 +207,12 @@ internal static partial class WordOoxmlParityXmlWriter
 
         if (ps.ColumnsOptions is { } cols && (cols.Count > 1 || cols.Separator || !cols.EqualWidth))
         {
+            double safeSpaceInches = double.IsFinite(cols.SpaceInches) ? Math.Clamp(cols.SpaceInches, 0.0, 1_000_000.0) : 0.5;
+            int spaceTwips = OoxmlUnits.InchesToTwips(safeSpaceInches);
             w.WriteRaw("<w:cols w:num=\""u8);
             w.WriteInt(Math.Max(1, cols.Count));
             w.WriteRaw("\" w:space=\""u8);
-            w.WriteInt(OoxmlUnits.InchesToTwips(cols.SpaceInches));
+            w.WriteInt(spaceTwips);
             w.WriteByte((byte)'"');
             if (!cols.EqualWidth)
             {
@@ -225,11 +227,11 @@ internal static partial class WordOoxmlParityXmlWriter
             if (!cols.EqualWidth && cols.ColumnWidthsInches is { Length: > 0 } widths)
             {
                 w.WriteByte((byte)'>');
-                int spaceTwips = OoxmlUnits.InchesToTwips(cols.SpaceInches);
                 for (int i = 0; i < widths.Length; i++)
                 {
+                    double safeWidthInches = double.IsFinite(widths[i]) ? Math.Clamp(widths[i], 0.0, 1_000_000.0) : 1.0;
                     w.WriteRaw("<w:col w:w=\""u8);
-                    w.WriteInt(Math.Max(240, OoxmlUnits.InchesToTwips(widths[i])));
+                    w.WriteInt(Math.Max(240, OoxmlUnits.InchesToTwips(safeWidthInches)));
                     if (i < widths.Length - 1)
                     {
                         w.WriteRaw("\" w:space=\""u8);
@@ -274,7 +276,10 @@ internal static partial class WordOoxmlParityXmlWriter
         w.WriteRaw(" w:val=\""u8);
         w.WriteTrustedUtf8String(FormatBorderStyle(edge.Style));
         w.WriteRaw("\" w:sz=\""u8);
-        w.WriteInt(edge.Style == WordBorderStyle.None ? 0 : OoxmlUnits.PointsToEighthPoints(edge.WidthPt));
+        int sz = edge.Style == WordBorderStyle.None || !double.IsFinite(edge.WidthPt) || edge.WidthPt <= 0.0
+            ? 0
+            : OoxmlUnits.PointsToEighthPoints(Math.Min(edge.WidthPt, 100_000_000.0));
+        w.WriteInt(sz);
         w.WriteRaw("\" w:space=\""u8);
         w.WriteInt(Math.Clamp(edge.SpacePt, 0, 31));
         w.WriteRaw("\" w:color=\""u8);
@@ -330,7 +335,10 @@ internal static partial class WordOoxmlParityXmlWriter
             if (!string.IsNullOrEmpty(def.TableBorderColorHex))
             {
                 string color = DocumentColor.NormalizeHex(def.TableBorderColorHex);
-                string sz = OoxmlUnits.PointsToEighthPoints(def.TableBorderWidthPt).ToString(CultureInfo.InvariantCulture);
+                double safeBorderPt = double.IsFinite(def.TableBorderWidthPt) && def.TableBorderWidthPt > 0.0
+                    ? Math.Min(def.TableBorderWidthPt, 100_000_000.0)
+                    : 0.5;
+                string sz = OoxmlUnits.PointsToEighthPoints(safeBorderPt).ToString(CultureInfo.InvariantCulture);
                 tblPr.Add(new XElement(W + "tblBorders",
                     MakeBorderElement("top", WordBorderStyle.Single, sz, color, 0),
                     MakeBorderElement("left", WordBorderStyle.Single, sz, color, 0),
@@ -381,7 +389,10 @@ internal static partial class WordOoxmlParityXmlWriter
             var tcPr = new XElement(W + "tcPr");
             if (ovr.CellBorder is { } b)
             {
-                string sz = OoxmlUnits.PointsToEighthPoints(b.WidthPt).ToString(CultureInfo.InvariantCulture);
+                double safeCellBorderPt = double.IsFinite(b.WidthPt) && b.WidthPt > 0.0
+                    ? Math.Min(b.WidthPt, 100_000_000.0)
+                    : 0.0;
+                string sz = OoxmlUnits.PointsToEighthPoints(safeCellBorderPt).ToString(CultureInfo.InvariantCulture);
                 tcPr.Add(new XElement(W + "tcBorders",
                     MakeBorderElement("top", b.Style, sz, b.ColorHex, b.SpacePt),
                     MakeBorderElement("left", b.Style, sz, b.ColorHex, b.SpacePt),

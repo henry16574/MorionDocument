@@ -139,6 +139,7 @@ public static class PresentationMerger
         int mediaCounter = 0;
         int chartCounter = 0;
         int extraCounter = 0;
+        HashSet<string>? existingModernCommentIds = null;
 
         for (int deckIdx = 1; deckIdx < packages.Count; deckIdx++)
         {
@@ -199,7 +200,7 @@ public static class PresentationMerger
                     srcPkg, basePkg, srcSlidePart, destSlidePart, layoutTarget, slidePartMap, prefix,
                     ref mediaCounter, ref chartCounter, ref extraCounter,
                     ref maxCommentNum, ref maxModernCommentNum,
-                    ref legacyAuthorMap, ref modernAuthorMap,
+                    ref legacyAuthorMap, ref modernAuthorMap, ref existingModernCommentIds,
                     out string? srcNotesPart, out HashSet<string>? droppedJumpRids);
 
                 if (droppedJumpRids is { Count: > 0 } && clonedSlide.Root is not null)
@@ -436,6 +437,7 @@ public static class PresentationMerger
         ref int maxModernCommentNum,
         ref Dictionary<int, int>? legacyAuthorMap,
         ref Dictionary<string, string>? modernAuthorMap,
+        ref HashSet<string>? existingModernCommentIds,
         out string? srcNotesPart,
         out HashSet<string>? droppedJumpRids)
     {
@@ -443,6 +445,7 @@ public static class PresentationMerger
         droppedJumpRids = null;
         var ridMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var slideSubPartMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        List<string>? copiedDiagramDataParts = null;
 
         basePkg.GetOrCreateRels(destSlidePart);
         basePkg.AddRelationship(destSlidePart, RelSlideLayout, baseLayoutTarget);
@@ -522,6 +525,8 @@ public static class PresentationMerger
                     string destModern = AllocateNextPart(basePkg, "ppt/comments/modernComment", ".xml", ref maxModernCommentNum);
                     var clonedModern = new XDocument(srcModernDoc);
                     SingleSlidePackageCodec.RemapModernCommentAuthorIds(clonedModern, modernAuthorMap);
+                    existingModernCommentIds ??= SingleSlidePackageCodec.CollectExistingModernCommentIds(basePkg);
+                    SingleSlidePackageCodec.DeduplicateModernCommentIds(clonedModern, existingModernCommentIds);
                     basePkg.XmlParts[destModern] = clonedModern;
                     basePkg.SetOverrideContentType(destModern, PresentationEnterpriseXmlWriter.CtModernComments);
                     ridMap[oldRid] = basePkg.AddRelationship(destSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", destModern));
@@ -539,12 +544,21 @@ public static class PresentationMerger
                     droppedJumpRids.Add(oldRid);
                 }
             }
-            else if (srcPkg.XmlParts.ContainsKey(resolved) || srcPkg.BinaryParts.ContainsKey(resolved))
+            else if (!string.Equals(resolved, MainPartPath, StringComparison.OrdinalIgnoreCase) &&
+                     !(resolved.StartsWith("ppt/slides/", StringComparison.OrdinalIgnoreCase) &&
+                       !resolved.StartsWith("ppt/slides/_rels/", StringComparison.OrdinalIgnoreCase) &&
+                       resolved.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) &&
+                     (srcPkg.XmlParts.ContainsKey(resolved) || srcPkg.BinaryParts.ContainsKey(resolved)))
             {
                 if (!slideSubPartMap.TryGetValue(resolved, out string? destSub))
                 {
                     destSub = MergePackageHelpers.CopyGenericPart(srcPkg, basePkg, resolved, prefix, ref extraCounter);
                     slideSubPartMap[resolved] = destSub;
+                }
+
+                if (string.Equals(type, SingleSlidePackageCodec.RelDiagramData, StringComparison.Ordinal))
+                {
+                    (copiedDiagramDataParts ??= new List<string>(2)).Add(destSub);
                 }
 
                 ridMap[oldRid] = basePkg.AddRelationship(destSlidePart, type, TemplatePackage.BuildRelativeTarget("ppt/slides", destSub));
@@ -554,6 +568,11 @@ public static class PresentationMerger
                 droppedJumpRids ??= new HashSet<string>(StringComparer.Ordinal);
                 droppedJumpRids.Add(oldRid);
             }
+        }
+
+        if (ridMap.Count > 0 && copiedDiagramDataParts is not null)
+        {
+            SingleSlidePackageCodec.RemapDiagramDataModelExtRelIds(basePkg, copiedDiagramDataParts, ridMap);
         }
 
         return ridMap;
@@ -620,6 +639,17 @@ public static class PresentationMerger
                         srcPkg, basePkg, resolved, "ppt/charts", prefix, ref chartCounter, ref extraCounter);
                     notesRidMap[oldRid] = basePkg.AddRelationship(
                         destNotesPart, type, TemplatePackage.BuildRelativeTarget("ppt/notesSlides", destChart));
+                }
+                else
+                {
+                    string resolved = OoxmlPackageValidator.ResolveTargetPath(srcNotesDir, target);
+                    if (srcPkg.XmlParts.ContainsKey(resolved) || srcPkg.BinaryParts.ContainsKey(resolved))
+                    {
+                        string destSub = MergePackageHelpers.CopyGenericPart(
+                            srcPkg, basePkg, resolved, prefix, ref extraCounter);
+                        notesRidMap[oldRid] = basePkg.AddRelationship(
+                            destNotesPart, type, TemplatePackage.BuildRelativeTarget("ppt/notesSlides", destSub));
+                    }
                 }
             }
         }

@@ -40,9 +40,49 @@ public static class FlatOpcXmlConverter
 
         int len = Math.Min(data.Length - offset, 8192);
         string header = Encoding.UTF8.GetString(data.Slice(offset, len));
-        return header.Contains(PkgNamespaceName, StringComparison.Ordinal) &&
-               (header.Contains("<pkg:package", StringComparison.OrdinalIgnoreCase) ||
-                header.Contains("<package", StringComparison.OrdinalIgnoreCase));
+        if (!header.Contains(PkgNamespaceName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (header.Contains("<package", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Accept any XML namespace prefix on the root <prefix:package ...> element (e.g. <pkg:package> or <p:package>).
+        ReadOnlySpan<char> headerSpan = header.AsSpan();
+        int searchPos = 0;
+        while (searchPos < headerSpan.Length)
+        {
+            int idx = headerSpan[searchPos..].IndexOf(":package", StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                break;
+            }
+
+            int absIdx = searchPos + idx;
+            int afterIdx = absIdx + ":package".Length;
+            bool validEnd = afterIdx >= headerSpan.Length ||
+                            headerSpan[afterIdx] is ' ' or '\t' or '\r' or '\n' or '>' or '/';
+            if (validEnd)
+            {
+                int scan = absIdx - 1;
+                while (scan >= 0 && (char.IsLetterOrDigit(headerSpan[scan]) || headerSpan[scan] is '_' or '-' or '.'))
+                {
+                    scan--;
+                }
+
+                if (scan >= 0 && headerSpan[scan] == '<' && absIdx - scan > 1)
+                {
+                    return true;
+                }
+            }
+
+            searchPos = afterIdx;
+        }
+
+        return false;
     }
 
     /// <summary>Performs the to flat opc xml operation.</summary>
@@ -220,12 +260,22 @@ public static class FlatOpcXmlConverter
     {
         if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg) && ms.Position == 0)
         {
+            if (seg.Count > OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes)
+            {
+                throw new InvalidDataException(
+                    $"Input stream exceeds maximum allowed size ({OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes} bytes).");
+            }
+
             return seg.ToArray();
         }
 
-        using var copy = new MemoryStream();
-        stream.CopyTo(copy);
-        return copy.ToArray();
+        long totalRead = 0;
+        return OoxmlXmlSecurity.ReadBoundedBytes(
+            stream,
+            ref totalRead,
+            partName: "input stream",
+            maxEntryBytes: OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes,
+            maxTotalBytes: OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes);
     }
 
     internal static byte[] UnwrapIfFlatOpc(byte[] rawBytes) =>

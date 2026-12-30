@@ -5,7 +5,7 @@
 
   const I18N = {
     en: {
-      pageTitle: "Benchmarks, Fidelity & Conformance — Morion Document v1.0.0",
+      pageTitle: "Benchmarks, Fidelity & Conformance — Morion Document v1.1.0",
       "nav.overview": "Overview",
       "nav.tutorials": "Tutorials",
       "nav.benchmarks": "Benchmarks",
@@ -75,7 +75,7 @@
       "footer.license": "MITNC-1.0 License"
     },
     "zh-TW": {
-      pageTitle: "效能基準、保真度與公開標準 — Morion Document v1.0.0",
+      pageTitle: "效能基準、保真度與公開標準 — Morion Document v1.1.0",
       "nav.overview": "總覽首頁",
       "nav.tutorials": "教學與遷移",
       "nav.benchmarks": "效能基準",

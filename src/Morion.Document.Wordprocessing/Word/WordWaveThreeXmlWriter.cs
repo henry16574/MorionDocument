@@ -285,6 +285,7 @@ internal static partial class WordWaveThreeXmlWriter
 
         pElem.Add(new XElement(Mc + "AlternateContent",
             new XAttribute(XNamespace.Xmlns + "mc", Mc.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "mst", SmartTagChoiceNamespace),
             new XElement(Mc + "Choice",
                 new XAttribute("Requires", "mst"),
                 smartTag),
@@ -516,6 +517,8 @@ internal static partial class WordWaveThreeXmlWriter
                 case WordParagraphBlock pb when ParagraphHasSmartTag(pb.Paragraph):
                     return true;
                 case WordTableBlock tb when TableHasSmartTag(tb.Table):
+                    return true;
+                case WordContentControlBlock cb when ContentControlHasSmartTag(cb.Control):
                     return true;
             }
         }
@@ -860,12 +863,39 @@ internal static partial class WordWaveThreeXmlWriter
             List<WordTableCellBuilder> cells = rows[r].Cells;
             for (int c = 0; c < cells.Count; c++)
             {
-                List<WordParagraphBuilder> paras = cells[c].Paragraphs;
+                WordTableCellBuilder cell = cells[c];
+                List<WordParagraphBuilder> paras = cell.Paragraphs;
                 for (int p = 0; p < paras.Count; p++)
                 {
                     if (ParagraphHasSmartTag(paras[p])) return true;
                 }
+
+                if (cell.OrderedBlocks is { Count: > 0 } ordered)
+                {
+                    for (int b = 0; b < ordered.Count; b++)
+                    {
+                        if (ordered[b] is WordTableBuilder nested && TableHasSmartTag(nested))
+                        {
+                            return true;
+                        }
+                    }
+                }
             }
+        }
+
+        return false;
+    }
+
+    private static bool ContentControlHasSmartTag(WordContentControlModel control)
+    {
+        for (int i = 0; i < control.RichParagraphs.Count; i++)
+        {
+            if (ParagraphHasSmartTag(control.RichParagraphs[i])) return true;
+        }
+
+        for (int i = 0; i < control.RepeatingItemParagraphs.Count; i++)
+        {
+            if (ParagraphHasSmartTag(control.RepeatingItemParagraphs[i])) return true;
         }
 
         return false;

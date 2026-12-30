@@ -363,11 +363,11 @@ internal static class SpreadsheetAnalyticsXmlWriter
                 el.Add(new XAttribute("showInputMessage", "1"));
                 if (!string.IsNullOrEmpty(dv.PromptTitle))
                 {
-                    el.Add(new XAttribute("promptTitle", dv.PromptTitle));
+                    el.Add(new XAttribute("promptTitle", OoxmlXmlSecurity.StripInvalidXmlChars(dv.PromptTitle)));
                 }
                 if (!string.IsNullOrEmpty(dv.PromptMessage))
                 {
-                    el.Add(new XAttribute("prompt", dv.PromptMessage));
+                    el.Add(new XAttribute("prompt", OoxmlXmlSecurity.StripInvalidXmlChars(dv.PromptMessage)));
                 }
             }
 
@@ -383,19 +383,25 @@ internal static class SpreadsheetAnalyticsXmlWriter
                 el.Add(new XAttribute("errorStyle", style));
                 if (!string.IsNullOrEmpty(dv.ErrorTitle))
                 {
-                    el.Add(new XAttribute("errorTitle", dv.ErrorTitle));
+                    el.Add(new XAttribute("errorTitle", OoxmlXmlSecurity.StripInvalidXmlChars(dv.ErrorTitle)));
                 }
                 if (!string.IsNullOrEmpty(dv.ErrorMessage))
                 {
-                    el.Add(new XAttribute("error", dv.ErrorMessage));
+                    el.Add(new XAttribute("error", OoxmlXmlSecurity.StripInvalidXmlChars(dv.ErrorMessage)));
                 }
             }
 
-            el.Add(new XAttribute("sqref", dv.Sqref));
-            el.Add(new XElement(s + "formula1", dv.Formula1!));
+            el.Add(new XAttribute("sqref", OoxmlXmlSecurity.StripInvalidXmlChars(dv.Sqref)));
+            string formula1 = OoxmlXmlSecurity.StripInvalidXmlChars(
+                ExcelFormulaXmlCompatibility.AddXmlCompatibilityPrefixes(
+                    SpreadsheetAnalyticsHelper.StripLeadingEquals(dv.Formula1!)));
+            el.Add(new XElement(s + "formula1", formula1));
             if (!string.IsNullOrEmpty(dv.Formula2))
             {
-                el.Add(new XElement(s + "formula2", dv.Formula2));
+                string formula2 = OoxmlXmlSecurity.StripInvalidXmlChars(
+                    ExcelFormulaXmlCompatibility.AddXmlCompatibilityPrefixes(
+                        SpreadsheetAnalyticsHelper.StripLeadingEquals(dv.Formula2)));
+                el.Add(new XElement(s + "formula2", formula2));
             }
 
             container.Add(el);
@@ -590,7 +596,7 @@ internal static class SpreadsheetAnalyticsXmlWriter
         {
             string? raw = cell.ValueKind switch
             {
-                SpreadsheetCellValueKind.Text => cell.StringValue,
+                SpreadsheetCellValueKind.Text or SpreadsheetCellValueKind.RichText => cell.StringValue,
                 SpreadsheetCellValueKind.Number => cell.ResolveExactNumericText() ?? cell.NumericValue.ToString("G17", CultureInfo.InvariantCulture),
                 SpreadsheetCellValueKind.Boolean => cell.BoolValue ? "TRUE" : "FALSE",
                 SpreadsheetCellValueKind.Formula => cell.FormulaText,

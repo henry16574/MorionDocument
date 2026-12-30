@@ -204,9 +204,14 @@ internal static partial class FormulaFinancialCoreFunctions
         Func<double, (double F, double Df)> eval,
         double guess,
         double tol,
+        double scale,
         out double root)
     {
         root = 0.0;
+        double effScale = scale > 0.0 && double.IsFinite(scale) ? scale : 1.0;
+        double fTol = tol * effScale;
+        double acceptTol = 1e-5 * effScale;
+        double dfMin = 1e-15 * effScale;
         double r = guess <= -1.0 ? -0.999999 : guess;
 
         for (int iter = 0; iter < 120; iter++)
@@ -214,8 +219,8 @@ internal static partial class FormulaFinancialCoreFunctions
             if (r <= -1.0) r = -0.999999;
             (double f, double df) = eval(r);
             if (!double.IsFinite(f)) break;
-            if (Math.Abs(f) < tol) { root = r; return true; }
-            if (!double.IsFinite(df) || Math.Abs(df) < 1e-15) break;
+            if (Math.Abs(f) <= fTol) { root = r; return true; }
+            if (!double.IsFinite(df) || Math.Abs(df) < dfMin) break;
 
             double step = f / df;
             double next = r - step;
@@ -223,7 +228,7 @@ internal static partial class FormulaFinancialCoreFunctions
             if (Math.Abs(next - r) < tol)
             {
                 (double fNext, _) = eval(next);
-                if (double.IsFinite(fNext) && Math.Abs(fNext) < 1e-5)
+                if (double.IsFinite(fNext) && Math.Abs(fNext) <= acceptTol)
                 {
                     root = next;
                     return true;
@@ -248,7 +253,7 @@ internal static partial class FormulaFinancialCoreFunctions
                 continue;
             }
 
-            if (Math.Abs(fx) < tol) { root = x; return true; }
+            if (Math.Abs(fx) <= fTol) { root = x; return true; }
 
             if (!double.IsNaN(prevF) && ((prevF < 0.0 && fx > 0.0) || (prevF > 0.0 && fx < 0.0)))
             {
@@ -281,7 +286,7 @@ internal static partial class FormulaFinancialCoreFunctions
                 continue;
             }
 
-            if (Math.Abs(f) < tol || Math.Abs(hi - lo) < tol)
+            if (Math.Abs(f) <= fTol || Math.Abs(hi - lo) < tol)
             {
                 root = cur;
                 return true;
@@ -297,7 +302,7 @@ internal static partial class FormulaFinancialCoreFunctions
                 hi = cur;
             }
 
-            if (double.IsFinite(df) && Math.Abs(df) > 1e-15)
+            if (double.IsFinite(df) && Math.Abs(df) > dfMin)
             {
                 double newton = cur - (f / df);
                 if (newton > lo && newton < hi)
@@ -312,7 +317,7 @@ internal static partial class FormulaFinancialCoreFunctions
 
         root = cur;
         (double finalF, _) = eval(root);
-        return double.IsFinite(finalF) && Math.Abs(finalF) < 1e-5;
+        return double.IsFinite(finalF) && Math.Abs(finalF) <= acceptTol;
     }
 
     private static FormulaValue FnRate(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -327,6 +332,7 @@ internal static partial class FormulaFinancialCoreFunctions
         if (nper <= 0.0) return FormulaValue.FromError(FormulaValue.NumError);
 
         int type = typeD != 0.0 ? 1 : 0;
+        double rateScale = Math.Max(Math.Abs(pv), Math.Max(Math.Abs(fv), Math.Abs(pmt) * nper));
         return TrySolveFinancialRoot(r =>
         {
             if (Math.Abs(r) < 1e-12)
@@ -343,7 +349,7 @@ internal static partial class FormulaFinancialCoreFunctions
             double f = pv * p + pmt * (1.0 + r * type) * ann + fv;
             double df = pv * dp + pmt * (type * ann + (1.0 + r * type) * dAnn);
             return (f, df);
-        }, guess, 1e-10, out double solved)
+        }, guess, 1e-10, rateScale, out double solved)
             ? FormulaValue.FromNumber(solved)
             : FormulaValue.FromError(FormulaValue.NumError);
     }
@@ -403,6 +409,9 @@ internal static partial class FormulaFinancialCoreFunctions
         if (SpreadsheetFormulaEvaluator.CollectNumbers(ctx, sheet, [args[0]], flows) is { } cErr) return cErr;
         if (!HasPositiveAndNegative(flows)) return FormulaValue.FromError(FormulaValue.NumError);
 
+        double irrScale = 0.0;
+        for (int i = 0; i < flows.Count; i++) irrScale = Math.Max(irrScale, Math.Abs(flows[i]));
+
         return TrySolveFinancialRoot(r =>
         {
             double f = 0.0, df = 0.0;
@@ -413,7 +422,7 @@ internal static partial class FormulaFinancialCoreFunctions
                 if (i > 0) df -= i * flows[i] / (denom * (1.0 + r));
             }
             return (f, df);
-        }, guess, 1e-10, out double solved)
+        }, guess, 1e-10, irrScale, out double solved)
             ? FormulaValue.FromNumber(solved)
             : FormulaValue.FromError(FormulaValue.NumError);
     }
@@ -427,9 +436,11 @@ internal static partial class FormulaFinancialCoreFunctions
         if (!HasPositiveAndNegative(values)) return FormulaValue.FromError(FormulaValue.NumError);
 
         double d0 = dates[0];
+        double xirrScale = Math.Abs(values[0]);
         for (int i = 1; i < dates.Count; i++)
         {
             if (dates[i] < d0) d0 = dates[i];
+            xirrScale = Math.Max(xirrScale, Math.Abs(values[i]));
         }
 
         return TrySolveFinancialRoot(r =>
@@ -443,7 +454,7 @@ internal static partial class FormulaFinancialCoreFunctions
                 if (t != 0.0) df -= t * values[i] / (p * (1.0 + r));
             }
             return (f, df);
-        }, guess, 1e-9, out double solved)
+        }, guess, 1e-9, xirrScale, out double solved)
             ? FormulaValue.FromNumber(solved)
             : FormulaValue.FromError(FormulaValue.NumError);
     }

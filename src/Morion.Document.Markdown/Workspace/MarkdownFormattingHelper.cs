@@ -78,21 +78,23 @@ public static class MarkdownFormattingHelper
             pos--;
         }
 
-        int lineStart = pos > 0 ? sourceText.LastIndexOf('\n', pos - 1) + 1 : 0;
-        int lineEnd = sourceText.IndexOf('\n', pos);
+        int lineStart = pos > 0 ? sourceText.LastIndexOfAny(['\r', '\n'], pos - 1) + 1 : 0;
+        int lineEnd = sourceText.IndexOfAny(['\r', '\n'], pos);
         if (lineEnd < 0) lineEnd = sourceText.Length;
-        int contentEnd = (lineEnd > lineStart && sourceText[lineEnd - 1] == '\r') ? lineEnd - 1 : lineEnd;
+        int contentEnd = lineEnd;
 
         string line = sourceText.Substring(lineStart, contentEnd - lineStart);
         string prefix = new('#', clampedLevel);
 
         int existingHashes = 0;
         while (existingHashes < line.Length && line[existingHashes] == '#') existingHashes++;
-        string stripped = existingHashes > 0 && (existingHashes == line.Length || line[existingHashes] == ' ')
+        bool isExistingHeading = existingHashes is >= 1 and <= 6
+            && (existingHashes == line.Length || line[existingHashes] == ' ');
+        string stripped = isExistingHeading
             ? (existingHashes < line.Length ? line[(existingHashes + 1)..] : string.Empty)
             : line;
 
-        string newLine = existingHashes == clampedLevel ? stripped : $"{prefix} {stripped}";
+        string newLine = (isExistingHeading && existingHashes == clampedLevel) ? stripped : $"{prefix} {stripped}";
         string updated = string.Concat(sourceText.AsSpan(0, lineStart), newLine, sourceText.AsSpan(contentEnd));
         return (updated, lineStart + newLine.Length);
     }

@@ -161,7 +161,37 @@ public static partial class SpreadsheetFormulaEvaluator
         if (!nv.TryAsNumber(out double num) || !dv.TryAsNumber(out double digD))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
-        int digits = (int)Math.Truncate(digD);
+        return RoundDoubleCore(num, digD, mode);
+    }
+
+    internal static FormulaValue RoundDoubleCore(double num, double digD, int mode)
+    {
+        if (!double.IsFinite(num) || !double.IsFinite(digD))
+        {
+            return FormulaValue.FromError(FormulaValue.NumError);
+        }
+
+        if (num == 0.0)
+        {
+            return FormulaValue.FromNumber(0.0);
+        }
+
+        double digTrunc = Math.Truncate(digD);
+        if (digTrunc >= 0.0)
+        {
+            if (Math.Abs(num) >= 4_503_599_627_370_496.0 || digTrunc > 325.0)
+            {
+                return FormulaValue.FromNumber(num);
+            }
+        }
+        else if (digTrunc <= -309.0)
+        {
+            return mode == 1
+                ? FormulaValue.FromError(FormulaValue.NumError)
+                : FormulaValue.FromNumber(0.0);
+        }
+
+        int digits = (int)digTrunc;
         Span<char> g15Buf = stackalloc char[32];
         if (digits is >= -14 and <= 14 && Math.Abs(num) < 1e14 &&
             num.TryFormat(g15Buf, out int g15Len, "G15", CultureInfo.InvariantCulture) &&
@@ -179,16 +209,45 @@ public static partial class SpreadsheetFormulaEvaluator
             return FormulaValue.FromNumber((double)result);
         }
 
-        double factor = Math.Pow(10.0, digits);
-        double scaled = num * factor;
-        double rounded = mode switch
+        if (digits >= 0)
         {
-            1 => scaled >= 0 ? Math.Ceiling(scaled) : Math.Floor(scaled),
-            -1 => Math.Truncate(scaled),
-            _ => Math.Round(scaled, MidpointRounding.AwayFromZero)
-        };
-        return FormulaValue.FromNumber(rounded / factor);
+            if (digits <= 308)
+            {
+                double factor = Math.Pow(10.0, digits);
+                double scaled = num * factor;
+                if (!double.IsFinite(scaled))
+                {
+                    return FormulaValue.FromNumber(num);
+                }
+
+                double rounded = ApplyRoundingMode(scaled, mode);
+                return FormulaValue.FromNumber(rounded / factor);
+            }
+
+            const double f1 = 1e160;
+            double f2 = Math.Pow(10.0, digits - 160);
+            double scaled2 = (num * f1) * f2;
+            if (!double.IsFinite(scaled2))
+            {
+                return FormulaValue.FromNumber(num);
+            }
+
+            double rounded2 = ApplyRoundingMode(scaled2, mode);
+            return FormulaValue.FromNumber((rounded2 / f2) / f1);
+        }
+
+        double scale = Math.Pow(10.0, -digits);
+        double negScaled = num / scale;
+        double negRounded = ApplyRoundingMode(negScaled, mode);
+        return FormulaValue.FromNumber(negRounded * scale);
     }
+
+    private static double ApplyRoundingMode(double scaled, int mode) => mode switch
+    {
+        1 => scaled >= 0.0 ? Math.Ceiling(scaled) : Math.Floor(scaled),
+        -1 => Math.Truncate(scaled),
+        _ => Math.Round(scaled, MidpointRounding.AwayFromZero)
+    };
 
     private static decimal Pow10Decimal(int exp)
     {

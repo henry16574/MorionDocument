@@ -102,9 +102,17 @@ internal static partial class PdfCanvasRenderer
                     {
                         AdvanceVerticalColumn(canvases, ref canvas, size, margins, bg, wm, cursor, colStep);
                     }
+                    string paraText = p.Content;
+                    if (string.IsNullOrEmpty(paraText) && p.RichRuns is { Count: > 0 } richRuns)
+                    {
+                        var sb = new StringBuilder();
+                        foreach (PdfParagraphRun run in richRuns)
+                            sb.Append(run.Text);
+                        paraText = sb.ToString();
+                    }
                     DrawVerticalTextRuns(
                         canvases, ref canvas, size, margins, bg, wm, cursor,
-                        p.Content, p.FontSizePt, font, p.ColorHex, "P");
+                        paraText, p.FontSizePt, font, p.ColorHex, "P");
                     AdvanceVerticalColumn(canvases, ref canvas, size, margins, bg, wm, cursor, colStep);
                     break;
                 }
@@ -266,9 +274,11 @@ internal static partial class PdfCanvasRenderer
                     continue;
                 }
 
-                if (IsUprightVerticalChar(ch))
+                bool isPair = char.IsHighSurrogate(ch) && idx + 1 < text.Length && char.IsLowSurrogate(text[idx + 1]);
+                if (isPair || IsUprightVerticalChar(ch))
                 {
-                    string glyphText = ch.ToString();
+                    string glyphText = isPair ? text.Substring(idx, 2) : ch.ToString();
+                    int step = isPair ? 2 : 1;
                     double adv = fontSizePt * 1.08;
                     if (cursor.Y + adv > cursor.BottomY && cursor.Y > cursor.TopY + 0.5)
                     {
@@ -283,12 +293,15 @@ internal static partial class PdfCanvasRenderer
                         canvas.Stream, canvas.HeightPt, glyphText,
                         drawX, colWidth, baselineTopDown, fontSizePt, font, colorHex, TextAlignment.Left);
                     cursor.Y += adv;
-                    idx++;
+                    idx += step;
                 }
                 else
                 {
                     int start = idx;
-                    while (idx < text.Length && text[idx] is not '\r' and not '\n' && !IsUprightVerticalChar(text[idx]))
+                    while (idx < text.Length &&
+                           text[idx] is not '\r' and not '\n' &&
+                           !(char.IsHighSurrogate(text[idx]) && idx + 1 < text.Length && char.IsLowSurrogate(text[idx + 1])) &&
+                           !IsUprightVerticalChar(text[idx]))
                     {
                         idx++;
                     }
@@ -348,5 +361,5 @@ internal static partial class PdfCanvasRenderer
     }
 
     private static bool IsUprightVerticalChar(char ch) =>
-        ch >= 0x2E80 || ch is '\u3000';
+        (ch >= 0x2E80 && !char.IsSurrogate(ch)) || ch is '\u3000';
 }

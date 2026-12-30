@@ -54,6 +54,8 @@ public sealed class DrawingPictureTileOptions
     /// <summary>Sets horizontal and vertical tile offsets in inches (<c>tx</c>, <c>ty</c>).</summary>
     public DrawingPictureTileOptions OffsetInches(double xInches, double yInches)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
         OffsetXEmu = OoxmlUnits.InchesToEmu(xInches);
         OffsetYEmu = OoxmlUnits.InchesToEmu(yInches);
         return this;
@@ -62,8 +64,8 @@ public sealed class DrawingPictureTileOptions
     /// <summary>Sets horizontal and vertical tile scale percentages (<c>sx</c>, <c>sy</c>).</summary>
     public DrawingPictureTileOptions ScalePercent(double scaleXPercent, double scaleYPercent)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scaleXPercent);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scaleYPercent);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(scaleXPercent);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(scaleYPercent);
         ScaleXPercentValue = scaleXPercent;
         ScaleYPercentValue = scaleYPercent;
         return this;
@@ -103,6 +105,7 @@ public sealed class DrawingImageColorTransforms
     /// <summary>Applies a black-and-white bi-level threshold (<c>a:biLevel/@thresh</c>, 0..100%).</summary>
     public DrawingImageColorTransforms BiLevel(double thresholdPercent = 50.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(thresholdPercent);
         BiLevelThresholdPercentValue = Math.Clamp(thresholdPercent, 0.0, 100.0);
         return this;
     }
@@ -113,6 +116,8 @@ public sealed class DrawingImageColorTransforms
     /// <summary>Applies brightness and contrast adjustments (<c>a:lum/@bright</c>, <c>@contrast</c>, -100..100%).</summary>
     public DrawingImageColorTransforms Luminance(double brightnessPercent, double contrastPercent)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(brightnessPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(contrastPercent);
         BrightnessPercentValue = Math.Clamp(brightnessPercent, -100.0, 100.0);
         ContrastPercentValue = Math.Clamp(contrastPercent, -100.0, 100.0);
         return this;
@@ -202,8 +207,10 @@ public sealed class DrawingExtendedEffectsOptions
         string colorHex = "000000",
         double alphaPercent = 50.0)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(blurRadiusPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(blurRadiusPt);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFinite(directionDegrees);
+        PresentationTypographyHelper.ThrowIfNotFinite(alphaPercent);
         InnerShadowSpec = (blurRadiusPt, distancePt, directionDegrees, DocumentColor.NormalizeHex(colorHex), Math.Clamp(alphaPercent, 0.0, 100.0));
         return this;
     }
@@ -217,7 +224,9 @@ public sealed class DrawingExtendedEffectsOptions
         double alphaPercent = 50.0)
     {
         if (!Enum.IsDefined(preset)) throw new ArgumentOutOfRangeException(nameof(preset), preset, "Unsupported preset shadow kind.");
-        ArgumentOutOfRangeException.ThrowIfNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFinite(directionDegrees);
+        PresentationTypographyHelper.ThrowIfNotFinite(alphaPercent);
         PresetShadowSpec = (preset, distancePt, directionDegrees, DocumentColor.NormalizeHex(colorHex), Math.Clamp(alphaPercent, 0.0, 100.0));
         return this;
     }
@@ -232,8 +241,12 @@ public sealed class DrawingExtendedEffectsOptions
         double directionDegrees = 90.0,
         DrawingRectangleAlignment alignment = DrawingRectangleAlignment.BottomLeft)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(blurRadiusPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(blurRadiusPt);
+        PresentationTypographyHelper.ThrowIfNotFinite(startAlphaPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(endAlphaPercent);
+        PresentationTypographyHelper.ThrowIfNotFinite(endPosPercent);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(distancePt);
+        PresentationTypographyHelper.ThrowIfNotFinite(directionDegrees);
         ReflectionSpec = (
             blurRadiusPt,
             Math.Clamp(startAlphaPercent, 0.0, 100.0),
@@ -339,14 +352,19 @@ public sealed class DrawingTextBodyLayoutOptions
     public DrawingTextBodyLayoutOptions Columns(int columnCount, double? spacingInches = null)
     {
         if (columnCount is < 1 or > 16) throw new ArgumentOutOfRangeException(nameof(columnCount), columnCount, "Column count must be between 1 and 16.");
-        if (spacingInches.HasValue) ArgumentOutOfRangeException.ThrowIfNegative(spacingInches.Value);
+        if (spacingInches.HasValue) PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(spacingInches.Value);
         ColumnCountValue = columnCount;
         ColumnSpacingInchesValue = spacingInches;
         return this;
     }
 
     /// <summary>Sets text body rotation in degrees independent of shape rotation (<c>a:bodyPr/@rot</c>).</summary>
-    public DrawingTextBodyLayoutOptions TextRotation(double degrees) { TextRotationDegreesValue = degrees; return this; }
+    public DrawingTextBodyLayoutOptions TextRotation(double degrees)
+    {
+        PresentationTypographyHelper.ThrowIfNotFinite(degrees);
+        TextRotationDegreesValue = degrees;
+        return this;
+    }
 
     /// <summary>Marks text as originating from WordArt (<c>a:bodyPr/@fromWordArt</c>).</summary>
     public DrawingTextBodyLayoutOptions FromWordArt(bool enable = true) { FromWordArtValue = enable; return this; }
@@ -454,6 +472,7 @@ public sealed class DrawingThemeObjectDefaultsOptions
     /// <summary>Configures default shape styling (<c>a:spDef</c>).</summary>
     public DrawingThemeObjectDefaultsOptions ShapeDefault(string? fillHex = null, string? strokeHex = null, double strokeWidthPt = 1.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(strokeWidthPt);
         if (!string.IsNullOrWhiteSpace(fillHex)) ShapeFillHex = DocumentColor.NormalizeHex(fillHex);
         if (!string.IsNullOrWhiteSpace(strokeHex)) ShapeStrokeHex = DocumentColor.NormalizeHex(strokeHex);
         ShapeStrokeWidthPt = Math.Max(0.25, strokeWidthPt);
@@ -463,6 +482,7 @@ public sealed class DrawingThemeObjectDefaultsOptions
     /// <summary>Configures default line styling (<c>a:lnDef</c>).</summary>
     public DrawingThemeObjectDefaultsOptions LineDefault(string strokeHex, double strokeWidthPt = 1.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(strokeWidthPt);
         LineStrokeHex = DocumentColor.NormalizeHex(strokeHex);
         LineStrokeWidthPt = Math.Max(0.25, strokeWidthPt);
         return this;
@@ -474,7 +494,7 @@ public sealed class DrawingThemeObjectDefaultsOptions
         if (!string.IsNullOrWhiteSpace(colorHex)) TextColorHex = DocumentColor.NormalizeHex(colorHex);
         if (fontSizePt.HasValue)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fontSizePt.Value);
+            PresentationTypographyHelper.ThrowIfNotFinitePositive(fontSizePt.Value);
             TextFontSizePt = fontSizePt.Value;
         }
 

@@ -174,7 +174,7 @@ internal sealed class PdfFontFamilyRegistry
         while (i < text.Length)
         {
             int cp = DecodeCodePoint(text, i, out int charLen);
-            if (cp < 0x20)
+            if (cp < 0x20 || cp == 0x7F)
             {
                 i += charLen;
                 continue;
@@ -186,14 +186,15 @@ internal sealed class PdfFontFamilyRegistry
                 while (i < text.Length)
                 {
                     int curCp = DecodeCodePoint(text, i, out int curLen);
-                    if (curCp < 0x20 || !customFace.Manager.CanEncodeChar(curCp)) break;
+                    if (curCp < 0x20 || curCp == 0x7F || !customFace.Manager.CanEncodeChar(curCp)) break;
                     i += curLen;
                 }
                 string seg = start == 0 && i == text.Length ? text : text[start..i];
                 sb.Append(customFace.ResourceName).Append(' ');
                 PdfWriterEngine.AppendNum(sb, fontSizePt);
-                sb.Append(" Tf ")
-                  .Append(customFace.Manager.BuildPdfTextShowOperator(seg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt)).Append('\n');
+                sb.Append(" Tf ");
+                customFace.Manager.AppendPdfTextShowOperator(sb, seg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt);
+                sb.Append('\n');
                 continue;
             }
 
@@ -203,7 +204,7 @@ internal sealed class PdfFontFamilyRegistry
                 while (i < text.Length)
                 {
                     int curCp = DecodeCodePoint(text, i, out int curLen);
-                    if (curCp < 0x20 ||
+                    if (curCp < 0x20 || curCp == 0x7F ||
                         (customFace is not null && customFace.Manager.CanEncodeChar(curCp)) ||
                         !fbFace.Manager.CanEncodeChar(curCp))
                         break;
@@ -212,8 +213,9 @@ internal sealed class PdfFontFamilyRegistry
                 string seg = start == 0 && i == text.Length ? text : text[start..i];
                 sb.Append(fbFace.ResourceName).Append(' ');
                 PdfWriterEngine.AppendNum(sb, fontSizePt);
-                sb.Append(" Tf ")
-                  .Append(fbFace.Manager.BuildPdfTextShowOperator(seg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt)).Append('\n');
+                sb.Append(" Tf ");
+                fbFace.Manager.AppendPdfTextShowOperator(sb, seg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt);
+                sb.Append('\n');
                 continue;
             }
 
@@ -225,6 +227,7 @@ internal sealed class PdfFontFamilyRegistry
                 {
                     int curCp = DecodeCodePoint(text, i, out int curLen);
                     if (curCp < 0x20 || curCp > 0x7E ||
+                        (RequireEmbeddedFonts && fallbackCjk is not null && fallbackCjk.CanEncodeChar(curCp)) ||
                         (customFace is not null && customFace.Manager.CanEncodeChar(curCp)) ||
                         HasFallbackFaceFor(curCp, fontFamily, bold, italic, fallbackFamilies))
                         break;
@@ -244,7 +247,7 @@ internal sealed class PdfFontFamilyRegistry
             while (i < text.Length)
             {
                 int curCp = DecodeCodePoint(text, i, out int curLen);
-                if (curCp < 0x20 || (!preferEmbeddedAscii && curCp < 0x80) ||
+                if (curCp < 0x20 || curCp == 0x7F || (!preferEmbeddedAscii && curCp < 0x80) ||
                     (customFace is not null && customFace.Manager.CanEncodeChar(curCp)) ||
                     HasFallbackFaceFor(curCp, fontFamily, bold, italic, fallbackFamilies))
                     break;
@@ -253,13 +256,20 @@ internal sealed class PdfFontFamilyRegistry
                 i += curLen;
             }
 
+            if (i == uStart)
+            {
+                i += charLen;
+                continue;
+            }
+
             string uSeg = uStart == 0 && i == text.Length ? text : text[uStart..i];
             if (useFallbackEmbedded && fallbackCjk is not null)
             {
                 sb.Append("/F5 ");
                 PdfWriterEngine.AppendNum(sb, fontSizePt);
-                sb.Append(" Tf ")
-                  .Append(fallbackCjk.BuildPdfTextShowOperator(uSeg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt)).Append('\n');
+                sb.Append(" Tf ");
+                fallbackCjk.AppendPdfTextShowOperator(sb, uSeg, enableKerning, openTypeFeatures, enableLigatures, fontSizePt);
+                sb.Append('\n');
             }
             else
             {
@@ -280,7 +290,7 @@ internal sealed class PdfFontFamilyRegistry
         bool monospace,
         IReadOnlyList<string>? fallbackFamilies = null)
     {
-        if (codePoint < 0x20) return 0.0;
+        if (codePoint < 0x20 || codePoint == 0x7F) return 0.0;
         if (TryResolve(fontFamily, bold, italic, out PdfFontFaceSlot? custom) && custom is not null && custom.Manager.CanEncodeChar(codePoint))
             return custom.Manager.MeasureCharWidthPt(codePoint, fontSizePt);
 

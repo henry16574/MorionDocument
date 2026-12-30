@@ -593,6 +593,7 @@ public static partial class SpreadsheetFormulaEvaluator
             return FormulaValue.FromError(FormulaValue.NumError);
         }
 
+        int prevScopeBase = ctx.IsolateScope();
         ctx.PushScope(lambda.CapturedScope);
         try
         {
@@ -608,6 +609,7 @@ public static partial class SpreadsheetFormulaEvaluator
         finally
         {
             ctx.PopScope();
+            ctx.RestoreScope(prevScopeBase);
             ctx.ExitRecursion();
         }
     }
@@ -696,6 +698,7 @@ public static partial class SpreadsheetFormulaEvaluator
                 FormulaValueKind.Number => left.NumberValue.CompareTo(right.NumberValue),
                 FormulaValueKind.Text => string.Compare(left.TextValue, right.TextValue, StringComparison.OrdinalIgnoreCase),
                 FormulaValueKind.Boolean => left.BooleanValue.CompareTo(right.BooleanValue),
+                FormulaValueKind.Error => string.Compare(left.ErrorCode, right.ErrorCode, StringComparison.Ordinal),
                 _ => 0
             };
         }
@@ -716,6 +719,7 @@ public static partial class SpreadsheetFormulaEvaluator
         FormulaValueKind.Number => 1,
         FormulaValueKind.Text => 2,
         FormulaValueKind.Boolean => 3,
+        FormulaValueKind.Error => 4,
         _ => 0
     };
 }

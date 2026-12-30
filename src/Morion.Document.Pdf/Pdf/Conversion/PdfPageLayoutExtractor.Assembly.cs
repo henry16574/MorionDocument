@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Morion.Document.Pdf;
 
@@ -9,13 +10,14 @@ internal static partial class PdfPageLayoutExtractor
 {
     private sealed class DocFontMetadataCache
     {
+        public readonly Lock SyncLock = new();
         public readonly Dictionary<PdfDict, FontMetadata> ByFontDict = new(ReferenceEqualityComparer.Instance);
         public readonly Dictionary<PdfDict, Dictionary<string, FontMetadata>> ByFontTable = new(ReferenceEqualityComparer.Instance);
     }
 
     private static readonly ConditionalWeakTable<PdfReaderDocument, DocFontMetadataCache> FontMetadataCaches = new();
     private static readonly Dictionary<string, FontMetadata> EmptyFontMetaMap = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, (double FillAlpha, double StrokeAlpha)> EmptyExtGStateMap = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (double? FillAlpha, double? StrokeAlpha)> EmptyExtGStateMap = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, int> EmptyOcgPropsMap = new(StringComparer.Ordinal);
     private static void PopulateFromFallbackWordAndImageApi(ExtractionContext ctx)
     {
@@ -456,37 +458,40 @@ internal static partial class PdfPageLayoutExtractor
         if (doc.Resolve(rawFonts) is not PdfDict fontTable || fontTable.Entries.Count == 0) return EmptyFontMetaMap;
 
         DocFontMetadataCache docCache = FontMetadataCaches.GetValue(doc, static _ => new DocFontMetadataCache());
-        if (docCache.ByFontTable.TryGetValue(fontTable, out Dictionary<string, FontMetadata>? cachedTable))
-            return cachedTable;
-
-        var map = new Dictionary<string, FontMetadata>(fontTable.Entries.Count, StringComparer.Ordinal);
-        foreach (KeyValuePair<string, PdfObject> kvp in fontTable.Entries)
+        lock (docCache.SyncLock)
         {
-            if (doc.Resolve(kvp.Value) is not PdfDict fontDict) continue;
-            if (!docCache.ByFontDict.TryGetValue(fontDict, out FontMetadata? meta))
+            if (docCache.ByFontTable.TryGetValue(fontTable, out Dictionary<string, FontMetadata>? cachedTable))
+                return cachedTable;
+
+            var map = new Dictionary<string, FontMetadata>(fontTable.Entries.Count, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, PdfObject> kvp in fontTable.Entries)
             {
-                PdfFontDecoder decoder = doc.GetOrCreateFontDecoder(fontDict);
-                string baseFont = StripSubsetPrefix(fontDict.GetName("BaseFont") ?? "Helvetica");
+                if (doc.Resolve(kvp.Value) is not PdfDict fontDict) continue;
+                if (!docCache.ByFontDict.TryGetValue(fontDict, out FontMetadata? meta))
+                {
+                    PdfFontDecoder decoder = doc.GetOrCreateFontDecoder(fontDict);
+                    string baseFont = StripSubsetPrefix(fontDict.GetName("BaseFont") ?? "Helvetica");
 
-                PdfDict? descriptor = ResolveFontDescriptor(doc, fontDict);
-                int flags = descriptor?.GetInt("Flags") ?? 0;
-                int weight = descriptor?.GetInt("FontWeight") ?? 400;
-                double italicAngle = descriptor?.GetDouble("ItalicAngle") ?? 0.0;
+                    PdfDict? descriptor = ResolveFontDescriptor(doc, fontDict);
+                    int flags = descriptor?.GetInt("Flags") ?? 0;
+                    int weight = descriptor?.GetInt("FontWeight") ?? 400;
+                    double italicAngle = descriptor?.GetDouble("ItalicAngle") ?? 0.0;
 
-                ReadOnlySpan<char> fontSpan = baseFont.AsSpan();
-                bool isBold = weight >= 600 || (flags & (1 << 18)) != 0 || fontSpan.ContainsAny(BoldFontTokens);
-                bool isItalic = Math.Abs(italicAngle) > 1.0 || (flags & 64) != 0 || fontSpan.ContainsAny(ItalicFontTokens);
-                bool isMono = (flags & 1) != 0 || fontSpan.ContainsAny(MonoFontTokens);
+                    ReadOnlySpan<char> fontSpan = baseFont.AsSpan();
+                    bool isBold = weight >= 600 || (flags & (1 << 18)) != 0 || fontSpan.ContainsAny(BoldFontTokens);
+                    bool isItalic = Math.Abs(italicAngle) > 1.0 || (flags & 64) != 0 || fontSpan.ContainsAny(ItalicFontTokens);
+                    bool isMono = (flags & 1) != 0 || fontSpan.ContainsAny(MonoFontTokens);
 
-                meta = new FontMetadata(decoder, baseFont, isBold, isItalic, isMono);
-                docCache.ByFontDict[fontDict] = meta;
+                    meta = new FontMetadata(decoder, baseFont, isBold, isItalic, isMono);
+                    docCache.ByFontDict[fontDict] = meta;
+                }
+
+                map[kvp.Key] = meta;
             }
 
-            map[kvp.Key] = meta;
+            docCache.ByFontTable[fontTable] = map;
+            return map;
         }
-
-        docCache.ByFontTable[fontTable] = map;
-        return map;
     }
 
     private static PdfDict? ResolveFontDescriptor(PdfReaderDocument doc, PdfDict fontDict)
@@ -511,17 +516,19 @@ internal static partial class PdfPageLayoutExtractor
         return plus == 6 && plus + 1 < baseFont.Length ? baseFont[(plus + 1)..] : baseFont;
     }
 
-    private static Dictionary<string, (double FillAlpha, double StrokeAlpha)> LoadExtGStates(PdfReaderDocument doc, PdfDict resources)
+    private static Dictionary<string, (double? FillAlpha, double? StrokeAlpha)> LoadExtGStates(PdfReaderDocument doc, PdfDict resources)
     {
         if (!resources.TryGet("ExtGState", out PdfObject? rawGs)) return EmptyExtGStateMap;
         if (doc.Resolve(rawGs) is not PdfDict gsTable || gsTable.Entries.Count == 0) return EmptyExtGStateMap;
 
-        var map = new Dictionary<string, (double, double)>(gsTable.Entries.Count, StringComparer.Ordinal);
+        var map = new Dictionary<string, (double? FillAlpha, double? StrokeAlpha)>(gsTable.Entries.Count, StringComparer.Ordinal);
         foreach (KeyValuePair<string, PdfObject> kvp in gsTable.Entries)
         {
             if (doc.Resolve(kvp.Value) is not PdfDict gsDict) continue;
-            double fillA = Math.Clamp(gsDict.GetDouble("ca") ?? 1.0, 0.0, 1.0);
-            double strokeA = Math.Clamp(gsDict.GetDouble("CA") ?? fillA, 0.0, 1.0);
+            double? rawFill = gsDict.GetDouble("ca");
+            double? rawStroke = gsDict.GetDouble("CA");
+            double? fillA = rawFill.HasValue && double.IsFinite(rawFill.Value) ? Math.Clamp(rawFill.Value, 0.0, 1.0) : null;
+            double? strokeA = rawStroke.HasValue && double.IsFinite(rawStroke.Value) ? Math.Clamp(rawStroke.Value, 0.0, 1.0) : null;
             map[kvp.Key] = (fillA, strokeA);
         }
 

@@ -304,7 +304,7 @@ internal static class PresentationCompletenessXmlWriter
         if (extEffects.InnerShadowSpec is { } isSpec)
         {
             int alpha = Math.Clamp((int)Math.Round(isSpec.AlphaPct * 1000.0), 0, 100000);
-            long dir = (long)Math.Round((((isSpec.DirectionDeg % 360.0) + 360.0) % 360.0) * 60000.0);
+            long dir = NormalizePositiveFixedAngle(isSpec.DirectionDeg);
             innerShdw = new XElement(A + "innerShdw",
                 new XAttribute("blurRad", OoxmlUnits.PointsToEmu(isSpec.BlurPt).ToString(CultureInfo.InvariantCulture)),
                 new XAttribute("dist", OoxmlUnits.PointsToEmu(isSpec.DistancePt).ToString(CultureInfo.InvariantCulture)),
@@ -317,7 +317,7 @@ internal static class PresentationCompletenessXmlWriter
         if (extEffects.PresetShadowSpec is { } psSpec)
         {
             int alpha = Math.Clamp((int)Math.Round(psSpec.AlphaPct * 1000.0), 0, 100000);
-            long dir = (long)Math.Round((((psSpec.DirectionDeg % 360.0) + 360.0) % 360.0) * 60000.0);
+            long dir = NormalizePositiveFixedAngle(psSpec.DirectionDeg);
             prstShdw = new XElement(A + "prstShdw",
                 new XAttribute("prst", string.Create(CultureInfo.InvariantCulture, $"shdw{(int)psSpec.Preset}")),
                 new XAttribute("dist", OoxmlUnits.PointsToEmu(psSpec.DistancePt).ToString(CultureInfo.InvariantCulture)),
@@ -329,7 +329,7 @@ internal static class PresentationCompletenessXmlWriter
 
         if (extEffects.ReflectionSpec is { } refSpec)
         {
-            long dir = (long)Math.Round((((refSpec.DirectionDeg % 360.0) + 360.0) % 360.0) * 60000.0);
+            long dir = NormalizePositiveFixedAngle(refSpec.DirectionDeg);
             reflection = new XElement(A + "reflection",
                 new XAttribute("blurRad", OoxmlUnits.PointsToEmu(refSpec.BlurPt).ToString(CultureInfo.InvariantCulture)),
                 new XAttribute("stA", ((int)Math.Round(refSpec.StartAlphaPct * 1000.0)).ToString(CultureInfo.InvariantCulture)),
@@ -766,19 +766,17 @@ internal static class PresentationCompletenessXmlWriter
         _ => "l"
     };
 
-    private static string ResolveBaseSlotHex(string slot, PresentationThemeBuilder baseTheme) => slot switch
+    private static long NormalizePositiveFixedAngle(double degrees)
     {
-        "dk1" => DocumentFluentPalette.TextPrimary,
-        "lt1" => "FFFFFF",
-        "dk2" => DocumentFluentPalette.TextSecondary,
-        "lt2" => baseTheme.BackgroundColorHex,
-        "accent1" => baseTheme.PrimaryColorHex,
-        "accent2" => baseTheme.AccentColorHex,
-        "accent3" => DocumentFluentPalette.SemanticSuccess,
-        "accent4" => DocumentFluentPalette.SemanticWarning,
-        "accent5" => DocumentFluentPalette.SemanticDanger,
-        "accent6" => DocumentFluentPalette.BrandPrimaryDark,
-        "hlink" => baseTheme.PrimaryColorHex,
-        _ => "7030A0"
-    };
+        if (!double.IsFinite(degrees))
+        {
+            return 0L;
+        }
+
+        double normDeg = ((degrees % 360.0) + 360.0) % 360.0;
+        return ((long)Math.Round(normDeg * 60000.0) % 21600000L + 21600000L) % 21600000L;
+    }
+
+    private static string ResolveBaseSlotHex(string slot, PresentationThemeBuilder baseTheme) =>
+        PresentationExtendedXmlWriter.ResolveThemeColorSlotHex(slot, baseTheme);
 }

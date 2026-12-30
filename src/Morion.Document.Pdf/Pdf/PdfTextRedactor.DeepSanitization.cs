@@ -99,28 +99,25 @@ internal static partial class PdfTextRedactor
                 changed = true;
                 if (string.Equals(annotDict.GetName("Subtype"), "Widget", StringComparison.Ordinal))
                 {
-                    if (annotDict.TryGet("AP", out PdfObject? rawAp) && rawAp is not null)
-                        CollectIndirectObjectIds(doc, rawAp, replacedObjectCandidates, depth: 0);
+                    QueueSensitiveWidgetRefs(doc, annotDict, replacedObjectCandidates);
                     if (item is PdfIndirectRef widgetRef && widgetRef.ObjectNumber > 0)
                     {
                         clearedFieldObjIds.Add(widgetRef.ObjectNumber);
-                        var cleared = new Dictionary<string, PdfObject>(annotDict.Entries, StringComparer.Ordinal);
-                        cleared.Remove("V");
-                        cleared.Remove("DV");
-                        cleared.Remove("AP");
-                        objects[widgetRef.ObjectNumber] = PdfObjectSerializer.SerializeObjectBytes(new PdfDict(cleared));
+                        objects[widgetRef.ObjectNumber] = PdfObjectSerializer.SerializeObjectBytes(StripWidgetSensitiveKeys(annotDict));
                     }
-                    if (annotDict.GetRef("Parent") is { ObjectNumber: > 0 } parentRef &&
-                        doc.ResolveObject(parentRef.ObjectNumber) is PdfDict parentDict)
+
+                    var visitedParents = new HashSet<int>();
+                    PdfIndirectRef? parentRef = annotDict.GetRef("Parent");
+                    int parentDepth = 0;
+                    while (parentDepth++ < 16 &&
+                           parentRef is { ObjectNumber: > 0 } pr &&
+                           visitedParents.Add(pr.ObjectNumber) &&
+                           doc.ResolveObject(pr.ObjectNumber) is PdfDict parentDict)
                     {
-                        if (parentDict.TryGet("AP", out PdfObject? rawParentAp) && rawParentAp is not null)
-                            CollectIndirectObjectIds(doc, rawParentAp, replacedObjectCandidates, depth: 0);
-                        clearedFieldObjIds.Add(parentRef.ObjectNumber);
-                        var clearedParent = new Dictionary<string, PdfObject>(parentDict.Entries, StringComparer.Ordinal);
-                        clearedParent.Remove("V");
-                        clearedParent.Remove("DV");
-                        clearedParent.Remove("AP");
-                        objects[parentRef.ObjectNumber] = PdfObjectSerializer.SerializeObjectBytes(new PdfDict(clearedParent));
+                        QueueSensitiveWidgetRefs(doc, parentDict, replacedObjectCandidates);
+                        clearedFieldObjIds.Add(pr.ObjectNumber);
+                        objects[pr.ObjectNumber] = PdfObjectSerializer.SerializeObjectBytes(StripWidgetSensitiveKeys(parentDict));
+                        parentRef = parentDict.GetRef("Parent");
                     }
                 }
                 else
@@ -145,6 +142,28 @@ internal static partial class PdfTextRedactor
             else
                 pageEntries["Annots"] = new PdfArray(keptAnnots);
         }
+    }
+
+    private static void QueueSensitiveWidgetRefs(PdfReaderDocument doc, PdfDict dict, HashSet<int> replacedObjectCandidates)
+    {
+        ReadOnlySpan<string> keys = ["AP", "V", "DV", "RV"];
+        foreach (string key in keys)
+        {
+            if (dict.TryGet(key, out PdfObject? rawVal) && rawVal is not null)
+                CollectIndirectObjectIds(doc, rawVal, replacedObjectCandidates, depth: 0);
+        }
+    }
+
+    private static PdfDict StripWidgetSensitiveKeys(PdfDict dict)
+    {
+        var cleared = new Dictionary<string, PdfObject>(dict.Entries, StringComparer.Ordinal);
+        cleared.Remove("V");
+        cleared.Remove("DV");
+        cleared.Remove("RV");
+        cleared.Remove("AP");
+        cleared.Remove("Contents");
+        cleared.Remove("TU");
+        return new PdfDict(cleared);
     }
 
     private static bool StreamReferencesXObject(byte[] streamBytes, string xObjName)
@@ -356,6 +375,8 @@ internal static partial class PdfTextRedactor
             return;
         var entries = new Dictionary<string, PdfObject>(scope.PropsDict.Entries, StringComparer.Ordinal);
         entries.Remove("ActualText");
+        entries.Remove("Alt");
+        entries.Remove("E");
         byte[] serialized = PdfObjectSerializer.SerializeObjectBytes(new PdfDict(entries));
 
         if (!string.IsNullOrEmpty(scope.PropName))
@@ -479,9 +500,10 @@ internal static partial class PdfTextRedactor
             {
                 if (entries.Remove("ActualText")) elemChanged = true;
                 if (entries.Remove("Alt")) elemChanged = true;
+                if (entries.Remove("E")) elemChanged = true;
             }
 
-            if (patterns.Count > 0 && TryScrubDictStrings(new PdfDict(entries), patterns, ["ActualText", "Alt"], out PdfDict scrubbed))
+            if (patterns.Count > 0 && TryScrubDictStrings(new PdfDict(entries), patterns, ["ActualText", "Alt", "E"], out PdfDict scrubbed))
             {
                 objects[rf.ObjectNumber] = PdfObjectSerializer.SerializeObjectBytes(scrubbed);
             }
@@ -550,18 +572,10 @@ internal static partial class PdfTextRedactor
     private static bool TryScrubXmpBytes(byte[] rawUtf8, HashSet<string> patterns, out byte[] scrubbedBytes)
     {
         scrubbedBytes = rawUtf8;
-        string xml = Encoding.UTF8.GetString(rawUtf8);
-        bool mightMatch = false;
-        foreach (string pat in patterns)
-        {
-            if (pat.Length >= 2 && xml.Contains(pat, StringComparison.OrdinalIgnoreCase))
-            {
-                mightMatch = true;
-                break;
-            }
-        }
-        if (!mightMatch)
+        if (patterns.Count == 0 || rawUtf8.Length == 0)
             return false;
+
+        string xml = Encoding.UTF8.GetString(rawUtf8);
 
         try
         {

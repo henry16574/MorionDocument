@@ -37,9 +37,13 @@ public sealed class MorionGraphicsImageCodecProvider : IDocumentImageCodecProvid
     /// <returns>縮放後的 RGBA 影像。</returns>
     public DocumentRgbaImage Resize(DocumentRgbaImage source, int targetWidth, int targetHeight)
     {
-        ValidateRgbaImage(source, nameof(source));
+        _ = ValidateRgbaImage(source, nameof(source));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(targetWidth, 0);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(targetHeight, 0);
+        if ((long)targetWidth * targetHeight * 4L > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetWidth), $"Target dimensions ({targetWidth}x{targetHeight}) exceed maximum RGBA buffer bounds.");
+        }
 
         var src = new RgbaImage(source.Width, source.Height, source.RgbaPixels, source.HasNonOpaqueAlpha);
         RgbaImage resized = ImageResizer.ResizeBilinear(src, targetWidth, targetHeight);
@@ -51,8 +55,8 @@ public sealed class MorionGraphicsImageCodecProvider : IDocumentImageCodecProvid
     /// <returns>PNG 編碼位元組陣列。</returns>
     public byte[] EncodePng(DocumentRgbaImage image)
     {
-        ValidateRgbaImage(image, nameof(image));
-        return ImageCodec.EncodePng(image.RgbaPixels, image.Width, image.Height);
+        int byteLen = ValidateRgbaImage(image, nameof(image));
+        return ImageCodec.EncodePng(image.RgbaPixels.AsSpan(0, byteLen), image.Width, image.Height);
     }
 
     /// <summary>使用 <c>Morion.Graphics.Imaging.ImageCodec.EncodeJpeg</c> 編碼為基準 JPEG。</summary>
@@ -61,11 +65,11 @@ public sealed class MorionGraphicsImageCodecProvider : IDocumentImageCodecProvid
     /// <returns>JPEG 編碼位元組陣列。</returns>
     public byte[] EncodeJpeg(DocumentRgbaImage image, int quality)
     {
-        ValidateRgbaImage(image, nameof(image));
-        return ImageCodec.EncodeJpeg(image.RgbaPixels, image.Width, image.Height, Math.Clamp(quality, 1, 100));
+        int byteLen = ValidateRgbaImage(image, nameof(image));
+        return ImageCodec.EncodeJpeg(image.RgbaPixels.AsSpan(0, byteLen), image.Width, image.Height, Math.Clamp(quality, 1, 100));
     }
 
-    private static void ValidateRgbaImage(DocumentRgbaImage image, string paramName)
+    private static int ValidateRgbaImage(DocumentRgbaImage image, string paramName)
     {
         ArgumentNullException.ThrowIfNull(image, paramName);
         if (image.Width <= 0 || image.Height <= 0)
@@ -73,9 +77,12 @@ public sealed class MorionGraphicsImageCodecProvider : IDocumentImageCodecProvid
             throw new ArgumentOutOfRangeException(paramName, "DocumentRgbaImage dimensions must be positive.");
         }
 
-        if (image.RgbaPixels is null || image.RgbaPixels.LongLength < (long)image.Width * image.Height * 4L)
+        long required = (long)image.Width * image.Height * 4L;
+        if (required > int.MaxValue || image.RgbaPixels is null || image.RgbaPixels.LongLength < required)
         {
             throw new ArgumentException("DocumentRgbaImage pixel buffer is null or smaller than Width * Height * 4.", paramName);
         }
+
+        return (int)required;
     }
 }

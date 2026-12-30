@@ -328,6 +328,9 @@ internal static class PresentationXmlWriter
             var modernAuthors = hasModernComments
                 ? new Dictionary<string, (string Guid, string Name, string Initials, string UserId)>(StringComparer.OrdinalIgnoreCase)
                 : null;
+            var usedModernCommentIds = hasModernComments
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : null;
 
             var slideIds = new (uint SlideId, string RelId)[slideCount];
             int mediaCounter = 0;
@@ -460,8 +463,10 @@ internal static class PresentationXmlWriter
                 if (modernAuthors is not null && slide.ModernComments is { Count: > 0 } modernCms)
                 {
                     modernCommentPartCounter++;
-                    var slideModernEntries = new List<(string AuthorGuid, SlideModernCommentModel Comment)>(modernCms.Count);
-                    foreach (SlideModernCommentModel cm in modernCms)
+                    List<SlideModernCommentModel> deduplicatedCms =
+                        PresentationEnterpriseXmlWriter.DeduplicateModernCommentsForSlide(modernCms, slideNum, usedModernCommentIds!);
+                    var slideModernEntries = new List<(string AuthorGuid, SlideModernCommentModel Comment)>(deduplicatedCms.Count);
+                    foreach (SlideModernCommentModel cm in deduplicatedCms)
                     {
                         string key = cm.Author + "|" + cm.Initials;
                         if (!modernAuthors.TryGetValue(key, out var authorEntry))
@@ -548,7 +553,7 @@ internal static class PresentationXmlWriter
             {
                 customXmlCounter++;
                 string partPath = string.Create(CultureInfo.InvariantCulture, $"customXml/item{customXmlCounter}.xml");
-                pkg.AddXmlPart(partPath, XDocument.Parse(custom.XmlContent), PresentationCompletenessXmlWriter.CtCustomXml);
+                pkg.AddXmlPart(partPath, OoxmlXmlSecurity.ParseSecureXDocument(custom.XmlContent), PresentationCompletenessXmlWriter.CtCustomXml);
                 (rids ??= []).Add(pkg.AddTrustedRelationship(relsPath, PresentationCompletenessXmlWriter.RelCustomXml,
                     string.Create(CultureInfo.InvariantCulture, $"{relPrefix}item{customXmlCounter}.xml")));
             }
@@ -577,7 +582,10 @@ internal static class PresentationXmlWriter
 
         PresentationVisualsWriter.AppendWatermarkIfPresent(spTree, slide, pres, pkg, slidePart, ref shapeId, ref mediaCounter);
 
-        string effectiveSlideBg = slide.BackgroundOptions?.ColorHex ?? slide.BackgroundHex ?? pres.Theme.BackgroundColorHex;
+        string effectiveSlideBg = slide.BackgroundOptions?.ColorHex
+            ?? slide.BackgroundHex
+            ?? PresentationVisualsWriter.ResolveInheritedCustomBackgroundHex(slide, pres)
+            ?? pres.Theme.BackgroundColorHex;
         if (!string.IsNullOrWhiteSpace(slide.TitleText))
         {
             string titleColor = slide.TitleColorHex ?? pres.AppliedTheme?.Colors.TextPrimary ?? DocumentFluentPalette.TextPrimary;
@@ -651,8 +659,10 @@ internal static class PresentationXmlWriter
                 spTree, slideHf, slideNum, pres.SlideWidthInches, pres.SlideHeightInches, ref shapeId);
         }
 
-        XElement bgElement = PresentationVisualsWriter.BuildBackgroundElement(slide, pres, pkg, slidePart, ref mediaCounter);
-        var cSld = new XElement(P + "cSld", bgElement, spTree);
+        XElement? bgElement = PresentationVisualsWriter.BuildBackgroundElement(slide, pres, pkg, slidePart, ref mediaCounter);
+        var cSld = bgElement is not null
+            ? new XElement(P + "cSld", bgElement, spTree)
+            : new XElement(P + "cSld", spTree);
         XElement? custDataLst = PresentationCompletenessXmlWriter.BuildCustomerDataListElement(slideCustDataRids, slideTagsRid);
         if (custDataLst is not null)
         {

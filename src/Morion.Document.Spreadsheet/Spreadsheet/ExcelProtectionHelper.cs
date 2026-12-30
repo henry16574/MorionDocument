@@ -129,6 +129,12 @@ public sealed class ProtectedRangeOptions
 public static class ExcelProtectionHelper
 {
     /// <summary>
+    /// Maximum allowed SHA-512 iteration count per Excel / MS-OFFCRYPTO specification (<c>10,000,000</c>),
+    /// preventing CPU denial-of-service from maliciously crafted <c>spinCount</c> attributes.
+    /// </summary>
+    public const int MaxSpinCount = 10_000_000;
+
+    /// <summary>
     /// Computes an Excel-compatible iterative SHA-512 password hash (<c>algorithmName="SHA-512"</c>) using UTF-16LE password encoding
     /// and a 16-byte salt over <paramref name="spinCount"/> rounds.
     /// </summary>
@@ -139,6 +145,7 @@ public static class ExcelProtectionHelper
     {
         ArgumentNullException.ThrowIfNull(password);
         ArgumentOutOfRangeException.ThrowIfLessThan(spinCount, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(spinCount, MaxSpinCount);
 
         byte[] saltBytes;
         if (salt is not null)
@@ -187,7 +194,10 @@ public static class ExcelProtectionHelper
         int spinCount)
     {
         ArgumentNullException.ThrowIfNull(password);
-        if (string.IsNullOrWhiteSpace(hashValueBase64) || string.IsNullOrWhiteSpace(saltValueBase64) || spinCount < 1)
+        if (string.IsNullOrWhiteSpace(hashValueBase64) ||
+            string.IsNullOrWhiteSpace(saltValueBase64) ||
+            spinCount < 1 ||
+            spinCount > MaxSpinCount)
         {
             return false;
         }

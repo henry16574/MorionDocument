@@ -69,7 +69,7 @@ public static partial class WordDocumentReader
 
         if (body is not null)
         {
-            foreach (XElement sectPr in body.Descendants().Where(e => e.Name.LocalName == "sectPr"))
+            foreach (XElement sectPr in EnumerateLiveSectionProperties(body))
             {
                 foreach (XElement refEl in sectPr.Elements())
                 {
@@ -333,6 +333,26 @@ public static partial class WordDocumentReader
         return false;
     }
 
+    private static IEnumerable<XElement> EnumerateLiveSectionProperties(XElement body)
+    {
+        foreach (XElement child in body.Elements())
+        {
+            if (child.Name.LocalName == "p")
+            {
+                XElement? sectPr = child.Elements().FirstOrDefault(e => e.Name.LocalName == "pPr")
+                    ?.Elements().FirstOrDefault(e => e.Name.LocalName == "sectPr");
+                if (sectPr is not null)
+                {
+                    yield return sectPr;
+                }
+            }
+            else if (child.Name.LocalName == "sectPr")
+            {
+                yield return child;
+            }
+        }
+    }
+
     private static WordWritingDirection ParseSectionWritingDirection(XElement? body)
     {
         if (body is null)
@@ -340,7 +360,7 @@ public static partial class WordDocumentReader
             return WordWritingDirection.HorizontalLeftToRight;
         }
 
-        XElement? sectPr = body.Descendants().LastOrDefault(e => e.Name.LocalName == "sectPr");
+        XElement? sectPr = EnumerateLiveSectionProperties(body).LastOrDefault();
         if (sectPr is null)
         {
             return WordWritingDirection.HorizontalLeftToRight;

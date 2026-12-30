@@ -135,7 +135,10 @@ internal static partial class PdfWriterEngine
         ref int nextId,
         bool flattenAlphaToWhite = false)
     {
-        int pixelCount = decoded.Width * decoded.Height;
+        long totalPixels = (long)decoded.Width * decoded.Height;
+        if (decoded.Width <= 0 || decoded.Height <= 0 || totalPixels * 4L > decoded.RgbaPixels.Length)
+            throw new InvalidDataException("Decoded RGBA image buffer is smaller than width * height * 4.");
+        int pixelCount = (int)totalPixels;
         byte[] rgb = new byte[pixelCount * 3], rgba = decoded.RgbaPixels;
         for (int p = 0; p < pixelCount; p++)
         {

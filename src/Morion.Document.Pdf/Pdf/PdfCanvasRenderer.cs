@@ -18,9 +18,14 @@ internal sealed class PdfPageCanvas(
     bool isFlowPage,
     double? backgroundMaxHeightPt = null,
     double? bodyTopY = null,
-    double? bodyBottomY = null)
+    double? bodyBottomY = null,
+    bool usePooledStream = false)
 {
     private readonly Dictionary<int, string> _opacityCache = [];
+    private StringBuilder? _stream = usePooledStream
+        ? PdfStreamBuilderPool.Rent(isFlowPage ? 4096 : 1024)
+        : new StringBuilder(isFlowPage ? 4096 : 1024);
+    private bool _streamIsPooled = usePooledStream;
     private int _imageCounter;
     private int _gsCounter = 2;
     private int _shadingCounter;
@@ -37,13 +42,45 @@ internal sealed class PdfPageCanvas(
     public bool IsFlowPage { get; } = isFlowPage;
     public int PageIndex { get; set; }
     public DocumentBackgroundOptions? Background { get; } = bg;
-    public StringBuilder Stream { get; } = new(isFlowPage ? 4096 : 1024);
+    public StringBuilder Stream => _stream ?? throw new ObjectDisposedException(nameof(PdfPageCanvas));
     public List<PdfImageResource> Images { get; } = [];
     public List<(string Name, double Opacity)> ExtGStates { get; } = [];
     public List<PdfFormFieldDefinition> FormFields { get; } = [];
     public List<PdfLinkAnnotation> LinkAnnotations { get; } = [];
     public List<(string Name, string DictionaryBody)> Shadings { get; } = [];
     public IReadOnlyDictionary<string, PdfSectionPageRange>? SectionRanges { get; set; }
+
+    public StringBuilder? DetachPooledStream(out string fallbackString)
+    {
+        StringBuilder? sb = _stream;
+        _stream = null;
+        if (sb is null)
+        {
+            fallbackString = string.Empty;
+            return null;
+        }
+
+        if (_streamIsPooled)
+        {
+            _streamIsPooled = false;
+            fallbackString = string.Empty;
+            return sb;
+        }
+
+        fallbackString = sb.ToString();
+        return null;
+    }
+
+    public void ReturnPooledStream()
+    {
+        StringBuilder? sb = _stream;
+        _stream = null;
+        if (sb is not null && _streamIsPooled)
+        {
+            _streamIsPooled = false;
+            PdfStreamBuilderPool.Return(sb);
+        }
+    }
 
     public string RegisterShading(string dictionaryBody)
     {
@@ -64,7 +101,7 @@ internal sealed class PdfPageCanvas(
 
     public string RegisterOpacity(double opacity)
     {
-        if (ProhibitTransparency) return "/GS0";
+        if (ProhibitTransparency || !double.IsFinite(opacity)) return "/GS0";
         double clamped = Math.Clamp(opacity, 0.01, 1.0);
         if (clamped >= 0.999) return "/GS0";
         if (Math.Abs(clamped - 0.20) < 0.005) return "/GS1";
@@ -217,13 +254,16 @@ internal static partial class PdfCanvasRenderer
                 DrawWatermark(c, c.Watermark);
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
             }
-            result.Add(new RenderedPdfPage(c.WidthPt, c.HeightPt, c.Stream.ToString(), c.Images, c.ExtGStates, c.FormFields, c.LinkAnnotations, c.Shadings));
+            StringBuilder? pooledSb = c.DetachPooledStream(out string fallbackContent);
+            result.Add(new RenderedPdfPage(c.WidthPt, c.HeightPt, fallbackContent, c.Images, c.ExtGStates, c.FormFields, c.LinkAnnotations, c.Shadings, pooledSb));
         }
 
         return result;
         }
         finally
         {
+            for (int i = 0; i < canvases.Count; i++)
+                canvases[i].ReturnPooledStream();
             t_measuredHeadings = null;
             t_activeFontRegistry = null;
             t_activeStructTree = null;
@@ -235,7 +275,7 @@ internal static partial class PdfCanvasRenderer
         PdfPageSize size, PdfMargins margins, DocumentBackgroundOptions? bg, DocumentWatermarkOptions? wm,
         bool isFlow, double? backgroundMaxHeightPt = null, double? bodyTopY = null, double? bodyBottomY = null)
     {
-        var canvas = new PdfPageCanvas(size.WidthPt, size.HeightPt, margins, bg, wm, isFlow, backgroundMaxHeightPt, bodyTopY, bodyBottomY)
+        var canvas = new PdfPageCanvas(size.WidthPt, size.HeightPt, margins, bg, wm, isFlow, backgroundMaxHeightPt, bodyTopY, bodyBottomY, usePooledStream: true)
         {
             ProhibitTransparency = t_prohibitTransparency
         };
@@ -265,7 +305,7 @@ internal static partial class PdfCanvasRenderer
         {
             if (imgInfo.Format == OoxmlImageFormat.Svg)
             {
-                PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, 0, 0, c.WidthPt, bgH, Encoding.UTF8.GetString(imgBytes), c.RegisterOpacity);
+                PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, 0, 0, c.WidthPt, bgH, Encoding.UTF8.GetString(imgBytes), c.RegisterOpacity, c.RegisterShading, t_activeFontRegistry);
                 return;
             }
             string res = c.RegisterImage(imgBytes, imgInfo), gs = c.RegisterOpacity(bg.Opacity);
@@ -341,7 +381,7 @@ internal static partial class PdfCanvasRenderer
             : doc.HeaderComposeAction;
         if (hdrAction is not null)
         {
-            PdfLayoutEngine.RenderComposableHeaderOrFooter(c, pageIndex, totalPages, hdrAction, isHeader: true, fontRegistry);
+            PdfLayoutEngine.RenderComposableHeaderOrFooter(c, pageIndex, totalPages, hdrAction, isHeader: true, fontRegistry, document: doc);
         }
         else if (!string.IsNullOrWhiteSpace(doc.HeaderText) && (!doc.HeaderFirstPageDifferent || pageIndex > 0))
         {
@@ -355,7 +395,7 @@ internal static partial class PdfCanvasRenderer
             : doc.FooterComposeAction;
         if (ftrAction is not null)
         {
-            PdfLayoutEngine.RenderComposableHeaderOrFooter(c, pageIndex, totalPages, ftrAction, isHeader: false, fontRegistry);
+            PdfLayoutEngine.RenderComposableHeaderOrFooter(c, pageIndex, totalPages, ftrAction, isHeader: false, fontRegistry, document: doc);
         }
         else if (!doc.FooterFirstPageDifferent || pageIndex > 0)
         {
@@ -396,7 +436,7 @@ internal static partial class PdfCanvasRenderer
             if (t_activeStructTree is not null) t_activeStructTree.BeginLeafMcid(c.Stream, pageIndex, "Figure", altText: "Embedded image");
             if (img.ImageInfo.Format == OoxmlImageFormat.Svg)
             {
-                PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, img.XPt, img.YPt, img.WidthPt, img.HeightPt, Encoding.UTF8.GetString(img.ImageBytes), c.RegisterOpacity);
+                PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, img.XPt, img.YPt, img.WidthPt, img.HeightPt, Encoding.UTF8.GetString(img.ImageBytes), c.RegisterOpacity, c.RegisterShading, t_activeFontRegistry);
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
                 continue;
             }
@@ -504,7 +544,7 @@ internal static partial class PdfCanvasRenderer
                 List<string> lines = PdfWriterEngine.WrapText(h.Text, contentW, fs, PdfFontFamily.Bold);
                 // Keep heading together with at least ~32pt of following body content to prevent orphan headings
                 double neededWithFollower = lines.Count * lh + (h.Level == 1 ? 12.0 : 4.0) + 32.0;
-                if (cursorY + neededWithFollower > maxY && cursorY > margins.TopPt + 1.0)
+                if (cursorY + neededWithFollower > maxY && cursorY > c.BodyTopY + 1.0)
                 {
                     c = PushNewPage(canvases, size, margins, bg, wm);
                     cursorY = c.BodyTopY;
@@ -543,14 +583,14 @@ internal static partial class PdfCanvasRenderer
                 double paraW = Math.Max(48.0, contentW - indL - indR);
                 List<string> lines = PdfWriterEngine.WrapText(p.Content, paraW, p.FontSizePt, font);
 
-                if (p.SpaceBeforePt > 0.0 && cursorY > margins.TopPt + 1.0)
+                if (p.SpaceBeforePt > 0.0 && cursorY > c.BodyTopY + 1.0)
                     cursorY += p.SpaceBeforePt;
 
                 double blockH = lines.Count * lh + (p.KeepWithNext ? 28.0 : 0.0);
                 if ((p.KeepLinesTogether || p.KeepWithNext) &&
                     cursorY + blockH > maxY &&
-                    cursorY > margins.TopPt + 1.0 &&
-                    lines.Count * lh <= maxY - margins.TopPt)
+                    cursorY > c.BodyTopY + 1.0 &&
+                    lines.Count * lh <= maxY - c.BodyTopY)
                 {
                     c = PushNewPage(canvases, size, margins, bg, wm);
                     cursorY = c.BodyTopY;
@@ -564,7 +604,7 @@ internal static partial class PdfCanvasRenderer
                 }
                 for (int li = 0; li < lines.Count; li++)
                 {
-                    if (cursorY + lh > maxY && cursorY > margins.TopPt + 1.0)
+                    if (cursorY + lh > maxY && cursorY > c.BodyTopY + 1.0)
                     {
                         if (inMcid) { PdfStructureTreeBuilder.EndMarkedContent(c.Stream); inMcid = false; }
                         c = PushNewPage(canvases, size, margins, bg, wm);
@@ -593,7 +633,7 @@ internal static partial class PdfCanvasRenderer
                 List<string> tLines = string.IsNullOrWhiteSpace(cb.Title) ? [] : PdfWriterEngine.WrapText(cb.Title, innerW, 10.5, PdfFontFamily.Bold);
                 List<string> bLines = PdfWriterEngine.WrapText(cb.Text, innerW, 9.8, PdfFontFamily.Sans);
                 double bh = pad * 2.0 + tLines.Count * 14.5 + bLines.Count * 13.5;
-                if (cursorY + bh > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                if (cursorY + bh > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.BeginArtifact(c.Stream, "Layout");
                 PdfWriterEngine.DrawRectTopDown(c.Stream, c.HeightPt, left, cursorY, contentW, bh, cb.FillHex, DocumentFluentPalette.StrokeSubtle, 0.5, 4.0);
                 PdfWriterEngine.DrawRectTopDown(c.Stream, c.HeightPt, left, cursorY, 3.5, bh, cb.AccentHex, null, 0, 0);
@@ -621,7 +661,7 @@ internal static partial class PdfCanvasRenderer
                             bool inBodyMcid = false;
                             for (int li = 0; li < lines.Count; li++)
                             {
-                                if (cursorY + lh > maxY && cursorY > margins.TopPt + 1.0)
+                                if (cursorY + lh > maxY && cursorY > c.BodyTopY + 1.0)
                                 {
                                     if (inBodyMcid) { PdfStructureTreeBuilder.EndMarkedContent(c.Stream); inBodyMcid = false; }
                                     c = PushNewPage(canvases, size, margins, bg, wm);
@@ -659,16 +699,16 @@ internal static partial class PdfCanvasRenderer
                 return RenderFlowTable(canvases, ref c, size, margins, bg, wm, tb.Table, cursorY, maxY, contentW, mergeMeta: tb.MergeMetadata);
             case PdfImageBlock ib:
             {
-                double maxW = Math.Min(contentW, ib.MaxWidthPt ?? contentW), maxH = Math.Min(maxY - margins.TopPt, ib.MaxHeightPt ?? 320.0);
+                double maxW = Math.Min(contentW, ib.MaxWidthPt ?? contentW), maxH = Math.Min(maxY - c.BodyTopY, ib.MaxHeightPt ?? 320.0);
                 double aspect = ib.ImageInfo.HeightPx > 0 ? (double)ib.ImageInfo.WidthPx / ib.ImageInfo.HeightPx : 1.0;
                 double dw = maxW, dh = dw / Math.Max(0.05, aspect);
                 if (dh > maxH) { dh = maxH; dw = dh * aspect; }
-                if (cursorY + dh > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                if (cursorY + dh > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 double x = ib.Alignment switch { TextAlignment.Center => left + (contentW - dw) * 0.5, TextAlignment.Right => left + contentW - dw, _ => left };
                 if (t_activeStructTree is not null) t_activeStructTree.BeginLeafMcid(c.Stream, c.PageIndex, "Figure", altText: "Embedded image");
                 if (ib.ImageInfo.Format == OoxmlImageFormat.Svg)
                 {
-                    PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, x, cursorY, dw, dh, Encoding.UTF8.GetString(ib.ImageBytes), c.RegisterOpacity);
+                    PdfSvgVectorRenderer.RenderSvg(c.Stream, c.HeightPt, x, cursorY, dw, dh, Encoding.UTF8.GetString(ib.ImageBytes), c.RegisterOpacity, c.RegisterShading, t_activeFontRegistry);
                     if (t_activeStructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
                     return cursorY + dh + 8.0;
                 }
@@ -687,15 +727,15 @@ internal static partial class PdfCanvasRenderer
             }
             case PdfChartBlock cb:
             {
-                double dw = Math.Min(contentW, cb.WidthPt), dh = Math.Min(maxY - margins.TopPt, cb.HeightPt);
-                if (cursorY + dh > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                double dw = Math.Min(contentW, cb.WidthPt), dh = Math.Min(maxY - c.BodyTopY, cb.HeightPt);
+                if (cursorY + dh > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 if (t_activeStructTree is not null) t_activeStructTree.BeginLeafMcid(c.Stream, c.PageIndex, "Figure", altText: string.IsNullOrWhiteSpace(cb.Chart.ChartTitle) ? "Chart" : cb.Chart.ChartTitle);
                 RenderChart(c, cb.Chart, left, cursorY, dw, dh);
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
                 return cursorY + dh + 10.0;
             }
             case PdfHorizontalRuleBlock hr:
-                if (cursorY + 8.0 > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                if (cursorY + 8.0 > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.BeginArtifact(c.Stream, "Layout");
                 PdfWriterEngine.DrawLineTopDown(c.Stream, c.HeightPt, left, cursorY + 3.0, left + contentW, cursorY + 3.0, hr.ColorHex, hr.ThicknessPt);
                 if (t_activeStructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
@@ -704,7 +744,7 @@ internal static partial class PdfCanvasRenderer
             case PdfFormFieldBlock fb:
             {
                 double estH = fb.Field.Kind == PdfFormFieldKind.RadioGroup ? 44.0 : fb.FieldHeightPt + 10.0;
-                if (cursorY + estH > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                if (cursorY + estH > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 return PdfAcroFormWriter.RenderFlowFormFieldBlock(c.Stream, c.HeightPt, left, contentW, cursorY, fb, canvases.Count - 1, c.FormFields, t_activeStructTree);
             }
             case PdfEquationBlock eq:
@@ -713,7 +753,7 @@ internal static partial class PdfCanvasRenderer
                 MathRowNode ast = MathLatexParser.Parse(eq.Latex);
                 (double _, double asc, double desc) = PdfMathVectorRenderer.Measure(ast, eq.Options.FontSizePt, reg);
                 double dh = Math.Max(22.0, asc + desc + 14.0);
-                if (cursorY + dh > maxY && cursorY > margins.TopPt + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
+                if (cursorY + dh > maxY && cursorY > c.BodyTopY + 1.0) { c = PushNewPage(canvases, size, margins, bg, wm); cursorY = c.BodyTopY; }
                 if (!string.IsNullOrWhiteSpace(eq.Options.BackgroundHex))
                 {
                     if (t_activeStructTree is not null) PdfStructureTreeBuilder.BeginArtifact(c.Stream, "Layout");

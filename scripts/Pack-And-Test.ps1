@@ -24,17 +24,29 @@ function Clear-NuGetPackageCache {
     }
 }
 
+$propsPath = Join-Path $repoRoot "Directory.Build.props"
+$pkgVersion = "1.1.0"
+if (Test-Path $propsPath) {
+    [xml]$propsXml = Get-Content -Path $propsPath -Encoding UTF8
+    foreach ($pg in @($propsXml.Project.PropertyGroup)) {
+        if ($null -ne $pg -and $pg.PSObject.Properties["Version"] -and -not [string]::IsNullOrWhiteSpace($pg.Version)) {
+            $pkgVersion = $pg.Version.Trim()
+            break
+        }
+    }
+}
+
 $docPackTargets = @(
-    @{ Proj = "src\Morion.Document.Core\Morion.Document.Core.csproj"; Id = "Morion.Document.Core"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.OoxmlCommon\Morion.Document.OoxmlCommon.csproj"; Id = "Morion.Document.OoxmlCommon"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Wordprocessing\Morion.Document.Wordprocessing.csproj"; Id = "Morion.Document.Wordprocessing"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Presentation\Morion.Document.Presentation.csproj"; Id = "Morion.Document.Presentation"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Spreadsheet\Morion.Document.Spreadsheet.csproj"; Id = "Morion.Document.Spreadsheet"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Pdf\Morion.Document.Pdf.csproj"; Id = "Morion.Document.Pdf"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document\Morion.Document.csproj"; Id = "Morion.Document"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Graphics\Morion.Document.Graphics.csproj"; Id = "Morion.Document.Graphics"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Markdown.Core\Morion.Document.Markdown.Core.csproj"; Id = "Morion.Document.Markdown.Core"; Ver = "1.0.0" },
-    @{ Proj = "src\Morion.Document.Markdown\Morion.Document.Markdown.csproj"; Id = "Morion.Document.Markdown"; Ver = "1.0.0" }
+    @{ Proj = "src\Morion.Document.Core\Morion.Document.Core.csproj"; Id = "Morion.Document.Core"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.OoxmlCommon\Morion.Document.OoxmlCommon.csproj"; Id = "Morion.Document.OoxmlCommon"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Wordprocessing\Morion.Document.Wordprocessing.csproj"; Id = "Morion.Document.Wordprocessing"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Presentation\Morion.Document.Presentation.csproj"; Id = "Morion.Document.Presentation"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Spreadsheet\Morion.Document.Spreadsheet.csproj"; Id = "Morion.Document.Spreadsheet"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Pdf\Morion.Document.Pdf.csproj"; Id = "Morion.Document.Pdf"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document\Morion.Document.csproj"; Id = "Morion.Document"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Graphics\Morion.Document.Graphics.csproj"; Id = "Morion.Document.Graphics"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Markdown.Core\Morion.Document.Markdown.Core.csproj"; Id = "Morion.Document.Markdown.Core"; Ver = $pkgVersion },
+    @{ Proj = "src\Morion.Document.Markdown\Morion.Document.Markdown.csproj"; Id = "Morion.Document.Markdown"; Ver = $pkgVersion }
 )
 
 foreach ($t in $docPackTargets) {

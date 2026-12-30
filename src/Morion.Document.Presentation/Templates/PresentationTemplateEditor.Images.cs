@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Xml.Linq;
 using Morion.Document.Media;
+using Morion.Document.Presentation;
 using Morion.Document.Word;
 
 namespace Morion.Document.Templates;
@@ -35,8 +36,10 @@ public sealed partial class PresentationTemplateEditor
         bool preserveAspectRatio = true)
     {
         ArgumentNullException.ThrowIfNull(imageBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidthInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxHeightInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxWidthInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(maxHeightInches);
 
         string slidePart = ResolveSlidePartByIndex(slide1Based);
         XDocument slideDoc = _package.GetRequiredXml(slidePart);

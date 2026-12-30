@@ -288,7 +288,7 @@ internal sealed class PdfFontDecoder
         _fastSingleByteChars = chars;
     }
 
-    private bool TryLookupBfrange2(int code, out char mappedChar)
+    private bool TryLookupBfrange2(int code, out char mappedChar, bool preserveSurrogates = false)
     {
         for (int i = _bfranges2.Count - 1; i >= 0; i--)
         {
@@ -297,12 +297,27 @@ internal sealed class PdfFontDecoder
             {
                 int utf16 = r.DstUtf16Start + (code - r.StartCode);
                 char ch = (char)utf16;
-                mappedChar = char.IsSurrogate(ch) ? '\uFFFD' : ch;
+                mappedChar = (!preserveSurrogates && char.IsSurrogate(ch)) ? '\uFFFD' : ch;
                 return true;
             }
         }
         mappedChar = '\0';
         return false;
+    }
+
+    private static void SanitizeUnpairedSurrogates(StringBuilder sb)
+    {
+        for (int i = 0; i < sb.Length; i++)
+        {
+            char c = sb[i];
+            if (!char.IsSurrogate(c)) continue;
+            if (char.IsHighSurrogate(c) && i + 1 < sb.Length && char.IsLowSurrogate(sb[i + 1]))
+            {
+                i++;
+                continue;
+            }
+            sb[i] = '\uFFFD';
+        }
     }
 
     public static PdfFontDecoder FromFontDict(
@@ -423,6 +438,7 @@ internal sealed class PdfFontDecoder
         bool use2Byte = _isType0 || _isUtf16BeEncoding || ((_toUnicode2.Count > 0 || _bfranges2.Count > 0) && _toUnicode1.Count == 0);
         if (use2Byte)
         {
+            bool sawSurrogate = false;
             int i = 0;
             while (i + 1 < rawBytes.Length)
             {
@@ -432,13 +448,16 @@ internal sealed class PdfFontDecoder
                 {
                     sb.Append(mapped);
                 }
-                else if (TryLookupBfrange2(code, out char bfChar))
+                else if (TryLookupBfrange2(code, out char bfChar, preserveSurrogates: true))
                 {
+                    if (char.IsSurrogate(bfChar)) sawSurrogate = true;
                     sb.Append(bfChar);
                 }
                 else if (_isUtf16BeEncoding || _isType0)
                 {
-                    sb.Append((char)code);
+                    char rawCh = (char)code;
+                    if (char.IsSurrogate(rawCh)) sawSurrogate = true;
+                    sb.Append(rawCh);
                 }
                 totalEm += GetWidthEm(code, sb.Length > 0 ? sb[^1] : '\0');
             }
@@ -448,6 +467,8 @@ internal sealed class PdfFontDecoder
                 if (_toUnicode1.TryGetValue(code, out string? mapped)) sb.Append(mapped);
                 totalEm += GetWidthEm(code, ' ');
             }
+            if (sawSurrogate)
+                SanitizeUnpairedSurrogates(sb);
             return (sb.ToString(), totalEm);
         }
 
@@ -640,7 +661,8 @@ internal sealed class PdfFontDecoder
                         int byteLen = startStr.RawBytes.Length;
                         int startCode = BytesToInt(startStr.RawBytes);
                         int endCode = BytesToInt(endStr.RawBytes);
-                        int span = Math.Min(endCode - startCode + 1, 65536);
+                        long rawSpan = (long)(uint)endCode - (long)(uint)startCode + 1L;
+                        int span = rawSpan <= 0 ? 0 : (int)Math.Min(rawSpan, 65536L);
 
                         if (tokens[i + 2].Obj is PdfString dstStart)
                         {

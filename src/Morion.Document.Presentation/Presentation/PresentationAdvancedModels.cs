@@ -95,7 +95,7 @@ public sealed class SlideRichRunBuilder
     internal DrawingRunExtraFormatting? ExtraFormatting { get; private set; }
 
     /// <summary>Sets the run font size in points.</summary>
-    public SlideRichRunBuilder FontSize(double pt) { FontSizePtValue = pt; return this; }
+    public SlideRichRunBuilder FontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); FontSizePtValue = pt; return this; }
     /// <summary>Sets bold styling on this run.</summary>
     public SlideRichRunBuilder Bold(bool bold = true) { IsBold = bold; return this; }
     /// <summary>Sets italic styling on this run.</summary>
@@ -211,6 +211,7 @@ public sealed class SlideRichRunBuilder
     /// <summary>Sets character spacing in points (<c>a:rPr/@spc</c>).</summary>
     public SlideRichRunBuilder CharacterSpacingPt(double pt)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(pt);
         (ExtraFormatting ??= new DrawingRunExtraFormatting()).CharacterSpacingPt = pt;
         return this;
     }
@@ -218,6 +219,7 @@ public sealed class SlideRichRunBuilder
     /// <summary>Sets explicit underline stroke styling (<c>a:uLn</c>).</summary>
     public SlideRichRunBuilder UnderlineLine(string colorHex, double? widthPt = null)
     {
+        if (widthPt.HasValue) PresentationTypographyHelper.ThrowIfNotFinite(widthPt.Value);
         DrawingRunExtraFormatting fmt = ExtraFormatting ??= new DrawingRunExtraFormatting();
         fmt.UnderlineLineColorHex = DocumentColor.NormalizeHex(colorHex);
         if (widthPt.HasValue) fmt.UnderlineLineWidthPt = Math.Max(0.25, widthPt.Value);
@@ -297,11 +299,11 @@ public sealed class SlideRichParagraphBuilder
     /// <summary>Sets horizontal paragraph alignment.</summary>
     public SlideRichParagraphBuilder Align(TextAlignment align) { Alignment = align; return this; }
     /// <summary>Sets space before the paragraph in points.</summary>
-    public SlideRichParagraphBuilder SpaceBeforePt(double pt) { SpaceBeforePtValue = pt; return this; }
+    public SlideRichParagraphBuilder SpaceBeforePt(double pt) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(pt); SpaceBeforePtValue = pt; return this; }
     /// <summary>Sets space after the paragraph in points.</summary>
-    public SlideRichParagraphBuilder SpaceAfterPt(double pt) { SpaceAfterPtValue = pt; return this; }
+    public SlideRichParagraphBuilder SpaceAfterPt(double pt) { PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(pt); SpaceAfterPtValue = pt; return this; }
     /// <summary>Sets line spacing multiple.</summary>
-    public SlideRichParagraphBuilder LineSpacing(double multiple) { LineSpacingMultiple = multiple; return this; }
+    public SlideRichParagraphBuilder LineSpacing(double multiple) { PresentationTypographyHelper.ThrowIfNotFinitePositive(multiple); LineSpacingMultiple = multiple; return this; }
 
     /// <summary>Enables a character bullet (<c>a:buChar</c>).</summary>
     public SlideRichParagraphBuilder Bullet(string bulletChar = "\u2022")
@@ -345,7 +347,7 @@ public sealed class SlideRichParagraphBuilder
     /// <summary>Adds a paragraph tab stop (<c>a:tabLst/a:tab</c>) at <paramref name="positionInches"/>.</summary>
     public SlideRichParagraphBuilder AddTabStop(double positionInches, DrawingTabAlignment alignment = DrawingTabAlignment.Left)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(positionInches);
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(positionInches);
         (TabStops ??= []).Add(new DrawingTabStop(positionInches, alignment));
         return this;
     }
@@ -405,17 +407,20 @@ public sealed class SlideRichTextBuilder
     /// <summary>Sets box border color and width.</summary>
     public SlideRichTextBuilder Border(string hex, double widthPt = 1.0)
     {
+        PresentationTypographyHelper.ThrowIfNotFiniteNonNegative(widthPt);
         BorderColorHex = DocumentColor.NormalizeHex(hex);
         BorderWidthPtValue = widthPt;
         return this;
     }
 
     /// <summary>Sets rounded corner radius in points.</summary>
-    public SlideRichTextBuilder CornerRadiusPt(double pt) { CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
+    public SlideRichTextBuilder CornerRadiusPt(double pt) { PresentationTypographyHelper.ThrowIfNotFinite(pt); CornerRadiusPtValue = Math.Max(0.0, pt); return this; }
 
     /// <summary>Sets internal text body margins in inches.</summary>
     public SlideRichTextBuilder PaddingInches(double horizontal, double vertical)
     {
+        PresentationTypographyHelper.ThrowIfNotFinite(horizontal);
+        PresentationTypographyHelper.ThrowIfNotFinite(vertical);
         HorizontalPaddingInches = Math.Max(0.0, horizontal);
         VerticalPaddingInches = Math.Max(0.0, vertical);
         return this;
@@ -439,7 +444,7 @@ public sealed class SlideRichTextBuilder
     public SlideRichTextBuilder VerticalText(SlideVerticalTextDirection direction) { VerticalTextDirection = direction; return this; }
 
     /// <summary>Sets default font size in points for runs without explicit sizes.</summary>
-    public SlideRichTextBuilder DefaultFontSize(double pt) { DefaultFontSizePtValue = pt; return this; }
+    public SlideRichTextBuilder DefaultFontSize(double pt) { PresentationTypographyHelper.ThrowIfNotFinitePositive(pt); DefaultFontSizePtValue = pt; return this; }
 
     /// <summary>Sets default text color for runs without explicit colors.</summary>
     public SlideRichTextBuilder DefaultColor(string hex) { DefaultTextColorHex = DocumentColor.NormalizeHex(hex); return this; }
@@ -448,7 +453,7 @@ public sealed class SlideRichTextBuilder
     public SlideRichTextBuilder DefaultFontFamily(string font) { DefaultFontFamilyName = font; return this; }
 
     /// <summary>Sets clockwise rotation in degrees.</summary>
-    public SlideRichTextBuilder Rotation(double degrees) { RotationDegrees = degrees; return this; }
+    public SlideRichTextBuilder Rotation(double degrees) { PresentationTypographyHelper.ThrowIfNotFinite(degrees); RotationDegrees = degrees; return this; }
 
     /// <summary>Sets horizontal flip.</summary>
     public SlideRichTextBuilder FlipHorizontal(bool flip = true) { FlipHorizontalValue = flip; return this; }

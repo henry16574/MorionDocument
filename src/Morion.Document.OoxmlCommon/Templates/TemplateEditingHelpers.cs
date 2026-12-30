@@ -31,8 +31,17 @@ internal static class TemplateEditingHelpers
                 .Subject(GetVal(root, "subject"))
                 .Keywords(GetVal(root, "keywords"))
                 .Description(GetVal(root, "description"))
-                .Category(GetVal(root, "category"));
+                .Category(GetVal(root, "category"))
+                .LastModifiedBy(GetVal(root, "lastModifiedBy"))
+                .Revision(GetVal(root, "revision"))
+                .ContentStatus(GetVal(root, "contentStatus"))
+                .Version(GetVal(root, "version"))
+                .Language(GetVal(root, "language"))
+                .Identifier(GetVal(root, "identifier"));
 
+            if (DateTime.TryParse(GetVal(root, "lastPrinted"), CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime lastPrinted))
+                meta.LastPrintedUtc(lastPrinted);
             if (DateTime.TryParse(GetVal(root, "created"), CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime created))
                 meta.CreatedUtc(created);
@@ -47,6 +56,13 @@ internal static class TemplateEditingHelpers
         string? prevKeywords = meta.KeywordsValue;
         string? prevDescription = meta.DescriptionValue;
         string? prevCategory = meta.CategoryValue;
+        string? prevLastModifiedBy = meta.LastModifiedByValue;
+        string? prevRevision = meta.RevisionValue;
+        string? prevContentStatus = meta.ContentStatusValue;
+        string? prevVersion = meta.VersionValue;
+        string? prevLanguage = meta.LanguageValue;
+        string? prevIdentifier = meta.IdentifierValue;
+        DateTime? prevLastPrinted = meta.LastPrintedUtcValue;
         DateTime prevCreated = meta.CreatedUtcValue;
         DateTime prevModified = meta.ModifiedUtcValue;
 
@@ -65,16 +81,27 @@ internal static class TemplateEditingHelpers
             PatchCoreTextField(root, DcNs + "creator", "creator", prevAuthor, meta.AuthorValue);
             PatchCoreTextField(root, CpNs + "keywords", "keywords", prevKeywords, meta.KeywordsValue);
             PatchCoreTextField(root, DcNs + "description", "description", prevDescription, meta.DescriptionValue);
+            PatchCoreTextField(root, CpNs + "lastModifiedBy", "lastModifiedBy", prevLastModifiedBy, meta.LastModifiedByValue);
+            PatchCoreTextField(root, CpNs + "revision", "revision", prevRevision, meta.RevisionValue);
             PatchCoreTextField(root, CpNs + "category", "category", prevCategory, meta.CategoryValue);
+            PatchCoreTextField(root, CpNs + "contentStatus", "contentStatus", prevContentStatus, meta.ContentStatusValue);
+            PatchCoreTextField(root, CpNs + "version", "version", prevVersion, meta.VersionValue);
+            PatchCoreTextField(root, DcNs + "language", "language", prevLanguage, meta.LanguageValue);
+            PatchCoreTextField(root, DcNs + "identifier", "identifier", prevIdentifier, meta.IdentifierValue);
+
+            if (meta.LastPrintedUtcValue != prevLastPrinted && meta.LastPrintedUtcValue.HasValue)
+            {
+                UpsertCoreDateField(root, CpNs + "lastPrinted", "lastPrinted", meta.LastPrintedUtcValue.Value, includeW3cdtfType: false);
+            }
 
             if (meta.CreatedUtcValue != prevCreated)
             {
-                UpsertCoreDateField(root, DctermsNs + "created", "created", meta.CreatedUtcValue);
+                UpsertCoreDateField(root, DctermsNs + "created", "created", meta.CreatedUtcValue, includeW3cdtfType: true);
             }
 
             if (meta.ModifiedUtcValue != prevModified)
             {
-                UpsertCoreDateField(root, DctermsNs + "modified", "modified", meta.ModifiedUtcValue);
+                UpsertCoreDateField(root, DctermsNs + "modified", "modified", meta.ModifiedUtcValue, includeW3cdtfType: true);
             }
         }
         else
@@ -137,14 +164,27 @@ internal static class TemplateEditingHelpers
 
     internal static void WriteExtendedProperties(TemplatePackage package, DocumentMetadata meta)
     {
-        int? existingSlides = null;
-        if (package.XmlParts.TryGetValue(OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath, out XDocument? existingApp))
+        if (package.XmlParts.TryGetValue(OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath, out XDocument? existingApp) &&
+            existingApp.Root is { } appRoot)
         {
-            existingSlides = OoxmlCustomPropertiesCodec.ReadExtendedProperties(existingApp).Slides;
+            XNamespace epNs = appRoot.Name.Namespace;
+            if (meta.Template is not null) UpsertAppElement(appRoot, epNs, "Template", meta.Template);
+            if (meta.Manager is not null) UpsertAppElement(appRoot, epNs, "Manager", meta.Manager);
+            if (meta.Company is not null) UpsertAppElement(appRoot, epNs, "Company", meta.Company);
+            if (meta.HyperlinkBase is not null) UpsertAppElement(appRoot, epNs, "HyperlinkBase", meta.HyperlinkBase);
+            if (meta.Application is not null) UpsertAppElement(appRoot, epNs, "Application", meta.Application);
+            if (meta.AppVersion is not null) UpsertAppElement(appRoot, epNs, "AppVersion", meta.AppVersion);
+            if (meta.DocSecurity.HasValue)
+            {
+                UpsertAppElement(appRoot, epNs, "DocSecurity", meta.DocSecurity.Value.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        else
+        {
+            package.XmlParts[OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath] =
+                OoxmlCustomPropertiesCodec.WriteExtendedPropertiesXml(meta, slideCount: null);
         }
 
-        package.XmlParts[OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath] =
-            OoxmlCustomPropertiesCodec.WriteExtendedPropertiesXml(meta, existingSlides);
         package.SetOverrideContentType(
             OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath,
             OoxmlCustomPropertiesCodec.ExtendedPropertiesContentType);
@@ -157,6 +197,26 @@ internal static class TemplateEditingHelpers
                 string.Empty,
                 OoxmlCustomPropertiesCodec.ExtendedPropertiesRelationshipType,
                 OoxmlCustomPropertiesCodec.ExtendedPropertiesPartPath);
+        }
+    }
+
+    private static void UpsertAppElement(XElement root, XNamespace epNs, string localName, string value)
+    {
+        XElement? existing = root.Elements().FirstOrDefault(e => e.Name.LocalName == localName);
+        if (string.IsNullOrEmpty(value))
+        {
+            existing?.Remove();
+            return;
+        }
+
+        string safeVal = OoxmlXmlSecurity.StripInvalidXmlChars(value);
+        if (existing is not null)
+        {
+            existing.Value = safeVal;
+        }
+        else
+        {
+            root.Add(new XElement(epNs + localName, safeVal));
         }
     }
 
@@ -193,21 +253,27 @@ internal static class TemplateEditingHelpers
         }
     }
 
-    private static void UpsertCoreDateField(XElement root, XName fullName, string localName, DateTime utc)
+    private static void UpsertCoreDateField(XElement root, XName fullName, string localName, DateTime utc, bool includeW3cdtfType = true)
     {
         string formatted = utc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         XElement? existing = root.Elements().FirstOrDefault(e => e.Name.LocalName == localName);
         if (existing is not null)
         {
             existing.Value = formatted;
-            if (existing.Attribute(XsiNs + "type") is null)
+            if (includeW3cdtfType && existing.Attribute(XsiNs + "type") is null)
             {
                 existing.SetAttributeValue(XsiNs + "type", "dcterms:W3CDTF");
             }
         }
         else
         {
-            root.Add(new XElement(fullName, new XAttribute(XsiNs + "type", "dcterms:W3CDTF"), formatted));
+            var created = new XElement(fullName, formatted);
+            if (includeW3cdtfType)
+            {
+                created.Add(new XAttribute(XsiNs + "type", "dcterms:W3CDTF"));
+            }
+
+            root.Add(created);
         }
     }
 

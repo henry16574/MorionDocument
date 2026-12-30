@@ -237,17 +237,40 @@ public static partial class MorionPdf
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileNamePrefix);
+        string safePrefix = ValidateSvgFileNamePrefix(fileNamePrefix);
         IReadOnlyList<string> svgs = ExportPagesToSvg(pdfBytes, pageNumbers1Based, readOptions);
         string fullDir = Path.GetFullPath(outputDirectory);
         Directory.CreateDirectory(fullDir);
+        string dirWithSep = fullDir.EndsWith(Path.DirectorySeparatorChar)
+            ? fullDir
+            : fullDir + Path.DirectorySeparatorChar;
         var paths = new List<string>(svgs.Count);
         for (int i = 0; i < svgs.Count; i++)
         {
-            string filePath = Path.Combine(fullDir, $"{fileNamePrefix}-{i + 1}.svg");
+            string filePath = Path.GetFullPath(Path.Combine(fullDir, $"{safePrefix}-{i + 1}.svg"));
+            if (!filePath.StartsWith(dirWithSep, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("File name prefix resolves outside the target output directory.", nameof(fileNamePrefix));
+            }
+
             File.WriteAllText(filePath, svgs[i], Encoding.UTF8);
             paths.Add(filePath);
         }
         return paths;
+    }
+
+    private static string ValidateSvgFileNamePrefix(string fileNamePrefix)
+    {
+        string safe = fileNamePrefix.Trim();
+        if (safe.Length == 0 ||
+            safe.Contains("..", StringComparison.Ordinal) ||
+            safe.IndexOfAny(['/', '\\', ':', '\0']) >= 0 ||
+            safe.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException("File name prefix contains invalid path characters.", nameof(fileNamePrefix));
+        }
+
+        return safe;
     }
 
     /// <summary>Asynchronously exports PDF pages to standalone SVG 1.1 strings.</summary>

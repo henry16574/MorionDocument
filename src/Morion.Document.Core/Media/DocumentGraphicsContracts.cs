@@ -89,7 +89,7 @@ public interface IDocumentSvgRasterizerProvider
 public static class DocumentGraphicsRegistry
 {
     private const string MissingGraphicsPackageMessage =
-        "Raster image processing requires Morion.Document.Graphics (v1.0.0) to be installed and loaded, " +
+        "Raster image processing requires Morion.Document.Graphics (v1.1.0) to be installed and loaded, " +
         "or a custom provider to be registered via DocumentGraphicsRegistry.Register(...).";
 
     private static IDocumentImageCodecProvider? _imageCodecProvider;

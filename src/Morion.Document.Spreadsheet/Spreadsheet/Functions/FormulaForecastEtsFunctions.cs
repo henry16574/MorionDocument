@@ -152,11 +152,12 @@ internal static class FormulaForecastEtsFunctions
 
     private static bool TryCoerceTimeValue(FormulaValue v, bool isDate1904, out double serial)
     {
-        if (v.Kind == FormulaValueKind.Number) { serial = v.NumberValue; return true; }
+        if (v.Kind == FormulaValueKind.Number && double.IsFinite(v.NumberValue)) { serial = v.NumberValue; return true; }
         if (v.Kind == FormulaValueKind.Text)
         {
             ReadOnlySpan<char> span = v.TextValue.AsSpan().Trim();
-            if (double.TryParse(span, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out serial))
+            if (double.TryParse(span, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out serial) &&
+                double.IsFinite(serial))
                 return true;
             if (DateTime.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dt))
             {
@@ -271,8 +272,13 @@ internal static class FormulaForecastEtsFunctions
                 for (int ig = 0; ig < gammaGrid.Length; ig++)
                 {
                     EtsModel cand = SimulateEts(y, t0, step, season, EtsAlphaGrid[ia], EtsBetaGrid[ib], gammaGrid[ig], out double mse);
-                    if (mse < bestMse) { bestMse = mse; best = cand; }
+                    if (best is null || mse < bestMse) { bestMse = mse; best = cand; }
                 }
+
+        if (!double.IsFinite(bestMse))
+        {
+            return best!;
+        }
 
         double a = best!.Alpha, b = best.Beta, g = best.Gamma;
         double delta = 0.08;
@@ -362,9 +368,23 @@ internal static class FormulaForecastEtsFunctions
 
         EtsModel model = FitEtsModel(series, t0, step, seasonality);
         double h = (targetDate - lastTime) / step;
-        int idx = (int)Math.Round((targetDate - t0) / step);
-        double seasonal = model.Seasonality > 0 ? model.Seasonals[((idx % model.Seasonality) + model.Seasonality) % model.Seasonality] : 0.0;
-        return FormulaValue.FromNumber(model.Level + h * model.Trend + seasonal);
+        double idxD = Math.Round((targetDate - t0) / step);
+        if (!double.IsFinite(h) || !double.IsFinite(idxD))
+            return FormulaValue.FromError(FormulaValue.NumError);
+
+        int seasonIdx = 0;
+        if (model.Seasonality > 0)
+        {
+            double rem = ((idxD % model.Seasonality) + model.Seasonality) % model.Seasonality;
+            if (!double.IsFinite(rem)) return FormulaValue.FromError(FormulaValue.NumError);
+            seasonIdx = (int)rem;
+            if ((uint)seasonIdx >= (uint)model.Seasonality) seasonIdx = 0;
+        }
+        double seasonal = model.Seasonality > 0 ? model.Seasonals[seasonIdx] : 0.0;
+        double forecast = model.Level + h * model.Trend + seasonal;
+        return double.IsFinite(forecast)
+            ? FormulaValue.FromNumber(forecast)
+            : FormulaValue.FromError(FormulaValue.NumError);
     }
 
     private static FormulaValue FnForecastEtsSeasonality(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -405,16 +425,32 @@ internal static class FormulaForecastEtsFunctions
         if (targetDate < t0) return FormulaValue.FromError(FormulaValue.NumError);
 
         EtsModel model = FitEtsModel(series, t0, step, seasonality);
-        int h = Math.Max(1, (int)Math.Ceiling((targetDate - lastTime) / step));
-        double sumC2 = 1.0;
-        for (int j = 1; j < h; j++)
+        double hD = Math.Max(1.0, Math.Ceiling((targetDate - lastTime) / step));
+        if (!double.IsFinite(hD)) return FormulaValue.FromError(FormulaValue.NumError);
+
+        // O(1) closed-form evaluation of sum_{j=1}^{h-1} c_j^2 where c_j = alpha + j*alpha*beta (+ gamma when m | j).
+        double n = hD - 1.0;
+        double a = model.Alpha;
+        double b = model.Alpha * model.Beta;
+        double s1 = 0.5 * n * (n + 1.0);
+        double s2 = n * (n + 1.0) * ((2.0 * n) + 1.0) / 6.0;
+        double sumC2 = 1.0 + (n * a * a) + (2.0 * a * b * s1) + (b * b * s2);
+        if (model.Seasonality > 0)
         {
-            double cj = model.Alpha + j * model.Alpha * model.Beta;
-            if (model.Seasonality > 0 && j % model.Seasonality == 0) cj += model.Gamma;
-            sumC2 += cj * cj;
+            int m = model.Seasonality;
+            double k = Math.Floor(n / m);
+            if (k >= 1.0)
+            {
+                double g = model.Gamma;
+                sumC2 += (k * ((g * g) + (2.0 * g * a))) + (g * b * m * k * (k + 1.0));
+            }
         }
-        double z = FormulaSpecialMath.NormalInv(0.5 + 0.5 * confLevel);
-        return FormulaValue.FromNumber(z * model.Rmse * Math.Sqrt(sumC2));
+
+        double z = -FormulaSpecialMath.NormalInv(0.5 * (1.0 - confLevel));
+        double ci = z * model.Rmse * Math.Sqrt(sumC2);
+        return double.IsFinite(ci)
+            ? FormulaValue.FromNumber(ci)
+            : FormulaValue.FromError(FormulaValue.NumError);
     }
 
     private static FormulaValue FnForecastEtsStat(EvalContext ctx, string sheet, IReadOnlyList<FormulaExpression> args)
@@ -428,17 +464,20 @@ internal static class FormulaForecastEtsFunctions
         if (!TryBuildEtsSeries(ctx, sheet, args[0], args[1], dataCompletion, aggregation, out double[] series, out double t0, out double step, out err))
             return err!.Value;
         EtsModel m = FitEtsModel(series, t0, step, seasonality);
-        return statType switch
+        double statVal = statType switch
         {
-            1 => FormulaValue.FromNumber(m.Alpha),
-            2 => FormulaValue.FromNumber(m.Beta),
-            3 => FormulaValue.FromNumber(m.Gamma),
-            4 => FormulaValue.FromNumber(m.Mase),
-            5 => FormulaValue.FromNumber(m.Smape),
-            6 => FormulaValue.FromNumber(m.Mae),
-            7 => FormulaValue.FromNumber(m.Rmse),
-            _ => FormulaValue.FromNumber(m.Step)
+            1 => m.Alpha,
+            2 => m.Beta,
+            3 => m.Gamma,
+            4 => m.Mase,
+            5 => m.Smape,
+            6 => m.Mae,
+            7 => m.Rmse,
+            _ => m.Step
         };
+        return double.IsFinite(statVal)
+            ? FormulaValue.FromNumber(statVal)
+            : FormulaValue.FromError(FormulaValue.NumError);
     }
 
     private static bool TryEvalOptionalEtsArgs(

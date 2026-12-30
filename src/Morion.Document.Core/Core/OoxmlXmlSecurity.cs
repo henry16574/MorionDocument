@@ -95,7 +95,7 @@ public static class OoxmlXmlSecurity
         }
 
         string normalized = rawPath.Replace('\\', '/').TrimStart('/');
-        if (normalized.Length == 0 || normalized.EndsWith('/'))
+        if (normalized.Length == 0)
         {
             return normalized;
         }

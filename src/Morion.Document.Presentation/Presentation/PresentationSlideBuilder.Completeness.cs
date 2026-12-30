@@ -80,7 +80,7 @@ public sealed partial class PresentationSlideBuilder
     public PresentationSlideBuilder AddCustomDataXml(string xmlContent)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(xmlContent);
-        _ = XDocument.Parse(xmlContent);
+        _ = OoxmlXmlSecurity.ParseSecureXDocument(xmlContent);
         (CustomDataParts ??= []).Add(new PresentationCustomDataPart(xmlContent));
         return this;
     }
@@ -110,8 +110,10 @@ public sealed partial class PresentationSlideBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(configureChildren);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
 
         var childBuilder = new PresentationSlideBuilder { AppliedTheme = AppliedTheme };
         configureChildren(childBuilder);

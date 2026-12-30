@@ -119,7 +119,8 @@ public static partial class OoxmlPdfExporter
     {
         XDocument doc = xmlDocs["word/document.xml"];
         XElement body = El(doc.Root, "body") ?? throw new InvalidDataException("word/document.xml is missing <w:body>.");
-        XElement? sectPr = body.Descendants().LastOrDefault(e => e.Name.LocalName == "sectPr");
+        XElement? sectPr = El(body, "sectPr")
+            ?? Els(body, "p").Select(p => El(El(p, "pPr"), "sectPr")).LastOrDefault(static s => s is not null);
         double printableWidthPt = ConfigureWordPageSetup(pdf, sectPr, options);
 
         if (options.IncludeBackgrounds)
@@ -150,7 +151,7 @@ public static partial class OoxmlPdfExporter
                 {
                     continue;
                 }
-                if (El(El(child, "pPr"), "numPr") is not null)
+                if (HasActiveWordListNumbering(child))
                 {
                     string bt = ExtractWordParagraphText(child);
                     if (!string.IsNullOrWhiteSpace(bt)) bullets.Add(bt);

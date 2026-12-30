@@ -176,8 +176,31 @@ internal static class OoxmlPresentationPdfExporter
                 case "grpSp":
                     ExportGroupShape(page, el, transform, slidePart, sldRels, xmlDocs, binParts, themeColors, options);
                     break;
+                case "AlternateContent":
+                    XElement? choice = El(el, "Choice");
+                    XElement? branch = choice is not null && HasExportableShapeChild(choice)
+                        ? choice
+                        : El(el, "Fallback");
+                    if (branch is not null)
+                    {
+                        ExportShapeContainer(page, branch, transform, slidePart, sldRels, xmlDocs, binParts, themeColors, options);
+                    }
+                    break;
             }
         }
+    }
+
+    private static bool HasExportableShapeChild(XElement container)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            if (child.Name.LocalName is "sp" or "cxnSp" or "pic" or "graphicFrame" or "grpSp" or "AlternateContent")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ExportGroupShape(
@@ -471,7 +494,7 @@ internal static class OoxmlPresentationPdfExporter
         if (imgBytes is null || imgBytes.Length == 0)
             return;
 
-        if (imgBytes.Length > 4 && imgBytes[0] == (byte)'<')
+        if (StartsWithXmlTag(imgBytes))
         {
             try
             {
@@ -837,5 +860,28 @@ internal static class OoxmlPresentationPdfExporter
     private static IEnumerable<XElement> Els(XElement? parent, string localName) => parent?.Elements().Where(e => e.Name.LocalName == localName) ?? [];
     private static XElement? Desc(XElement? parent, string localName) => parent?.Descendants().FirstOrDefault(e => e.Name.LocalName == localName);
     private static string? Attr(XElement? el, string localName) => (string?)el?.Attributes().FirstOrDefault(a => a.Name.LocalName == localName);
-    private static bool TryAttrDouble(XElement? el, string localAttr, out double val) { val = 0; string? raw = Attr(el, localAttr); return !string.IsNullOrEmpty(raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out val); }
+    private static bool TryAttrDouble(XElement? el, string localAttr, out double val)
+    {
+        val = 0;
+        string? raw = Attr(el, localAttr);
+        return !string.IsNullOrEmpty(raw) &&
+               double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out val) &&
+               double.IsFinite(val);
+    }
+
+    private static bool StartsWithXmlTag(byte[] bytes)
+    {
+        int i = 0;
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        {
+            i = 3;
+        }
+
+        while (i < bytes.Length && bytes[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            i++;
+        }
+
+        return i < bytes.Length && bytes[i] == (byte)'<';
+    }
 }

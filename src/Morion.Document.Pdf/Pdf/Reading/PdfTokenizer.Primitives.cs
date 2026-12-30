@@ -313,7 +313,9 @@ internal sealed partial class PdfTokenizer
             isInt = true;
             return true;
         }
-        if (Utf8Parser.TryParse(span, out double parsedDouble, out int consumedD) && consumedD == span.Length)
+        if (Utf8Parser.TryParse(span, out double parsedDouble, out int consumedD) &&
+            consumedD == span.Length &&
+            double.IsFinite(parsedDouble))
         {
             val = parsedDouble;
             isInt = false;

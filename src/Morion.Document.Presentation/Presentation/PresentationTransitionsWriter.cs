@@ -64,8 +64,23 @@ internal static class PresentationTransitionsWriter
             return WrapInAlternateContent("p15", P15, choiceTrans, spd, transition.AdvanceOnClick, transition.AdvanceAfterMs);
         }
 
+        XElement? effect = BuildStandardTransitionEffect(transition.Kind, transition.Direction, transition.WheelSpokes, transition.ThroughBlack);
+        if (transition.DurationMs.HasValue)
+        {
+            XElement choiceTrans = CreateTransitionShell(spd, transition.AdvanceOnClick, transition.AdvanceAfterMs, transition.DurationMs);
+            if (effect is not null) choiceTrans.Add(effect);
+            XElement fallbackTrans = CreateTransitionShell(spd, transition.AdvanceOnClick, transition.AdvanceAfterMs, durationMs: null);
+            if (effect is not null) fallbackTrans.Add(new XElement(effect));
+            return new XElement(Mc + "AlternateContent",
+                new XAttribute(XNamespace.Xmlns + "mc", Mc.NamespaceName),
+                new XElement(Mc + "Choice",
+                    new XAttribute(XNamespace.Xmlns + "p14", P14.NamespaceName),
+                    new XAttribute("Requires", "p14"),
+                    choiceTrans),
+                new XElement(Mc + "Fallback", fallbackTrans));
+        }
+
         XElement el = CreateTransitionShell(spd, transition.AdvanceOnClick, transition.AdvanceAfterMs, durationMs: null);
-        XElement? effect = BuildStandardTransitionEffect(transition.Kind, transition.Direction, transition.WheelSpokes);
         if (effect is not null) el.Add(effect);
         return el;
     }
@@ -76,19 +91,30 @@ internal static class PresentationTransitionsWriter
         string? requiresPrefix = null;
         if (transEl is null)
         {
-            XElement? alt = slideRoot.Elements().FirstOrDefault(e => e.Name.LocalName == "AlternateContent");
-            XElement? choice = alt?.Elements().FirstOrDefault(e => e.Name.LocalName == "Choice");
-            XElement? choiceTrans = choice?.Elements().FirstOrDefault(e => e.Name.LocalName == "transition");
-            if (choiceTrans is not null)
+            XElement? fallbackTrans = null;
+            foreach (XElement alt in slideRoot.Elements().Where(e => e.Name.LocalName == "AlternateContent"))
             {
-                transEl = choiceTrans;
-                requiresPrefix = (string?)choice?.Attribute("Requires");
-            }
-            else
-            {
-                transEl = alt?.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback")
+                foreach (XElement choice in alt.Elements().Where(e => e.Name.LocalName == "Choice"))
+                {
+                    XElement? choiceTrans = choice.Elements().FirstOrDefault(e => e.Name.LocalName == "transition");
+                    if (choiceTrans is not null)
+                    {
+                        transEl = choiceTrans;
+                        requiresPrefix = (string?)choice.Attribute("Requires");
+                        break;
+                    }
+                }
+
+                if (transEl is not null)
+                {
+                    break;
+                }
+
+                fallbackTrans ??= alt.Elements().FirstOrDefault(e => e.Name.LocalName == "Fallback")
                     ?.Elements().FirstOrDefault(e => e.Name.LocalName == "transition");
             }
+
+            transEl ??= fallbackTrans;
         }
 
         if (transEl is null) return null;
@@ -112,9 +138,14 @@ internal static class PresentationTransitionsWriter
         SlideTransitionKind kind = ResolveKindFromEffect(effectEl, rawName, p15Preset);
         bool isMorph = kind == SlideTransitionKind.Morph;
 
+        string? orientation = (string?)effectEl?.Attribute("orient");
         string? dir = (string?)effectEl?.Attribute("dir")
-            ?? (string?)effectEl?.Attribute("orient")
+            ?? orientation
             ?? (string?)effectEl?.Attribute("option");
+        bool? throughBlack = effectEl?.Attribute("thruBlk") is { } thruAttr
+            ? (string.Equals(thruAttr.Value, "1", StringComparison.Ordinal) ||
+               string.Equals(thruAttr.Value, "true", StringComparison.OrdinalIgnoreCase))
+            : null;
         int? spokes = int.TryParse((string?)effectEl?.Attribute("spokes"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sp) ? sp : null;
         string? pattern = (string?)effectEl?.Attribute("pattern");
         string? effectiveRawName = p15Preset ?? rawName;
@@ -130,7 +161,9 @@ internal static class PresentationTransitionsWriter
             durMs,
             spokes,
             pattern,
-            requiresPrefix);
+            requiresPrefix,
+            throughBlack,
+            orientation);
     }
 
     private static SlideTransitionKind ResolveKindFromEffect(XElement? effectEl, string? rawName, string? p15Preset)
@@ -270,7 +303,7 @@ internal static class PresentationTransitionsWriter
                 element = new XElement(P14 + "flip", new XAttribute("dir", ToLeftRightDirection(t.Direction, "l")));
                 return true;
             case SlideTransitionKind.Ripple:
-                element = new XElement(P14 + "ripple", new XAttribute("dir", "center"));
+                element = new XElement(P14 + "ripple", new XAttribute("dir", ToCornerDirection(t.Direction, "center")));
                 return true;
             case SlideTransitionKind.Honeycomb:
                 element = new XElement(P14 + "honeycomb");
@@ -377,12 +410,26 @@ internal static class PresentationTransitionsWriter
         return preset is not null;
     }
 
-    private static XElement? BuildStandardTransitionEffect(SlideTransitionKind kind, SlideTransitionDirection direction, int? wheelSpokes)
+    private static XElement? BuildStandardTransitionEffect(
+        SlideTransitionKind kind,
+        SlideTransitionDirection direction,
+        int? wheelSpokes,
+        bool? throughBlack)
     {
         switch (kind)
         {
-            case SlideTransitionKind.Fade: return new XElement(P + "fade");
-            case SlideTransitionKind.Cut: return new XElement(P + "cut");
+            case SlideTransitionKind.Fade:
+            {
+                var fade = new XElement(P + "fade");
+                if (throughBlack.HasValue) fade.Add(new XAttribute("thruBlk", throughBlack.Value ? "1" : "0"));
+                return fade;
+            }
+            case SlideTransitionKind.Cut:
+            {
+                var cut = new XElement(P + "cut");
+                if (throughBlack.HasValue) cut.Add(new XAttribute("thruBlk", throughBlack.Value ? "1" : "0"));
+                return cut;
+            }
             case SlideTransitionKind.Dissolve: return new XElement(P + "dissolve");
             case SlideTransitionKind.Circle: return new XElement(P + "circle");
             case SlideTransitionKind.Diamond: return new XElement(P + "diamond");

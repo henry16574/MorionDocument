@@ -81,20 +81,122 @@ public static class MarkdownHtmlRenderer
             return false;
         }
 
-        string decoded = url.Contains('&') ? WebUtility.HtmlDecode(url) : url;
+        string decoded = DecodeUrlEntitiesForSecurityCheck(url);
         string normalized = NormalizeUrlForSchemeCheck(decoded);
         if (string.IsNullOrEmpty(normalized))
         {
             return false;
         }
 
-        return normalized.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
+        if (normalized.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
             || normalized.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("data:image/svg+xml", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("data:application/xhtml+xml", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("data:text/javascript", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("data:application/javascript", StringComparison.OrdinalIgnoreCase);
+            || normalized.StartsWith("livescript:", StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith("jscript:", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (normalized.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return !IsSafeRasterDataUrl(normalized);
+        }
+
+        return false;
+    }
+
+    private static bool IsSafeRasterDataUrl(string normalized)
+    {
+        ReadOnlySpan<char> afterScheme = normalized.AsSpan(5);
+        return HasSafeRasterMediaType(afterScheme, "image/png")
+            || HasSafeRasterMediaType(afterScheme, "image/jpeg")
+            || HasSafeRasterMediaType(afterScheme, "image/jpg")
+            || HasSafeRasterMediaType(afterScheme, "image/gif")
+            || HasSafeRasterMediaType(afterScheme, "image/webp")
+            || HasSafeRasterMediaType(afterScheme, "image/bmp")
+            || HasSafeRasterMediaType(afterScheme, "image/avif");
+    }
+
+    private static bool HasSafeRasterMediaType(ReadOnlySpan<char> span, ReadOnlySpan<char> mime) =>
+        span.Length > mime.Length
+        && span.StartsWith(mime, StringComparison.OrdinalIgnoreCase)
+        && span[mime.Length] is ',' or ';';
+
+    private static string DecodeUrlEntitiesForSecurityCheck(string url)
+    {
+        string current = url;
+        for (int pass = 0; pass < 2 && current.Contains('&'); pass++)
+        {
+            string next = DecodeNumericEntitiesIncludingSemicolonless(WebUtility.HtmlDecode(current));
+            if (string.Equals(next, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = next;
+        }
+
+        return current;
+    }
+
+    private static string DecodeNumericEntitiesIncludingSemicolonless(string input)
+    {
+        if (!input.Contains("&#", StringComparison.Ordinal))
+        {
+            return input;
+        }
+
+        var sb = new StringBuilder(input.Length);
+        for (int i = 0; i < input.Length; i++)
+        {
+            if (input[i] == '&' && i + 2 < input.Length && input[i + 1] == '#')
+            {
+                int pos = i + 2;
+                bool isHex = pos < input.Length && input[pos] is 'x' or 'X';
+                if (isHex) pos++;
+
+                int value = 0;
+                int digits = 0;
+                while (pos < input.Length)
+                {
+                    char ch = input[pos];
+                    int d = isHex
+                        ? (ch is >= '0' and <= '9' ? ch - '0' : ch is >= 'a' and <= 'f' ? ch - 'a' + 10 : ch is >= 'A' and <= 'F' ? ch - 'A' + 10 : -1)
+                        : (ch is >= '0' and <= '9' ? ch - '0' : -1);
+                    if (d < 0)
+                    {
+                        break;
+                    }
+
+                    if (value < 0x110000)
+                    {
+                        value = (value * (isHex ? 16 : 10)) + d;
+                    }
+
+                    digits++;
+                    pos++;
+                }
+
+                if (digits > 0)
+                {
+                    if (pos < input.Length && input[pos] == ';')
+                    {
+                        pos++;
+                    }
+
+                    if (value > 0 && Rune.TryCreate(value, out Rune rune))
+                    {
+                        sb.Append(rune.ToString());
+                    }
+
+                    i = pos - 1;
+                    continue;
+                }
+            }
+
+            sb.Append(input[i]);
+        }
+
+        return sb.ToString();
     }
 
     private static string NormalizeUrlForSchemeCheck(string input)
@@ -103,7 +205,8 @@ public static class MarkdownHtmlRenderer
         for (int i = 0; i < input.Length; i++)
         {
             char c = input[i];
-            if (c <= 0x20 || c == 0x7F || char.IsControl(c) || char.IsWhiteSpace(c))
+            if (c <= 0x20 || c == 0x7F || char.IsControl(c) || char.IsWhiteSpace(c)
+                || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format)
             {
                 continue;
             }

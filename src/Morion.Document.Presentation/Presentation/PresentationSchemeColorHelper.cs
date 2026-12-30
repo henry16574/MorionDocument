@@ -267,20 +267,45 @@ internal static class PresentationSchemeColorHelper
     /// <summary>
     /// Builds a case-insensitive lookup dictionary from ECMA-376 scheme color names (<c>dk1</c>, <c>lt1</c>,
     /// <c>accent1..6</c>, <c>bg1</c>, <c>tx1</c>, etc.) to 6-digit uppercase RGB hex strings using the package's
-    /// <c>theme1.xml</c> and <c>slideMaster1.xml</c> <c>p:clrMap</c>.
+    /// theme and slide master <c>p:clrMap</c>.
     /// </summary>
     public static Dictionary<string, string> LoadThemeColorMap(
         IReadOnlyDictionary<string, XDocument> xmlDocs,
+        string preferredThemePart = "ppt/theme/theme1.xml",
+        string preferredMasterPart = "ppt/slideMasters/slideMaster1.xml")
+    {
+        Dictionary<string, string> baseSlots = LoadRawThemeSchemeColors(xmlDocs, preferredThemePart);
+        var map = new Dictionary<string, string>(baseSlots, StringComparer.OrdinalIgnoreCase);
+
+        // Apply slideMaster clrMap aliases (bg1 -> lt1, tx1 -> dk1, etc.) against immutable base slots so swapped aliases don't clobber each other.
+        string effectiveMaster = !string.IsNullOrEmpty(preferredMasterPart)
+            ? preferredMasterPart
+            : "ppt/slideMasters/slideMaster1.xml";
+        if (xmlDocs.TryGetValue(effectiveMaster, out XDocument? masterDoc) &&
+            masterDoc.Root is not null)
+        {
+            XElement? clrMap = masterDoc.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "clrMap")
+                ?? masterDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "clrMap");
+            ApplyColorMapFromBase(map, baseSlots, clrMap);
+        }
+
+        EnsureDefaultColorAliases(map, baseSlots);
+        return map;
+    }
+
+    internal static Dictionary<string, string> LoadRawThemeSchemeColors(
+        IReadOnlyDictionary<string, XDocument> xmlDocs,
         string preferredThemePart = "ppt/theme/theme1.xml")
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var baseSlots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         XDocument? themeDoc = null;
         if (!xmlDocs.TryGetValue(preferredThemePart, out themeDoc))
         {
             foreach (KeyValuePair<string, XDocument> kvp in xmlDocs)
             {
                 if (kvp.Key.Contains("/theme/theme", StringComparison.OrdinalIgnoreCase) &&
-                    kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                    kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(kvp.Value.Root?.Name.LocalName, "theme", StringComparison.Ordinal))
                 {
                     themeDoc = kvp.Value;
                     break;
@@ -304,40 +329,42 @@ internal static class PresentationSchemeColorHelper
                     string? hex = ReadDirectColorNodeHex(slotEl);
                     if (!string.IsNullOrEmpty(hex))
                     {
-                        map[slot] = hex;
+                        baseSlots[slot] = hex;
                     }
                 }
             }
         }
 
-        // Apply slideMaster clrMap aliases (bg1 -> lt1, tx1 -> dk1, etc.).
-        if (xmlDocs.TryGetValue("ppt/slideMasters/slideMaster1.xml", out XDocument? masterDoc) &&
-            masterDoc.Root is not null)
+        return baseSlots;
+    }
+
+    internal static void ApplyColorMapFromBase(
+        Dictionary<string, string> targetMap,
+        IReadOnlyDictionary<string, string> baseSlots,
+        XElement? clrMap)
+    {
+        if (clrMap is null) return;
+        foreach (XAttribute attr in clrMap.Attributes())
         {
-            XElement? clrMap = masterDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "clrMap");
-            if (clrMap is not null)
+            if (attr.IsNamespaceDeclaration) continue;
+            if (baseSlots.TryGetValue(attr.Value, out string? resolved))
             {
-                foreach (XAttribute attr in clrMap.Attributes())
-                {
-                    string alias = attr.Name.LocalName;
-                    string target = attr.Value;
-                    if (map.TryGetValue(target, out string? resolved))
-                    {
-                        map[alias] = resolved;
-                    }
-                }
+                targetMap[attr.Name.LocalName] = resolved;
             }
         }
+    }
 
+    internal static void EnsureDefaultColorAliases(
+        Dictionary<string, string> targetMap,
+        IReadOnlyDictionary<string, string> baseSlots)
+    {
         foreach (KeyValuePair<string, string> alias in DefaultClrMapAliases)
         {
-            if (map.TryGetValue(alias.Value, out string? resolved))
+            if (baseSlots.TryGetValue(alias.Value, out string? resolved))
             {
-                map.TryAdd(alias.Key, resolved);
+                targetMap.TryAdd(alias.Key, resolved);
             }
         }
-
-        return map;
     }
 
     /// <summary>
@@ -434,7 +461,8 @@ internal static class PresentationSchemeColorHelper
 
         foreach (XElement mod in colorNode.Elements())
         {
-            if (!double.TryParse((string?)mod.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double rawVal))
+            if (!double.TryParse((string?)mod.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out double rawVal) ||
+                !double.IsFinite(rawVal))
             {
                 continue;
             }

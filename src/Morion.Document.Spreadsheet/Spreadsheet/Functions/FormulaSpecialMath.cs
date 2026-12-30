@@ -98,6 +98,7 @@ internal static class FormulaSpecialMath
     {
         if (a <= 0.0 || x < 0.0 || double.IsNaN(a) || double.IsNaN(x)) return double.NaN;
         if (x == 0.0) return 0.0;
+        if (a >= 100.0) return x < a ? GammaLargeTail(a, x, lower: true) : 1.0 - GammaLargeTail(a, x, lower: false);
         return x < a + 1.0 ? GammaSeries(a, x) : 1.0 - GammaContinuedFraction(a, x);
     }
 
@@ -106,7 +107,94 @@ internal static class FormulaSpecialMath
     {
         if (a <= 0.0 || x < 0.0 || double.IsNaN(a) || double.IsNaN(x)) return double.NaN;
         if (x == 0.0) return 1.0;
+        if (a >= 100.0) return x < a ? 1.0 - GammaLargeTail(a, x, lower: true) : GammaLargeTail(a, x, lower: false);
         return x < a + 1.0 ? 1.0 - GammaSeries(a, x) : GammaContinuedFraction(a, x);
+    }
+
+    private static double StirlingDelta(double a)
+    {
+        double invA = 1.0 / a;
+        double invA2 = invA * invA;
+        return invA * ((1.0 / 12.0) + invA2 * ((-1.0 / 360.0) + invA2 * ((1.0 / 1260.0) + invA2 * ((-1.0 / 1680.0) + invA2 * (1.0 / 1188.0)))));
+    }
+
+    private static double GammaLogIntegrand(double a, double sqrtA, double y)
+    {
+        double u = y / sqrtA;
+        if (Math.Abs(u) < 0.01)
+        {
+            double poly = 0.5 + u * ((1.0 / 6.0) + u * ((1.0 / 24.0) + u * ((1.0 / 120.0) + u * ((1.0 / 720.0) + u * ((1.0 / 5040.0) + u * (1.0 / 40320.0))))));
+            return -(y * y) * poly;
+        }
+        return a * (u - (Math.Exp(u) - 1.0));
+    }
+
+    private static double GammaLargeTail(double a, double x, bool lower)
+    {
+        double sqrtA = Math.Sqrt(a);
+        double mu = (x - a) / a;
+        double lnRatio = Math.Abs(mu) < 1e-4
+            ? mu * (1.0 - mu * (0.5 - mu * ((1.0 / 3.0) - mu * (0.25 - mu * 0.2))))
+            : Math.Log(x / a);
+        double y0 = sqrtA * lnRatio;
+        double h0 = GammaLogIntegrand(a, sqrtA, y0);
+        if (h0 < -750.0) return 0.0;
+
+        double u0 = y0 / sqrtA;
+        double slope = lower
+            ? sqrtA * (Math.Abs(u0) < 1e-4 ? -u0 * (1.0 + u0 * (0.5 + (u0 / 6.0))) : (1.0 - Math.Exp(u0)))
+            : sqrtA * (Math.Abs(u0) < 1e-4 ? u0 * (1.0 + u0 * (0.5 + (u0 / 6.0))) : (Math.Exp(u0) - 1.0));
+        double w = slope > 4.0 ? 45.0 / slope : 10.0;
+
+        if (lower)
+        {
+            while (GammaLogIntegrand(a, sqrtA, y0 - w) - h0 > -42.0 && w < 1e6) w *= 2.0;
+            while (GammaLogIntegrand(a, sqrtA, y0 - (0.5 * w)) - h0 < -45.0 && w > 1e-12) w *= 0.5;
+        }
+        else
+        {
+            while (GammaLogIntegrand(a, sqrtA, y0 + w) - h0 > -42.0 && w < 100.0) w *= 2.0;
+            while (GammaLogIntegrand(a, sqrtA, y0 + (0.5 * w)) - h0 < -45.0 && w > 1e-12) w *= 0.5;
+        }
+
+        double lo = lower ? y0 - w : y0;
+        double hi = lower ? y0 : y0 + w;
+
+        Span<double> rPrev = stackalloc double[10];
+        Span<double> rCurr = stackalloc double[10];
+        double span = hi - lo;
+        double fLo = Math.Exp(GammaLogIntegrand(a, sqrtA, lo) - h0);
+        double fHi = Math.Exp(GammaLogIntegrand(a, sqrtA, hi) - h0);
+        rPrev[0] = 0.5 * span * (fLo + fHi);
+        double integral = rPrev[0];
+        int steps = 1;
+        for (int k = 1; k < 10; k++)
+        {
+            double step = span / (2 * steps);
+            double sum = 0.0;
+            for (int j = 0; j < steps; j++)
+            {
+                double y = lo + ((2 * j + 1) * step);
+                sum += Math.Exp(GammaLogIntegrand(a, sqrtA, y) - h0);
+            }
+            rCurr[0] = (0.5 * rPrev[0]) + (step * sum);
+            double factor = 4.0;
+            for (int m = 1; m <= k; m++)
+            {
+                rCurr[m] = rCurr[m - 1] + ((rCurr[m - 1] - rPrev[m - 1]) / (factor - 1.0));
+                factor *= 4.0;
+            }
+            integral = rCurr[k];
+            if (k >= 4 && Math.Abs(rCurr[k] - rPrev[k - 1]) <= 1e-14 * Math.Max(Math.Abs(rCurr[k]), 1e-300))
+            {
+                break;
+            }
+            rCurr[..(k + 1)].CopyTo(rPrev);
+            steps <<= 1;
+        }
+
+        double res = InvSqrt2Pi * Math.Exp(h0 - StirlingDelta(a)) * integral;
+        return Math.Clamp(res, 0.0, 1.0);
     }
 
     private static double GammaSeries(double a, double x)
@@ -457,13 +545,14 @@ internal static class FormulaSpecialMath
         Func<double, double> pdf)
     {
         const double tol = 1e-13;
+        double fTol = tol * Math.Max(Math.Abs(target), 1e-300);
         for (int iter = 0; iter < 120; iter++)
         {
             double fx = cdf(x) - target;
-            if (Math.Abs(fx) <= tol) break;
+            if (Math.Abs(fx) <= fTol) break;
             if (fx < 0.0) lo = x;
             else hi = x;
-            if (hi - lo <= tol * Math.Max(1.0, Math.Abs(x))) return 0.5 * (lo + hi);
+            if (hi - lo <= tol * Math.Max(Math.Abs(x), 1e-300)) return 0.5 * (lo + hi);
 
             double deriv = pdf(x);
             double next = (deriv > 1e-300 && !double.IsInfinity(deriv)) ? x - fx / deriv : double.NaN;
@@ -479,18 +568,21 @@ internal static class FormulaSpecialMath
         return x;
     }
 
+    /// <summary>Upper exclusive bound (<c>2^52</c>) for exact integer binomial trial counts in IEEE 754 double.</summary>
+    public const double MaxExactBinomTrials = 4_503_599_627_370_496.0;
+
     /// <summary>Computes binomial PMF <c>C(n, k) p^k (1-p)^(n-k)</c> safely in log-space.</summary>
-    public static double BinomPmf(int k, int n, double p)
+    public static double BinomPmf(long k, long n, double p)
     {
         if (k < 0 || k > n) return 0.0;
         if (p == 0.0) return k == 0 ? 1.0 : 0.0;
         if (p == 1.0) return k == n ? 1.0 : 0.0;
-        double logC = LogGamma(n + 1.0) - LogGamma(k + 1.0) - LogGamma(n - k + 1.0);
-        return Math.Exp(logC + k * Math.Log(p) + (n - k) * Math.Log(1.0 - p));
+        double logC = LogGamma(n + 1.0) - LogGamma(k + 1.0) - LogGamma((n - k) + 1.0);
+        return Math.Exp(logC + (k * Math.Log(p)) + ((n - k) * Math.Log(1.0 - p)));
     }
 
     /// <summary>Computes binomial CDF <c>P(X &lt;= k)</c> via regularized incomplete beta without underflow.</summary>
-    public static double BinomCdf(int k, int n, double p)
+    public static double BinomCdf(long k, long n, double p)
     {
         if (k < 0) return 0.0;
         if (k >= n) return 1.0;

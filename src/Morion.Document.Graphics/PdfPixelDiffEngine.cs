@@ -115,7 +115,7 @@ public static class PdfPixelDiffEngine
         if (Vector256.IsHardwareAccelerated && len >= 32)
         {
             Vector256<byte> vThresh = Vector256.Create(threshold);
-            while (i + 32 <= len)
+            while (i <= len - 32)
             {
                 Vector256<byte> va = Vector256.Create<byte>(left.Slice(i, 32));
                 Vector256<byte> vb = Vector256.Create<byte>(right.Slice(i, 32));
@@ -131,10 +131,11 @@ public static class PdfPixelDiffEngine
                 i += 32;
             }
         }
-        else if (Vector128.IsHardwareAccelerated && len >= 16)
+
+        if (Vector128.IsHardwareAccelerated && i <= len - 16)
         {
             Vector128<byte> vThresh = Vector128.Create(threshold);
-            while (i + 16 <= len)
+            while (i <= len - 16)
             {
                 Vector128<byte> va = Vector128.Create<byte>(left.Slice(i, 16));
                 Vector128<byte> vb = Vector128.Create<byte>(right.Slice(i, 16));
@@ -151,7 +152,7 @@ public static class PdfPixelDiffEngine
             }
         }
 
-        for (; i + 4 <= len; i += 4)
+        for (; i <= len - 4; i += 4)
         {
             int dr = Math.Abs(left[i] - right[i]);
             int dg = Math.Abs(left[i + 1] - right[i + 1]);
@@ -177,10 +178,12 @@ public static class PdfPixelDiffEngine
         (int heatW, int heatH) = ComputeHeatmapSize(width, height, Math.Min(maxEdgePx, MaxSafeHeatmapEdgePx));
         int heatByteLen = GraphicsRenderWorkspacePool.ValidateAndComputeByteLength(heatW, heatH);
 
-        byte[] rentedHeat = ArrayPool<byte>.Shared.Rent(heatByteLen);
-        int[] colBounds = ArrayPool<int>.Shared.Rent(heatW * 2);
+        byte[]? rentedHeat = null;
+        int[]? colBounds = null;
         try
         {
+            rentedHeat = ArrayPool<byte>.Shared.Rent(heatByteLen);
+            colBounds = ArrayPool<int>.Shared.Rent(heatW * 2);
             Span<byte> heatRgba = rentedHeat.AsSpan(0, heatByteLen);
             for (int hx = 0; hx < heatW; hx++)
             {
@@ -250,8 +253,15 @@ public static class PdfPixelDiffEngine
         }
         finally
         {
-            ArrayPool<int>.Shared.Return(colBounds);
-            ArrayPool<byte>.Shared.Return(rentedHeat);
+            if (colBounds is not null)
+            {
+                ArrayPool<int>.Shared.Return(colBounds);
+            }
+
+            if (rentedHeat is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rentedHeat);
+            }
         }
     }
 
@@ -270,10 +280,12 @@ public static class PdfPixelDiffEngine
         (int heatW, int heatH) = ComputeHeatmapSize(unionW, unionH, Math.Min(maxEdgePx, MaxSafeHeatmapEdgePx));
         int heatByteLen = GraphicsRenderWorkspacePool.ValidateAndComputeByteLength(heatW, heatH);
 
-        byte[] rentedHeat = ArrayPool<byte>.Shared.Rent(heatByteLen);
-        int[] colBounds = ArrayPool<int>.Shared.Rent(heatW * 2);
+        byte[]? rentedHeat = null;
+        int[]? colBounds = null;
         try
         {
+            rentedHeat = ArrayPool<byte>.Shared.Rent(heatByteLen);
+            colBounds = ArrayPool<int>.Shared.Rent(heatW * 2);
             Span<byte> heatRgba = rentedHeat.AsSpan(0, heatByteLen);
             for (int hx = 0; hx < heatW; hx++)
             {
@@ -338,8 +350,15 @@ public static class PdfPixelDiffEngine
         }
         finally
         {
-            ArrayPool<int>.Shared.Return(colBounds);
-            ArrayPool<byte>.Shared.Return(rentedHeat);
+            if (colBounds is not null)
+            {
+                ArrayPool<int>.Shared.Return(colBounds);
+            }
+
+            if (rentedHeat is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rentedHeat);
+            }
         }
     }
 

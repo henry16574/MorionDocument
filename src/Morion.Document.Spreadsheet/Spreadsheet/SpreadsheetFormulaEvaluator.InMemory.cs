@@ -99,7 +99,12 @@ public static partial class SpreadsheetFormulaEvaluator
         }
 
         WorkbookReadData workbook = BuildInMemoryWorkbook(
-            sheets, out List<InMemoryFormulaTarget> formulaCells, definedNames: definedNames, tables: tables, externalLinks: externalLinks);
+            sheets,
+            out List<InMemoryFormulaTarget> formulaCells,
+            isDate1904: options?.Use1904DateSystem ?? false,
+            definedNames: definedNames,
+            tables: tables,
+            externalLinks: externalLinks);
         var results = new Dictionary<(string SheetName, int Row1Based, int Column1Based), FormulaValue>(
             formulaCells.Count,
             SheetCoordKeyComparer.Instance);
@@ -203,7 +208,10 @@ public static partial class SpreadsheetFormulaEvaluator
             return FormulaValue.Empty;
         }
 
-        WorkbookReadData workbook = BuildInMemoryWorkbook(sheets, out List<InMemoryFormulaTarget> formulaTargets);
+        WorkbookReadData workbook = BuildInMemoryWorkbook(
+            sheets,
+            out List<InMemoryFormulaTarget> formulaTargets,
+            isDate1904: options?.Use1904DateSystem ?? false);
         var ctx = new EvalContext(workbook, options, formulaTargets.Count);
         return ctx.EvaluateExpression(sheetName, formula);
     }

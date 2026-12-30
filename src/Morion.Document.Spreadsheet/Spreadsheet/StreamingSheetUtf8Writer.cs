@@ -152,6 +152,16 @@ internal sealed class StreamingSheetUtf8Writer : IDisposable
     public void WriteXmlAttrSanitized(ReadOnlySpan<char> text) =>
         WriteXmlCore(text, XmlAttrSpecialChars, isAttribute: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int FindNextXmlSpecialOrSurrogate(ReadOnlySpan<char> span, SearchValues<char> specialChars)
+    {
+        int idx = span.IndexOfAny(specialChars);
+        int surIdx = span.IndexOfAnyInRange('\uD800', '\uDFFF');
+        if (idx < 0) return surIdx;
+        if (surIdx < 0) return idx;
+        return Math.Min(idx, surIdx);
+    }
+
     private void WriteXmlCore(ReadOnlySpan<char> text, SearchValues<char> specialChars, bool isAttribute)
     {
         if (text.IsEmpty)
@@ -159,7 +169,7 @@ internal sealed class StreamingSheetUtf8Writer : IDisposable
             return;
         }
 
-        int idx = text.IndexOfAny(specialChars);
+        int idx = FindNextXmlSpecialOrSurrogate(text, specialChars);
         if (idx < 0)
         {
             WriteUtf8CharsUnescaped(text);
@@ -198,7 +208,7 @@ internal sealed class StreamingSheetUtf8Writer : IDisposable
             {
                 WriteRaw("&quot;"u8);
             }
-            else if (isAttribute && ch == '\r')
+            else if (ch == '\r')
             {
                 WriteRaw("&#xD;"u8);
             }
@@ -215,22 +225,23 @@ internal sealed class StreamingSheetUtf8Writer : IDisposable
                 WriteUtf8CharsUnescaped(text.Slice(hit, 2));
                 pos = hit + 2;
                 if (pos >= text.Length) break;
-                idx = text[pos..].IndexOfAny(specialChars);
+                idx = FindNextXmlSpecialOrSurrogate(text[pos..], specialChars);
                 continue;
             }
 
             pos = hit + 1;
             if (pos >= text.Length) break;
-            idx = text[pos..].IndexOfAny(specialChars);
+            idx = FindNextXmlSpecialOrSurrogate(text[pos..], specialChars);
         }
     }
 
     private void WriteUtf8CharsUnescaped(ReadOnlySpan<char> chars)
     {
+        int maxChunkChars = Math.Min(4096, Math.Max(1, _buffer.Length / 3));
         while (!chars.IsEmpty)
         {
-            int chunkChars = Math.Min(chars.Length, 4096);
-            if (chunkChars < chars.Length && char.IsHighSurrogate(chars[chunkChars - 1]))
+            int chunkChars = Math.Min(chars.Length, maxChunkChars);
+            if (chunkChars < chars.Length && chunkChars > 1 && char.IsHighSurrogate(chars[chunkChars - 1]))
             {
                 chunkChars--;
             }
@@ -319,7 +330,7 @@ internal sealed class StreamingSheetUtf8Writer : IDisposable
         int n = 0;
         for (int c = 0x00; c < 0x20; c++)
         {
-            if (c is not (0x09 or 0x0A or 0x0D))
+            if (c is not (0x09 or 0x0A))
             {
                 chars[n++] = (char)c;
             }

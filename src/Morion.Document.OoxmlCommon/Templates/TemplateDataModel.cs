@@ -61,12 +61,18 @@ public sealed class TemplateImageValue
 
         if (widthInches.HasValue)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthInches.Value);
+            if (!double.IsFinite(widthInches.Value) || widthInches.Value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(widthInches), widthInches.Value, "Image width must be finite and positive.");
+            }
         }
 
         if (heightInches.HasValue)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInches.Value);
+            if (!double.IsFinite(heightInches.Value) || heightInches.Value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(heightInches), heightInches.Value, "Image height must be finite and positive.");
+            }
         }
 
         Bytes = bytes;

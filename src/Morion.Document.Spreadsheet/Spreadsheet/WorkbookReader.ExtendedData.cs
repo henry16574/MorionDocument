@@ -55,7 +55,7 @@ public static partial class WorkbookReader
         bool colGrand = !IsXmlExplicitFalse((string?)root.Attribute("colGrandTotals"));
 
         bool isCompact = !IsXmlExplicitFalse((string?)root.Attribute("compact"));
-        bool isOutline = !IsXmlExplicitFalse((string?)root.Attribute("outline"));
+        bool isOutline = IsXmlTrue((string?)root.Attribute("outline"));
         PivotTableLayout layout = isCompact ? PivotTableLayout.Compact
             : (isOutline ? PivotTableLayout.Outline : PivotTableLayout.Tabular);
 

@@ -247,7 +247,7 @@ public static class A1FormulaReferenceRewriter
             }
 
             if ((char.IsLetter(c) || c == '_') &&
-                (i == 0 || (!IsIdentBoundaryChar(formula[i - 1]) && formula[i - 1] != '!')))
+                (i == 0 || (!IsIdentBoundaryChar(formula[i - 1]) && formula[i - 1] is not ('!' or ']'))))
             {
                 int start = i++;
                 while (i < len && (char.IsLetterOrDigit(formula[i]) || formula[i] is '_' or '.')) i++;
@@ -295,14 +295,14 @@ public static class A1FormulaReferenceRewriter
             int r2 = range.End.Row;
             if (r2 < insertAtRow1Based) return null;
 
-            int newR1 = r1 >= insertAtRow1Based ? r1 + count : r1;
-            int newR2 = r2 >= insertAtRow1Based ? r2 + count : r2;
+            long newR1 = r1 >= insertAtRow1Based ? (long)r1 + count : r1;
+            long newR2 = r2 >= insertAtRow1Based ? (long)r2 + count : r2;
             if (newR1 > A1CellAddress.MaxRow || newR2 > A1CellAddress.MaxRow) return RefErrorLiteral;
 
             return new A1Range(
                 range.Kind,
-                new A1CellAddress(newR1, range.Start.Column, range.Start.IsAbsoluteRow, range.Start.IsAbsoluteColumn),
-                new A1CellAddress(newR2, range.End.Column, range.End.IsAbsoluteRow, range.End.IsAbsoluteColumn),
+                new A1CellAddress((int)newR1, range.Start.Column, range.Start.IsAbsoluteRow, range.Start.IsAbsoluteColumn),
+                new A1CellAddress((int)newR2, range.End.Column, range.End.IsAbsoluteRow, range.End.IsAbsoluteColumn),
                 range.SheetName,
                 range.EndSheetName).ToA1String();
         });
@@ -321,7 +321,7 @@ public static class A1FormulaReferenceRewriter
         if (count == 0) return formula;
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
-        int deleteEnd = deleteAtRow1Based + count - 1;
+        long deleteEnd = (long)deleteAtRow1Based + count - 1;
         return ScanAndRewrite(formula, range =>
         {
             if (!AppliesToSheet(range, targetSheetName, formulaSheetName)) return null;
@@ -365,14 +365,14 @@ public static class A1FormulaReferenceRewriter
             int c2 = range.End.Column;
             if (c2 < insertAtCol1Based) return null;
 
-            int newC1 = c1 >= insertAtCol1Based ? c1 + count : c1;
-            int newC2 = c2 >= insertAtCol1Based ? c2 + count : c2;
+            long newC1 = c1 >= insertAtCol1Based ? (long)c1 + count : c1;
+            long newC2 = c2 >= insertAtCol1Based ? (long)c2 + count : c2;
             if (newC1 > A1CellAddress.MaxColumn || newC2 > A1CellAddress.MaxColumn) return RefErrorLiteral;
 
             return new A1Range(
                 range.Kind,
-                new A1CellAddress(range.Start.Row, newC1, range.Start.IsAbsoluteRow, range.Start.IsAbsoluteColumn),
-                new A1CellAddress(range.End.Row, newC2, range.End.IsAbsoluteRow, range.End.IsAbsoluteColumn),
+                new A1CellAddress(range.Start.Row, (int)newC1, range.Start.IsAbsoluteRow, range.Start.IsAbsoluteColumn),
+                new A1CellAddress(range.End.Row, (int)newC2, range.End.IsAbsoluteRow, range.End.IsAbsoluteColumn),
                 range.SheetName,
                 range.EndSheetName).ToA1String();
         });
@@ -391,7 +391,7 @@ public static class A1FormulaReferenceRewriter
         if (count == 0) return formula;
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
 
-        int deleteEnd = deleteAtCol1Based + count - 1;
+        long deleteEnd = (long)deleteAtCol1Based + count - 1;
         return ScanAndRewrite(formula, range =>
         {
             if (!AppliesToSheet(range, targetSheetName, formulaSheetName)) return null;
@@ -425,9 +425,9 @@ public static class A1FormulaReferenceRewriter
         return coord.TryOffset(rShift, cShift, out shifted);
     }
 
-    private static bool TryShiftAxisAfterDelete(int start, int end, int delStart, int delEnd, out int newStart, out int newEnd)
+    private static bool TryShiftAxisAfterDelete(int start, int end, long delStart, long delEnd, out int newStart, out int newEnd)
     {
-        int count = delEnd - delStart + 1;
+        long count = delEnd - delStart + 1;
         if (end < delStart)
         {
             newStart = start;
@@ -437,8 +437,8 @@ public static class A1FormulaReferenceRewriter
 
         if (start > delEnd)
         {
-            newStart = start - count;
-            newEnd = end - count;
+            newStart = (int)(start - count);
+            newEnd = (int)(end - count);
             return true;
         }
 
@@ -449,9 +449,18 @@ public static class A1FormulaReferenceRewriter
             return false;
         }
 
-        newStart = start < delStart ? start : delStart;
-        newEnd = end <= delEnd ? delStart - 1 : end - count;
-        return newStart >= 1 && newEnd >= newStart;
+        long shiftedStart = start < delStart ? start : delStart;
+        long shiftedEnd = end <= delEnd ? delStart - 1 : end - count;
+        if (shiftedStart < 1 || shiftedEnd < shiftedStart)
+        {
+            newStart = 0;
+            newEnd = 0;
+            return false;
+        }
+
+        newStart = (int)shiftedStart;
+        newEnd = (int)shiftedEnd;
+        return true;
     }
 
     private static bool AppliesToSheet(A1Range range, string? targetSheetName, string? formulaSheetName)
@@ -459,8 +468,13 @@ public static class A1FormulaReferenceRewriter
         if (range.Is3D) return false;
         if (string.IsNullOrEmpty(range.SheetName))
         {
+            if (formulaSheetName is not null && formulaSheetName.Length == 0)
+            {
+                return false;
+            }
+
             return string.IsNullOrEmpty(targetSheetName) ||
-                   string.IsNullOrEmpty(formulaSheetName) ||
+                   formulaSheetName is null ||
                    string.Equals(targetSheetName, formulaSheetName, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -510,6 +524,34 @@ public static class A1FormulaReferenceRewriter
                     else if (formula[i] == ']') depth--;
                     i++;
                 }
+
+                // External workbook prefix such as [1]Sheet1!A1:B2, [1]Sheet1:Sheet3!A1, or [1]Table1[Col].
+                if (start == 0 || (!IsIdentBoundaryChar(formula[start - 1]) && formula[start - 1] != ']'))
+                {
+                    if (i < len && (char.IsLetter(formula[i]) || formula[i] == '_'))
+                    {
+                        while (i < len && (char.IsLetterOrDigit(formula[i]) || formula[i] is '_' or '.')) i++;
+                        if (i < len && formula[i] == ':')
+                        {
+                            int afterColon = i + 1;
+                            while (afterColon < len && (char.IsLetterOrDigit(formula[afterColon]) || formula[afterColon] is '_' or '.')) afterColon++;
+                            if (afterColon < len && formula[afterColon] == '!') i = afterColon;
+                        }
+                        if (i < len && formula[i] == '!')
+                        {
+                            i++;
+                            if (i < len && TryScanA1Atom(formula, ref i, out A1AtomKind extAtomKind))
+                            {
+                                TryAdvanceRightRangeAtom(formula, ref i, extAtomKind);
+                            }
+                            else
+                            {
+                                while (i < len && (char.IsLetterOrDigit(formula[i]) || formula[i] is '_' or '.' or '$')) i++;
+                            }
+                        }
+                    }
+                }
+
                 sb.Append(formula, start, i - start);
                 continue;
             }
@@ -757,19 +799,12 @@ public static class A1FormulaReferenceRewriter
         int len = formula.Length;
         int i = bodyStart;
 
-        if (!TryScanA1Atom(formula, ref i))
+        if (!TryScanA1Atom(formula, ref i, out A1AtomKind leftKind))
         {
             return false;
         }
 
-        if (i < len && formula[i] == ':')
-        {
-            int afterColon = i + 1;
-            if (TryScanA1Atom(formula, ref afterColon))
-            {
-                i = afterColon;
-            }
-        }
+        TryAdvanceRightRangeAtom(formula, ref i, leftKind);
 
         // Skip function invocations like SUM( or LOG10(.
         int ws = i;
@@ -779,9 +814,37 @@ public static class A1FormulaReferenceRewriter
             return false;
         }
 
-        if (i < len && (IsIdentBodyChar(formula[i]) || formula[i] == '!'))
+        if (i < len)
         {
-            return false;
+            char nextCh = formula[i];
+            if (nextCh == '.')
+            {
+                int dotScan = i;
+                while (dotScan < len && formula[dotScan] == '.')
+                {
+                    dotScan++;
+                    if (dotScan < len && formula[dotScan] == '[') break;
+                    while (dotScan < len && (char.IsLetterOrDigit(formula[dotScan]) || formula[dotScan] == '_')) dotScan++;
+                }
+
+                if (dotScan == i + 1 && (dotScan >= len || formula[dotScan] != '['))
+                {
+                    return false;
+                }
+
+                int afterDotWs = dotScan;
+                while (afterDotWs < len && formula[afterDotWs] == ' ') afterDotWs++;
+                if ((afterDotWs < len && formula[afterDotWs] == '(') ||
+                    (dotScan < len && dotScan > i + 1 &&
+                     (formula[dotScan] == '!' || (formula[dotScan] == '[' && formula[dotScan - 1] != '.'))))
+                {
+                    return false;
+                }
+            }
+            else if (IsIdentBodyChar(nextCh) || nextCh is '!' or '[')
+            {
+                return false;
+            }
         }
 
         if (!A1Range.TryParse(formula.AsSpan(fullStart, i - fullStart), out range))
@@ -793,8 +856,74 @@ public static class A1FormulaReferenceRewriter
         return true;
     }
 
-    private static bool TryScanA1Atom(string formula, ref int pos)
+    private enum A1AtomKind : byte
     {
+        Cell = 0,
+        Column = 1,
+        Row = 2
+    }
+
+    private static bool TryAdvanceRightRangeAtom(string formula, ref int pos, A1AtomKind leftKind)
+    {
+        int len = formula.Length;
+        if (pos >= len || formula[pos] != ':') return false;
+
+        int afterColon = pos + 1;
+        if (!TryScanA1Atom(formula, ref afterColon, out A1AtomKind rightKind) || rightKind != leftKind)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> rightToken = formula.AsSpan(pos + 1, afterColon - (pos + 1));
+        if (!IsValidA1AtomToken(rightToken, rightKind))
+        {
+            return false;
+        }
+
+        if (afterColon < len)
+        {
+            char next = formula[afterColon];
+            if (IsIdentBodyChar(next) || next is '!' or '[' or '(')
+            {
+                return false;
+            }
+
+            if (next == ' ')
+            {
+                int ws = afterColon + 1;
+                while (ws < len && formula[ws] == ' ') ws++;
+                if (ws < len && formula[ws] == '(')
+                {
+                    return false;
+                }
+            }
+        }
+
+        pos = afterColon;
+        return true;
+    }
+
+    private static bool IsValidA1AtomToken(ReadOnlySpan<char> token, A1AtomKind kind)
+    {
+        switch (kind)
+        {
+            case A1AtomKind.Cell:
+                return A1CellAddress.TryParse(token, out _);
+            case A1AtomKind.Column:
+                ReadOnlySpan<char> colSpan = token.Length > 0 && token[0] == '$' ? token[1..] : token;
+                return A1Notation.TryColumnNameToIndex(colSpan, out _);
+            case A1AtomKind.Row:
+                ReadOnlySpan<char> rowSpan = token.Length > 0 && token[0] == '$' ? token[1..] : token;
+                return int.TryParse(rowSpan, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int row) &&
+                       row >= 1 && row <= A1CellAddress.MaxRow;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryScanA1Atom(string formula, ref int pos, out A1AtomKind kind)
+    {
+        kind = default;
         int len = formula.Length;
         int i = pos;
         if (i >= len) return false;
@@ -807,15 +936,25 @@ public static class A1FormulaReferenceRewriter
         if (lettersLen > 0)
         {
             if (lettersLen > 3) return false;
+            int beforeRowDollar = i;
             if (i < len && formula[i] == '$') i++;
             int digitsStart = i;
             while (i < len && char.IsAsciiDigit(formula[i])) i++;
-            // Allow either Cell (letters+digits) or Column (letters only, e.g. A:C).
-            if (i == digitsStart && (i >= len || formula[i] != ':') && (pos == 0 || formula[pos - 1] != ':'))
+            if (i == digitsStart)
             {
-                return false;
+                i = beforeRowDollar;
+                // Allow Column atom (letters only, e.g. A:C) only when adjacent to ':'.
+                if ((i >= len || formula[i] != ':') && (pos == 0 || formula[pos - 1] != ':'))
+                {
+                    return false;
+                }
+
+                kind = A1AtomKind.Column;
+                pos = i;
+                return true;
             }
 
+            kind = A1AtomKind.Cell;
             pos = i;
             return true;
         }
@@ -825,6 +964,7 @@ public static class A1FormulaReferenceRewriter
         while (i < len && char.IsAsciiDigit(formula[i])) i++;
         if (i == dStart) return false;
 
+        kind = A1AtomKind.Row;
         pos = i;
         return true;
     }

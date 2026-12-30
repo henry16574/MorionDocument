@@ -342,6 +342,7 @@ public static partial class MarkdownBlockParser
 
         int cursor = index + 1;
         var codeBuilder = new StringBuilder();
+        bool hasCodeLine = false;
         while (cursor < end)
         {
             string bodyLine = lines[cursor];
@@ -351,8 +352,9 @@ public static partial class MarkdownBlockParser
                 break;
             }
 
-            if (codeBuilder.Length > 0) codeBuilder.Append('\n');
+            if (hasCodeLine) codeBuilder.Append('\n');
             codeBuilder.Append(StripUpToSpaces(bodyLine, indent));
+            hasCodeLine = true;
             cursor++;
         }
 
@@ -415,11 +417,7 @@ public static partial class MarkdownBlockParser
                 }
             }
 
-            if (!afterOpen.Contains("$$".AsSpan(), StringComparison.Ordinal))
-            {
-                // Keep multi-line block opening only when $$ starts a block cleanly.
-                return false;
-            }
+            return false;
         }
 
         int cursor = index + 1;
@@ -657,6 +655,7 @@ public static partial class MarkdownBlockParser
             }
 
             if (CanInterruptParagraph(line, context.Options)) break;
+            if (context.Options.EnableGfmTables && IsGfmTableStartAt(lines, cursor, end)) break;
             if (context.Options.EnableDefinitionLists && IsDefinitionLine(line)) break;
             if (context.FootnoteRawBlocks is not null && context.Options.EnableFootnotes && LooksLikeFootnoteDefinition(line)) break;
             if (context.Options.EnableReferenceLinks && LooksLikeLinkReferenceStart(line)) break;

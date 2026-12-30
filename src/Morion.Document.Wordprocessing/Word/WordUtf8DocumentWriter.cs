@@ -302,9 +302,9 @@ internal static partial class WordUtf8DocumentWriter
 
     private static void WriteParagraphPropertiesUtf8(ref PooledUtf8XmlWriter w, WordParagraphBuilder p)
     {
-        int mark = w.Position;
+        int mark = w.CurrentPartLength;
         w.WriteRaw("<w:pPr>"u8);
-        int innerStart = w.Position;
+        int innerStart = w.CurrentPartLength;
 
         if (!string.IsNullOrEmpty(p.StyleId))
         {
@@ -492,9 +492,9 @@ internal static partial class WordUtf8DocumentWriter
             w.WriteRaw("\"/>"u8);
         }
 
-        if (w.Position == innerStart)
+        if (w.CurrentPartLength == innerStart)
         {
-            w.RewindTo(mark);
+            w.RewindPartTo(mark);
         }
         else
         {
@@ -562,9 +562,9 @@ internal static partial class WordUtf8DocumentWriter
         string? defaultColorHex,
         double? defaultFontSizePt)
     {
-        int mark = w.Position;
+        int mark = w.CurrentPartLength;
         w.WriteRaw("<w:rPr>"u8);
-        int innerStart = w.Position;
+        int innerStart = w.CurrentPartLength;
 
         if (!string.IsNullOrEmpty(run.CharacterStyleId))
         {
@@ -745,9 +745,9 @@ internal static partial class WordUtf8DocumentWriter
 
         WordExtendedParityXmlWriter.WriteRunTextEffectsUtf8(ref w, run.TextEffectsValue);
 
-        if (w.Position == innerStart)
+        if (w.CurrentPartLength == innerStart)
         {
-            w.RewindTo(mark);
+            w.RewindPartTo(mark);
         }
         else
         {

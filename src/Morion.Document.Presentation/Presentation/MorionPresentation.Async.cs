@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -150,14 +151,53 @@ public static partial class MorionPresentation
     private static async Task<byte[]> ReadStreamBytesAsync(Stream stream, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        const long maxBytes = OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes;
+
         if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg) && ms.Position == 0)
         {
+            if (seg.Count > maxBytes)
+            {
+                throw new InvalidDataException(
+                    $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+            }
+
             return seg.ToArray();
         }
 
-        using var copy = new MemoryStream();
-        await stream.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
-        return copy.ToArray();
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (remaining > maxBytes)
+            {
+                throw new InvalidDataException(
+                    $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+            }
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            using var copy = new MemoryStream();
+            long totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > maxBytes)
+                {
+                    throw new InvalidDataException(
+                        $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+                }
+
+                copy.Write(buffer, 0, read);
+            }
+
+            return copy.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     private static async Task<List<byte[]>> ReadAllFilesAsync(IEnumerable<string> paths, CancellationToken cancellationToken)

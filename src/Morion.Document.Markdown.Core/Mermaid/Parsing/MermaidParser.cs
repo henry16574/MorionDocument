@@ -207,7 +207,15 @@ public static class MermaidParser
             }
             else if (c == '\'' && !inDoubleQuote)
             {
-                inSingleQuote = !inSingleQuote;
+                if (inSingleQuote)
+                {
+                    inSingleQuote = false;
+                }
+                else if ((i == 0 || line[i - 1] is ' ' or '\t' or ':' or '=' or ',' or '[') &&
+                         line.IndexOf('\'', i + 1) >= 0)
+                {
+                    inSingleQuote = true;
+                }
             }
             else if (!inDoubleQuote && !inSingleQuote && c == '%' && line[i + 1] == '%')
             {
@@ -407,7 +415,6 @@ public static class MermaidParser
     {
         var statements = new List<string>();
         bool inDouble = false;
-        bool inSingle = false;
         int bracketDepth = 0;
         int parenDepth = 0;
         int braceDepth = 0;
@@ -416,15 +423,11 @@ public static class MermaidParser
         for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
-            if (c == '"' && !inSingle)
+            if (c == '"')
             {
                 inDouble = !inDouble;
             }
-            else if (c == '\'' && !inDouble)
-            {
-                inSingle = !inSingle;
-            }
-            else if (!inDouble && !inSingle)
+            else if (!inDouble)
             {
                 switch (c)
                 {
@@ -460,8 +463,26 @@ public static class MermaidParser
         }
 
         var sb = new StringBuilder(value.Length);
-        foreach (char c in value)
+        for (int i = 0; i < value.Length; i++)
         {
+            char c = value[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    sb.Append(c);
+                    sb.Append(value[i + 1]);
+                    i++;
+                }
+
+                continue;
+            }
+
+            if (char.IsLowSurrogate(c) || c is '\uFFFE' or '\uFFFF')
+            {
+                continue;
+            }
+
             if (c == '\t' || c == '\n' || c == '\r' || c >= 0x20)
             {
                 sb.Append(c);

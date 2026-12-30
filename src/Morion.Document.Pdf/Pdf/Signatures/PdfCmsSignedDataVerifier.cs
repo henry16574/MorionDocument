@@ -285,6 +285,23 @@ internal static class PdfCmsSignedDataVerifier
                 diagnostics.Add($"CMS signed contentType attribute '{declaredContentType ?? "<missing>"}' does not match encapsulated contentType '{encapContentType}'.");
             }
 
+            bool detachedContentValid = isTst || encapContentBytes is null;
+            if (!detachedContentValid)
+            {
+                diagnostics.Add("Detached PDF CMS signature must not embed encapsulated eContent payload.");
+            }
+
+            // Signature verification
+            bool isCryptoValid = false;
+            if (signerCert is not null)
+            {
+                byte[] dataToVerify = signedAttrsForVerify
+                    ?? (isTst
+                        ? (encapContentBytes ?? signedDocumentBytes ?? [])
+                        : (expectedOuterDigestTarget ?? signedDocumentBytes ?? []));
+                isCryptoValid = VerifySignatureWithCert(signerCert, dataToVerify, signatureValue, hashAlg.Value, sigAlgOid, sigAlgParams.Span, diagnostics);
+            }
+
             bool isDigestValid;
             DateTime? tstGenTimeUtc = null;
             if (isTst)
@@ -305,6 +322,13 @@ internal static class PdfCmsSignedDataVerifier
                         diagnostics);
                 }
             }
+            else if (signedAttrsForVerify is null)
+            {
+                // RFC 5652 §5.3: When signedAttrs is omitted on a detached PDF signature, the signature directly covers the PDF byte range.
+                isDigestValid = contentTypeValid && detachedContentValid && isCryptoValid;
+                if (!isDigestValid && contentTypeValid && detachedContentValid)
+                    diagnostics.Add("Direct signature verification over document content failed.");
+            }
             else
             {
                 byte[] targetBytes = expectedOuterDigestTarget ?? signedDocumentBytes ?? [];
@@ -312,18 +336,7 @@ internal static class PdfCmsSignedDataVerifier
                 bool msgDigestMatch = declaredMsgDigest is not null && computed.AsSpan().SequenceEqual(declaredMsgDigest);
                 if (!msgDigestMatch)
                     diagnostics.Add("Document digest does not match CMS messageDigest attribute.");
-                isDigestValid = contentTypeValid && msgDigestMatch;
-            }
-
-            // Signature verification
-            bool isCryptoValid = false;
-            if (signerCert is not null)
-            {
-                byte[] dataToVerify = signedAttrsForVerify
-                    ?? encapContentBytes
-                    ?? signedDocumentBytes
-                    ?? [];
-                isCryptoValid = VerifySignatureWithCert(signerCert, dataToVerify, signatureValue, hashAlg.Value, sigAlgOid, sigAlgParams.Span, diagnostics);
+                isDigestValid = contentTypeValid && detachedContentValid && msgDigestMatch;
             }
 
             // Optional embedded signatureTimeStampToken verification

@@ -355,14 +355,37 @@ public static class OoxmlImageCompressor
                 }
 
                 string? target = (string?)rel.Attribute("Target");
-                if (!string.IsNullOrEmpty(target) &&
-                    string.Equals(OoxmlPackageValidator.ResolveTargetPath(sourceDir, target), oldPartPath, StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(target))
                 {
-                    rel.SetAttributeValue(
-                        "Target",
-                        target.StartsWith('/') ? "/" + newPartPath : TemplatePackage.BuildRelativeTarget(sourceDir, newPartPath));
+                    string resolved = OoxmlPackageValidator.ResolveTargetPath(sourceDir, target);
+                    if (string.Equals(resolved, oldPartPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Uri.UnescapeDataString(resolved), oldPartPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(resolved, Uri.UnescapeDataString(oldPartPath), StringComparison.OrdinalIgnoreCase))
+                    {
+                        string updatedTarget = target.StartsWith('/') ? "/" + newPartPath : TemplatePackage.BuildRelativeTarget(sourceDir, newPartPath);
+                        if (target.Contains('%', StringComparison.Ordinal))
+                        {
+                            updatedTarget = EscapeTargetUriSegments(updatedTarget);
+                        }
+
+                        rel.SetAttributeValue("Target", updatedTarget);
+                    }
                 }
             }
         }
+    }
+
+    private static string EscapeTargetUriSegments(string target)
+    {
+        string[] segments = target.Split('/');
+        for (int i = 0; i < segments.Length; i++)
+        {
+            if (segments[i].Length > 0 && segments[i] != "." && segments[i] != "..")
+            {
+                segments[i] = Uri.EscapeDataString(segments[i]);
+            }
+        }
+
+        return string.Join('/', segments);
     }
 }

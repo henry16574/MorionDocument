@@ -100,33 +100,84 @@ internal sealed partial class SpreadsheetStylesRegistry
             return ResolveDataRowPresetStyleIndex(cell.TopBorderColorHex, null);
         }
 
-        string? fmt = cell.NumberFormatCode ?? columnNumberFormat;
-        int numFmtId = ResolveNumFmtId(fmt);
+        NamedCellStyleEntry? namedStyle = ResolveNamedStyleEntry(cell.NamedStyleNameValue);
+        int styleXfId = namedStyle?.StyleXfId ?? 0;
 
-        string fontName = string.IsNullOrWhiteSpace(cell.FontNameValue) ? _defaultFontName : cell.FontNameValue!;
-        double fontSize = cell.FontSizePtValue ?? _defaultFontSizePt;
-        int fontId = RegisterFont(new FontKey(
-            fontName,
-            fontSize,
-            cell.IsBold ?? false,
-            cell.IsItalic ?? false,
-            underline || (cell.IsUnderline ?? false),
-            cell.FontColorHex,
-            cell.IsStrike ?? false,
-            cell.FontVerticalAlignValue,
-            cell.FontSchemeValue));
+        int numFmtId;
+        if (cell.NumberFormatCode is not null)
+        {
+            numFmtId = ResolveNumFmtId(cell.NumberFormatCode);
+        }
+        else if (namedStyle is not null && namedStyle.NumFmtId != 0)
+        {
+            numFmtId = namedStyle.NumFmtId;
+        }
+        else
+        {
+            numFmtId = ResolveNumFmtId(columnNumberFormat);
+        }
 
-        int fillId = ResolveCellFillId(cell);
+        bool hasCellFontOverride =
+            underline ||
+            !string.IsNullOrWhiteSpace(cell.FontNameValue) ||
+            cell.FontSizePtValue.HasValue ||
+            cell.IsBold.HasValue ||
+            cell.IsItalic.HasValue ||
+            cell.IsUnderline.HasValue ||
+            !string.IsNullOrEmpty(cell.FontColorHex) ||
+            cell.IsStrike.HasValue ||
+            cell.FontVerticalAlignValue.HasValue ||
+            cell.FontSchemeValue.HasValue;
 
-        int borderId = RegisterBorder(new BorderKey(
-            cell.LeftBorderStyle, cell.LeftBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.LeftBorderColorHex,
-            cell.RightBorderStyle, cell.RightBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.RightBorderColorHex,
-            cell.TopBorderStyle, cell.TopBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.TopBorderColorHex,
-            cell.BottomBorderStyle, cell.BottomBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.BottomBorderColorHex,
-            cell.DiagonalBorderStyle, cell.DiagonalBorderStyle == ExcelBorderStyle.None ? string.Empty : cell.DiagonalBorderColorHex,
-            cell.DiagonalUpValue, cell.DiagonalDownValue));
+        int fontId;
+        if (!hasCellFontOverride && namedStyle is not null)
+        {
+            fontId = namedStyle.FontId;
+        }
+        else
+        {
+            FontKey baseFont = namedStyle is not null ? _fonts[namedStyle.FontId] : default;
+            string fontName = !string.IsNullOrWhiteSpace(cell.FontNameValue)
+                ? cell.FontNameValue!
+                : (namedStyle is not null ? baseFont.Name : _defaultFontName);
+            double fontSize = cell.FontSizePtValue ?? (namedStyle is not null ? baseFont.SizePt : _defaultFontSizePt);
+            fontId = RegisterFont(new FontKey(
+                fontName,
+                fontSize,
+                cell.IsBold ?? (namedStyle is not null && baseFont.Bold),
+                cell.IsItalic ?? (namedStyle is not null && baseFont.Italic),
+                underline || (cell.IsUnderline ?? (namedStyle is not null && baseFont.Underline)),
+                !string.IsNullOrEmpty(cell.FontColorHex) ? cell.FontColorHex : (namedStyle is not null ? baseFont.ColorHex : null),
+                cell.IsStrike ?? (namedStyle is not null && baseFont.Strike),
+                cell.FontVerticalAlignValue ?? (namedStyle is not null ? baseFont.VerticalAlign : null),
+                cell.FontSchemeValue ?? (namedStyle is not null ? baseFont.Scheme : null)));
+        }
 
-        int styleXfId = ResolveNamedStyleXfId(cell.NamedStyleNameValue);
+        bool hasCellFillOverride =
+            cell.GradientFillValue is { Stops.Count: >= 2 } ||
+            cell.FillPatternTypeValue.HasValue ||
+            !string.IsNullOrEmpty(cell.FillColorHex);
+
+        int fillId = hasCellFillOverride
+            ? ResolveCellFillId(cell)
+            : (namedStyle?.FillId ?? 0);
+
+        bool hasCellBorderOverride =
+            cell.LeftBorderStyle != ExcelBorderStyle.None ||
+            cell.RightBorderStyle != ExcelBorderStyle.None ||
+            cell.TopBorderStyle != ExcelBorderStyle.None ||
+            cell.BottomBorderStyle != ExcelBorderStyle.None ||
+            cell.DiagonalBorderStyle != ExcelBorderStyle.None;
+
+        int borderId = !hasCellBorderOverride && namedStyle is not null
+            ? namedStyle.BorderId
+            : RegisterBorder(new BorderKey(
+                cell.LeftBorderStyle, cell.LeftBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.LeftBorderColorHex,
+                cell.RightBorderStyle, cell.RightBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.RightBorderColorHex,
+                cell.TopBorderStyle, cell.TopBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.TopBorderColorHex,
+                cell.BottomBorderStyle, cell.BottomBorderStyle == ExcelBorderStyle.None ? DocumentFluentPalette.StrokeStrong : cell.BottomBorderColorHex,
+                cell.DiagonalBorderStyle, cell.DiagonalBorderStyle == ExcelBorderStyle.None ? string.Empty : cell.DiagonalBorderColorHex,
+                cell.DiagonalUpValue, cell.DiagonalDownValue));
 
         var key = new XfKey(
             numFmtId,
@@ -755,15 +806,10 @@ internal sealed partial class SpreadsheetStylesRegistry
             return true;
         }
 
-        char firstLower = char.ToLowerInvariant(token[0]);
-        if (firstLower is not ('y' or 'm' or 'd' or 'h' or 's' or 'g'))
+        for (int k = 0; k < token.Length; k++)
         {
-            return false;
-        }
-
-        for (int k = 1; k < token.Length; k++)
-        {
-            if (char.ToLowerInvariant(token[k]) != firstLower)
+            char lower = char.ToLowerInvariant(token[k]);
+            if (lower is not ('y' or 'm' or 'd' or 'h' or 's' or 'e' or 'g'))
             {
                 return false;
             }

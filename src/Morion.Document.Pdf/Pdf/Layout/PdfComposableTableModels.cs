@@ -17,7 +17,7 @@ public sealed class PdfTableColumnsBuilder
     /// <summary>Adds a fixed-width column in PDF points.</summary>
     public PdfTableColumnsBuilder ConstantColumn(double widthPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
         Columns.Add(new PdfTableColumnDefinition(false, widthPt));
         return this;
     }
@@ -25,7 +25,7 @@ public sealed class PdfTableColumnsBuilder
     /// <summary>Adds a proportional relative-width column.</summary>
     public PdfTableColumnsBuilder RelativeColumn(double weight = 1.0)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(weight);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(weight);
         Columns.Add(new PdfTableColumnDefinition(true, weight));
         return this;
     }
@@ -36,6 +36,10 @@ public sealed class PdfTableColumnsBuilder
 /// </summary>
 public sealed class PdfComposableTableCellBuilder
 {
+    internal const uint MaxTableRowIndex = 100_000;
+    internal const uint MaxTableColumnIndex = 4_096;
+    internal const uint MaxTableRowSpan = 10_000;
+
     private PdfLayoutNode? _builtNode;
     internal uint? ExplicitRow { get; private set; }
     internal uint? ExplicitColumn { get; private set; }
@@ -51,6 +55,7 @@ public sealed class PdfComposableTableCellBuilder
     public PdfComposableTableCellBuilder Row(uint row)
     {
         ArgumentOutOfRangeException.ThrowIfZero(row);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(row, MaxTableRowIndex);
         ExplicitRow = row;
         return this;
     }
@@ -59,6 +64,7 @@ public sealed class PdfComposableTableCellBuilder
     public PdfComposableTableCellBuilder Column(uint column)
     {
         ArgumentOutOfRangeException.ThrowIfZero(column);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(column, MaxTableColumnIndex);
         ExplicitColumn = column;
         return this;
     }
@@ -67,6 +73,7 @@ public sealed class PdfComposableTableCellBuilder
     public PdfComposableTableCellBuilder RowSpan(uint rows)
     {
         ArgumentOutOfRangeException.ThrowIfZero(rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxTableRowSpan);
         RowSpanValue = rows;
         return this;
     }
@@ -75,6 +82,7 @@ public sealed class PdfComposableTableCellBuilder
     public PdfComposableTableCellBuilder ColumnSpan(uint columns)
     {
         ArgumentOutOfRangeException.ThrowIfZero(columns);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxTableColumnIndex);
         ColumnSpanValue = columns;
         return this;
     }

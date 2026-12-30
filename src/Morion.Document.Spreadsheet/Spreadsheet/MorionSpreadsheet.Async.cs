@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -177,13 +178,51 @@ public static partial class MorionSpreadsheet
     private static async Task<byte[]> ReadStreamBytesAsync(Stream stream, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        long maxBytes = OoxmlXmlSecurity.DefaultMaxTotalUncompressedBytes;
         if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg) && ms.Position == 0)
         {
+            if (seg.Count > maxBytes)
+            {
+                throw new InvalidDataException(
+                    $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+            }
+
             return seg.ToArray();
         }
 
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (remaining > maxBytes)
+            {
+                throw new InvalidDataException(
+                    $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+            }
+        }
+
         using var copy = new MemoryStream();
-        await stream.CopyToAsync(copy, cancellationToken).ConfigureAwait(false);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            long totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > maxBytes)
+                {
+                    throw new InvalidDataException(
+                        $"Input stream exceeds maximum allowed size ({maxBytes} bytes).");
+                }
+
+                copy.Write(buffer, 0, read);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
         return copy.ToArray();
     }
 

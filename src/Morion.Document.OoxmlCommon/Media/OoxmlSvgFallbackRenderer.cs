@@ -110,6 +110,7 @@ internal static class OoxmlSvgFallbackRenderer
                     double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double y0) &&
                     double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double vw) &&
                     double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double vh) &&
+                    double.IsFinite(x0) && double.IsFinite(y0) && double.IsFinite(vw) && double.IsFinite(vh) &&
                     vw > 0 && vh > 0)
                 {
                     vbX = x0; vbY = y0; vbW = vw; vbH = vh;
@@ -130,7 +131,9 @@ internal static class OoxmlSvgFallbackRenderer
             }
 
             bool drewAny = false;
-            foreach (XElement el in root.Descendants())
+            var renderableElements = new List<XElement>();
+            CollectRenderableSvgElements(root, renderableElements, depth: 0);
+            foreach (XElement el in renderableElements)
             {
                 string local = el.Name.LocalName.ToLowerInvariant();
                 if (local is not ("rect" or "circle" or "ellipse" or "line" or "polygon" or "polyline"))
@@ -153,10 +156,10 @@ internal static class OoxmlSvgFallbackRenderer
                         continue;
                     }
 
-                    int x0 = Math.Clamp((int)Math.Floor((rx - vbX) * sx), 0, w);
-                    int y0 = Math.Clamp((int)Math.Floor((ry - vbY) * sy), 0, h);
-                    int x1 = Math.Clamp((int)Math.Ceiling((rx + rw - vbX) * sx), 0, w);
-                    int y1 = Math.Clamp((int)Math.Ceiling((ry + rh - vbY) * sy), 0, h);
+                    int x0 = ClampDoubleToInt(Math.Floor((rx - vbX) * sx), 0, w);
+                    int y0 = ClampDoubleToInt(Math.Floor((ry - vbY) * sy), 0, h);
+                    int x1 = ClampDoubleToInt(Math.Ceiling((rx + rw - vbX) * sx), 0, w);
+                    int y1 = ClampDoubleToInt(Math.Ceiling((ry + rh - vbY) * sy), 0, h);
                     if (x1 <= x0 || y1 <= y0) continue;
 
                     if (hasFill)
@@ -211,10 +214,12 @@ internal static class OoxmlSvgFallbackRenderer
                     double pcy = (cy - vbY) * sy;
                     double prx = Math.Max(0.5, radX * sx);
                     double pry = Math.Max(0.5, radY * sy);
-                    int x0 = Math.Clamp((int)Math.Floor(pcx - prx - 1), 0, w - 1);
-                    int y0 = Math.Clamp((int)Math.Floor(pcy - pry - 1), 0, h - 1);
-                    int x1 = Math.Clamp((int)Math.Ceiling(pcx + prx + 1), 0, w - 1);
-                    int y1 = Math.Clamp((int)Math.Ceiling(pcy + pry + 1), 0, h - 1);
+                    if (!double.IsFinite(pcx) || !double.IsFinite(pcy) || !double.IsFinite(prx) || !double.IsFinite(pry)) continue;
+                    if (pcx + prx + 1 < 0 || pcx - prx - 1 > w || pcy + pry + 1 < 0 || pcy - pry - 1 > h) continue;
+                    int x0 = ClampDoubleToInt(Math.Floor(pcx - prx - 1), 0, w - 1);
+                    int y0 = ClampDoubleToInt(Math.Floor(pcy - pry - 1), 0, h - 1);
+                    int x1 = ClampDoubleToInt(Math.Ceiling(pcx + prx + 1), 0, w - 1);
+                    int y1 = ClampDoubleToInt(Math.Ceiling(pcy + pry + 1), 0, h - 1);
                     for (int py = y0; py <= y1; py++)
                     {
                         double dy = (py + 0.5 - pcy) / pry;
@@ -256,7 +261,8 @@ internal static class OoxmlSvgFallbackRenderer
                     for (int pi = 0; pi < ptCount; pi++)
                     {
                         if (!double.TryParse(nums[pi * 2], NumberStyles.Float, CultureInfo.InvariantCulture, out double vx) ||
-                            !double.TryParse(nums[pi * 2 + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double vy))
+                            !double.TryParse(nums[pi * 2 + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double vy) ||
+                            !double.IsFinite(vx) || !double.IsFinite(vy))
                         {
                             validPts = false;
                             break;
@@ -324,8 +330,10 @@ internal static class OoxmlSvgFallbackRenderer
             if (pts[i].Y > maxY) maxY = pts[i].Y;
         }
 
-        int y0 = Math.Clamp((int)Math.Floor(minY), 0, h - 1);
-        int y1 = Math.Clamp((int)Math.Ceiling(maxY), 0, h - 1);
+        if (!double.IsFinite(minY) || !double.IsFinite(maxY) || maxY < 0 || minY >= h) return;
+
+        int y0 = ClampDoubleToInt(Math.Floor(minY), 0, h - 1);
+        int y1 = ClampDoubleToInt(Math.Ceiling(maxY), 0, h - 1);
         var xHits = new double[pts.Length];
         for (int py = y0; py <= y1; py++)
         {
@@ -342,14 +350,61 @@ internal static class OoxmlSvgFallbackRenderer
             Array.Sort(xHits, 0, hitCount);
             for (int k = 0; k + 1 < hitCount; k += 2)
             {
-                int xStart = Math.Clamp((int)Math.Ceiling(xHits[k] - 0.5), 0, w);
-                int xEnd = Math.Clamp((int)Math.Floor(xHits[k + 1] + 0.5), 0, w);
+                int xStart = ClampDoubleToInt(Math.Ceiling(xHits[k] - 0.5), 0, w);
+                int xEnd = ClampDoubleToInt(Math.Floor(xHits[k + 1] + 0.5), 0, w);
                 for (int px = xStart; px < xEnd; px++)
                 {
                     SetPixelSafe(rgba, w, h, px, py, r, g, b);
                 }
             }
         }
+    }
+
+    private static void CollectRenderableSvgElements(XElement container, List<XElement> output, int depth)
+    {
+        if (depth >= 64) return;
+        foreach (XElement child in container.Elements())
+        {
+            string local = child.Name.LocalName;
+            if (IsNonRenderedSvgContainer(local) ||
+                string.Equals(((string?)child.Attribute("display"))?.Trim(), "none", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            output.Add(child);
+            if (child.HasElements)
+            {
+                CollectRenderableSvgElements(child, output, depth + 1);
+            }
+        }
+    }
+
+    private static bool IsNonRenderedSvgContainer(string localName) =>
+        localName.Equals("defs", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("clipPath", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("mask", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("pattern", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("symbol", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("marker", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("style", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("title", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("desc", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("metadata", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("linearGradient", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("radialGradient", StringComparison.OrdinalIgnoreCase) ||
+        localName.Equals("filter", StringComparison.OrdinalIgnoreCase);
+
+    private static int ClampDoubleToInt(double value, int min, int max)
+    {
+        if (!double.IsFinite(value))
+        {
+            return double.IsPositiveInfinity(value) ? max : min;
+        }
+
+        if (value <= min) return min;
+        if (value >= max) return max;
+        return (int)value;
     }
 
     private static void SetPixelSafe(byte[] rgba, int w, int h, int x, int y, byte r, byte g, byte b)
@@ -471,9 +526,9 @@ internal static class OoxmlSvgFallbackRenderer
         channel = 0;
         if (token.EndsWith('%'))
         {
-            if (!double.TryParse(token.AsSpan(0, token.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct))
+            if (!double.TryParse(token.AsSpan(0, token.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct) || !double.IsFinite(pct))
                 return false;
-            channel = (byte)Math.Clamp((int)Math.Round(pct * 2.55), 0, 255);
+            channel = (byte)Math.Round(Math.Clamp(pct, 0.0, 100.0) * 2.55);
             return true;
         }
         if (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val))

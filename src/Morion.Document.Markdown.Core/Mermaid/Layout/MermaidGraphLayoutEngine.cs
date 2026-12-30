@@ -132,6 +132,9 @@ internal static class MermaidGraphLayoutEngine
 
         BuildConnectors(doc.Edges, nodeMap, options, connectors, texts);
 
+        // 納入自迴圈、多邊偏移與連線標籤尺寸，避免超出 viewBox 邊界。
+        EnsureConnectorBounds(groups, shapes, connectors, texts, ref width, ref height);
+
         return new MermaidLayoutDiagram
         {
             Kind = doc.Kind,
@@ -143,6 +146,87 @@ internal static class MermaidGraphLayoutEngine
             Connectors = connectors,
             Texts = texts
         };
+    }
+
+    private static void EnsureConnectorBounds(
+        List<MermaidLayoutGroup> groups,
+        List<MermaidLayoutShape> shapes,
+        List<MermaidLayoutConnector> connectors,
+        List<MermaidLayoutText> texts,
+        ref double width,
+        ref double height)
+    {
+        double minX = 0;
+        double minY = 0;
+        double maxX = width;
+        double maxY = height;
+
+        for (int i = 0; i < connectors.Count; i++)
+        {
+            MermaidLayoutConnector conn = connectors[i];
+            for (int p = 0; p < conn.Points.Count; p++)
+            {
+                MermaidPoint pt = conn.Points[p];
+                if (pt.X - 10 < minX) minX = pt.X - 10;
+                if (pt.Y - 10 < minY) minY = pt.Y - 10;
+                if (pt.X + 12 > maxX) maxX = pt.X + 12;
+                if (pt.Y + 12 > maxY) maxY = pt.Y + 12;
+            }
+
+            if (!string.IsNullOrWhiteSpace(conn.Label) && conn.LabelPosition is MermaidPoint lp)
+            {
+                (double lw, double lh) = MermaidLayoutEngine.MeasureText(conn.Label, 11.5);
+                double halfW = (lw * 0.5) + 10;
+                double halfH = (lh * 0.5) + 6;
+                if (lp.X - halfW < minX) minX = lp.X - halfW;
+                if (lp.Y - halfH < minY) minY = lp.Y - halfH;
+                if (lp.X + halfW > maxX) maxX = lp.X + halfW;
+                if (lp.Y + halfH > maxY) maxY = lp.Y + halfH;
+            }
+        }
+
+        double shiftX = minX < 0 ? -minX + 12 : 0;
+        double shiftY = minY < 0 ? -minY + 12 : 0;
+        if (shiftX > 0 || shiftY > 0)
+        {
+            for (int i = 0; i < groups.Count; i++)
+            {
+                groups[i] = groups[i] with { X = groups[i].X + shiftX, Y = groups[i].Y + shiftY };
+            }
+
+            for (int i = 0; i < shapes.Count; i++)
+            {
+                MermaidLayoutShape s = shapes[i];
+                double nx = s.X + shiftX;
+                double ny = s.Y + shiftY;
+                var pts = new List<MermaidPoint>();
+                string path = MermaidLayoutEngine.BuildShapePathData(s.Shape, nx, ny, s.Width, s.Height, s.CornerRadius, pts);
+                shapes[i] = s with { X = nx, Y = ny, PathData = path, Points = pts.Count > 0 ? pts : null };
+            }
+
+            for (int i = 0; i < connectors.Count; i++)
+            {
+                MermaidLayoutConnector c = connectors[i];
+                var shiftedPts = new List<MermaidPoint>(c.Points.Count);
+                for (int p = 0; p < c.Points.Count; p++)
+                {
+                    shiftedPts.Add(new MermaidPoint(c.Points[p].X + shiftX, c.Points[p].Y + shiftY));
+                }
+
+                MermaidPoint? shiftedLp = c.LabelPosition is MermaidPoint lp
+                    ? new MermaidPoint(lp.X + shiftX, lp.Y + shiftY)
+                    : null;
+                connectors[i] = c with { Points = shiftedPts, LabelPosition = shiftedLp };
+            }
+
+            for (int i = 0; i < texts.Count; i++)
+            {
+                texts[i] = texts[i] with { X = texts[i].X + shiftX, Y = texts[i].Y + shiftY };
+            }
+        }
+
+        width = Math.Max(width + shiftX, maxX + shiftX);
+        height = Math.Max(height + shiftY, maxY + shiftY);
     }
 
     private static void MeasureNodeSize(
@@ -252,28 +336,40 @@ internal static class MermaidGraphLayoutEngine
 
         int[] state = new int[nodes.Count];
         var backEdges = new HashSet<(int From, int To)>();
-
-        void Dfs(int u)
-        {
-            state[u] = 1;
-            foreach (int v in adj[u])
-            {
-                if (state[v] == 1)
-                {
-                    backEdges.Add((u, v));
-                }
-                else if (state[v] == 0)
-                {
-                    Dfs(v);
-                }
-            }
-
-            state[u] = 2;
-        }
+        var stack = new Stack<(int Node, int EdgeIndex)>();
 
         for (int i = 0; i < nodes.Count; i++)
         {
-            if (state[i] == 0) Dfs(i);
+            if (state[i] != 0)
+            {
+                continue;
+            }
+
+            state[i] = 1;
+            stack.Push((i, 0));
+            while (stack.Count > 0)
+            {
+                (int u, int edgeIdx) = stack.Pop();
+                List<int> neighbors = adj[u];
+                if (edgeIdx < neighbors.Count)
+                {
+                    stack.Push((u, edgeIdx + 1));
+                    int v = neighbors[edgeIdx];
+                    if (state[v] == 1)
+                    {
+                        backEdges.Add((u, v));
+                    }
+                    else if (state[v] == 0)
+                    {
+                        state[v] = 1;
+                        stack.Push((v, 0));
+                    }
+                }
+                else
+                {
+                    state[u] = 2;
+                }
+            }
         }
 
         var dag = new List<(int From, int To)>(rawEdges.Count);
@@ -507,9 +603,10 @@ internal static class MermaidGraphLayoutEngine
             }
         }
 
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
         void ComputeBounds(MermaidSubgraph sg)
         {
-            if (boundsById.ContainsKey(sg.Id)) return;
+            if (boundsById.ContainsKey(sg.Id) || !visiting.Add(sg.Id)) return;
 
             double minX = double.PositiveInfinity;
             double minY = double.PositiveInfinity;
@@ -554,6 +651,7 @@ internal static class MermaidGraphLayoutEngine
             double extraW = Math.Max(0, (titleW + 24) - curW);
 
             boundsById[sg.Id] = (minX - pad - (extraW * 0.5), minY - pad - titleTop, maxX + pad + (extraW * 0.5), maxY + pad);
+            visiting.Remove(sg.Id);
         }
 
         foreach (MermaidSubgraph sg in subgraphs)

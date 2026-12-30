@@ -2,15 +2,15 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Graphics</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible zero-Skia graphics bridge (v1.0.0) connecting Morion.Document.Pdf (zero OOXML dependencies) with pure managed Morion.Graphics: provides swappable default IDocumentImageCodecProvider, IDocumentImageEffectProvider, and IPdfPageRasterizer implementations (PNG/JPEG/BMP/GIF/WebP codecs, resizing, raster effects, PDF page rasterization, atomic PNG writes, and visual pixel-diff comparison).</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible zero-Skia graphics bridge (v1.1.0) connecting Morion.Document.Pdf (zero OOXML dependencies) with pure managed Morion.Graphics: provides swappable default IDocumentImageCodecProvider, IDocumentImageEffectProvider, and IPdfPageRasterizer implementations (PNG/JPEG/BMP/GIF/WebP codecs, resizing, raster effects, PDF page rasterization, atomic PNG writes, and visual pixel-diff comparison).</Description>
     <PackageTags>pdf;rasterize;png;jpeg;webp;graphics;rgba;diff;zero-skia;morion;aot;nativeaot;net10</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Morion.Document.Pdf\Morion.Document.Pdf.csproj" />
-    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj" Condition="Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
-    <PackageReference Include="Morion.Graphics" Condition="!Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
+    <ProjectReference Include="..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj" Condition="'$(UseLocalMorionGraphics)' == 'true' and Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
+    <PackageReference Include="Morion.Graphics" Condition="'$(UseLocalMorionGraphics)' != 'true' or !Exists('..\..\..\Morion Graphics\src\Morion.Graphics\Morion.Graphics.csproj')" />
   </ItemGroup>
 
   <ItemGroup>

@@ -27,10 +27,16 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         var numericCells = CollectNumericValues(targets, cellMap, out double minVal, out double maxVal);
         if (numericCells.Count == 0) return;
 
-        double span = maxVal - minVal;
+        double maxAbs = Math.Max(Math.Abs(minVal), Math.Abs(maxVal));
+        double scale = maxAbs > 1e150 ? 1.0 / maxAbs : 1.0;
+        double sMin = minVal * scale;
+        double sSpan = (maxVal * scale) - sMin;
         foreach ((int r, int c, double v) in numericCells)
         {
-            double t = span > 1e-12 ? Math.Clamp((v - minVal) / span, 0.0, 1.0) : 0.5;
+            double t = double.IsFinite(sSpan) && sSpan > 1e-12
+                ? Math.Clamp(((v * scale) - sMin) / sSpan, 0.0, 1.0)
+                : 0.5;
+            if (!double.IsFinite(t)) t = 0.5;
             string hex = colors.Count >= 3
                 ? (t <= 0.5 ? PdfWriterEngine.InterpolateHex(colors[0], colors[1], t * 2.0) : PdfWriterEngine.InterpolateHex(colors[1], colors[2], (t - 0.5) * 2.0))
                 : PdfWriterEngine.InterpolateHex(colors[0], colors[1], t);
@@ -51,11 +57,16 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         if (numericCells.Count == 0) return;
 
         double baseline = Math.Min(0.0, minVal);
-        double span = Math.Max(1e-12, maxVal - baseline);
+        double maxAbs = Math.Max(Math.Abs(baseline), Math.Abs(maxVal));
+        double scale = maxAbs > 1e150 ? 1.0 / maxAbs : 1.0;
+        double sBase = baseline * scale;
+        double sSpan = Math.Max(1e-12, (maxVal * scale) - sBase);
         foreach ((int r, int c, double v) in numericCells)
         {
-            double frac = Math.Clamp((v - baseline) / span, 0.0, 1.0);
-            if (frac > 0.0)
+            double frac = double.IsFinite(sSpan)
+                ? Math.Clamp(((v * scale) - sBase) / sSpan, 0.0, 1.0)
+                : 0.0;
+            if (double.IsFinite(frac) && frac > 0.0)
                 GetOrAddOverride(styles, r, c).Overlay = new PdfTableCellVisualOverlay(frac, barHex);
         }
     }
@@ -70,10 +81,10 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         {
             if (cellMap.TryGetValue((r, c), out CellData d))
             {
-                double? num = d.NumericValue;
-                if (!num.HasValue && double.TryParse(d.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
+                double? num = d.NumericValue is { } existingNum && double.IsFinite(existingNum) ? existingNum : null;
+                if (!num.HasValue && double.TryParse(d.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed))
                     num = parsed;
-                if (num is { } v)
+                if (num is { } v && double.IsFinite(v))
                 {
                     list.Add((r, c, v));
                     if (v < minVal) minVal = v;
@@ -87,13 +98,14 @@ internal static partial class OoxmlSpreadsheetPdfHelper
     private const int MaxExpandedRangeCells = 250_000;
 
     private static Dictionary<(int Row, int Col), (int RowSpan, int ColSpan)> ParseMergedCells(
-        XDocument wsDoc, int maxRowBound, int maxColBound, out HashSet<(int Row, int Col)> covered)
+        XDocument wsDoc, List<int> orderedRows, int maxColBound, out HashSet<(int Row, int Col)> covered)
     {
         var origins = new Dictionary<(int Row, int Col), (int RowSpan, int ColSpan)>();
         covered = [];
         XElement? mergeCells = El(wsDoc.Root, "mergeCells");
-        if (mergeCells is null || maxRowBound <= 0 || maxColBound <= 0) return origins;
+        if (mergeCells is null || orderedRows.Count == 0 || maxColBound <= 0) return origins;
 
+        int maxRowBound = orderedRows[^1];
         foreach (XElement mc in Els(mergeCells, "mergeCell"))
         {
             string? range = (string?)mc.Attribute("ref");
@@ -102,13 +114,32 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             if (r1 > maxRowBound || c1 > maxColBound) continue;
             int clampedR2 = Math.Min(r2, maxRowBound);
             int clampedC2 = Math.Min(c2, maxColBound);
-            int rSpan = clampedR2 - r1 + 1, cSpan = clampedC2 - c1 + 1;
-            if (rSpan <= 1 && cSpan <= 1) continue;
-            if ((long)rSpan * cSpan > MaxExpandedRangeCells) continue;
-            origins[(r1, c1)] = (rSpan, cSpan);
-            for (int r = r1; r <= clampedR2; r++)
+            int cSpan = clampedC2 - c1 + 1;
+
+            int startIdx = orderedRows.BinarySearch(r1);
+            if (startIdx < 0) startIdx = ~startIdx;
+            if (startIdx >= orderedRows.Count || orderedRows[startIdx] > clampedR2) continue;
+
+            int endIdx = startIdx;
+            while (endIdx + 1 < orderedRows.Count && orderedRows[endIdx + 1] <= clampedR2)
+            {
+                endIdx++;
+            }
+
+            int emittedOriginRow = orderedRows[startIdx];
+            int emittedRowSpan = endIdx - startIdx + 1;
+            if (emittedRowSpan <= 1 && cSpan <= 1) continue;
+            if ((long)emittedRowSpan * cSpan > MaxExpandedRangeCells) continue;
+
+            origins[(emittedOriginRow, c1)] = (emittedRowSpan, cSpan);
+            for (int ri = startIdx; ri <= endIdx; ri++)
+            {
+                int er = orderedRows[ri];
                 for (int c = c1; c <= clampedC2; c++)
-                    if (r != r1 || c != c1) covered.Add((r, c));
+                {
+                    if (er != emittedOriginRow || c != c1) covered.Add((er, c));
+                }
+            }
         }
         return origins;
     }
@@ -173,7 +204,10 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             inMemorySheets.Add(new InMemoryWorksheet(sheetName, cells));
         }
 
-        return SpreadsheetFormulaEvaluator.EvaluateAllFormulas(inMemorySheets);
+        FormulaEvaluationOptions? evalOptions = isDate1904
+            ? new FormulaEvaluationOptions(Use1904DateSystem: true)
+            : null;
+        return SpreadsheetFormulaEvaluator.EvaluateAllFormulas(inMemorySheets, evalOptions);
     }
 
     private static string? ResolveXmlFormulaElement(
@@ -232,7 +266,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
                 return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Text, sstText, formulaText);
 
             case "inlineStr":
-                return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Text, ConcatLocalText(c), formulaText);
+                return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Text, ExtractSpreadsheetStringText(El(c, "is") ?? c), formulaText);
 
             case "str":
                 return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Text, v ?? string.Empty, formulaText);
@@ -260,7 +294,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
                 {
                     return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Empty, null, formulaText);
                 }
-                if (double.TryParse(v.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double num))
+                if (double.TryParse(v.AsSpan().Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double num) && double.IsFinite(num))
                 {
                     return new InMemorySpreadsheetCell(cellRow, cellCol, SpreadsheetReadValueType.Number, v, formulaText, NumericValue: num);
                 }
@@ -399,11 +433,11 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         string? v = El(c, "v")?.Value;
         if (t == "s" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) && idx >= 0 && idx < sharedStrings.Count)
             return sharedStrings[idx];
-        if (t == "inlineStr") return ConcatLocalText(c);
-        if (t == "b") { isBoolean = true; return v == "1" ? "TRUE" : "FALSE"; }
+        if (t == "inlineStr") return ExtractSpreadsheetStringText(El(c, "is") ?? c);
+        if (t == "b") { isBoolean = true; return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) ? "TRUE" : "FALSE"; }
         if (t is null or "n")
         {
-            if (!string.IsNullOrEmpty(v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+            if (!string.IsNullOrEmpty(v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d))
             {
                 numericValue = d;
                 isNumeric = true;
@@ -484,7 +518,67 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         return ov;
     }
 
-    private static string ConcatLocalText(XElement root) => string.Concat(root.Descendants().Where(e => e.Name.LocalName == "t").Select(t => t.Value));
+    private static string ExtractSpreadsheetStringText(XElement container)
+    {
+        XElement? directT = El(container, "t");
+        if (directT is not null)
+        {
+            return directT.Value;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        foreach (XElement r in Els(container, "r"))
+        {
+            foreach (XElement t in Els(r, "t"))
+            {
+                sb.Append(t.Value);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string? ParseHeaderWatermarkText(string? oddHeader)
+    {
+        if (string.IsNullOrWhiteSpace(oddHeader) || !oddHeader.StartsWith("&C&\"", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int closeQuote = oddHeader.IndexOf('"', 4);
+        if (closeQuote < 0 || closeQuote + 2 >= oddHeader.Length || oddHeader[closeQuote + 1] != '&')
+        {
+            return null;
+        }
+
+        int pos = closeQuote + 2;
+        int sizeStart = pos;
+        while (pos < oddHeader.Length && char.IsAsciiDigit(oddHeader[pos])) pos++;
+        if (pos == sizeStart || pos + 8 > oddHeader.Length || oddHeader[pos] != '&' || oddHeader[pos + 1] != 'K')
+        {
+            return null;
+        }
+
+        for (int k = 0; k < 6; k++)
+        {
+            if (!Uri.IsHexDigit(oddHeader[pos + 2 + k])) return null;
+        }
+
+        string text = oddHeader[(pos + 8)..].Replace("&&", "&", StringComparison.Ordinal).Trim();
+        return text.Length > 0 ? text : null;
+    }
+
+    private static bool ParseXsdBoolDefaultFalse(string? raw) =>
+        string.Equals(raw, "1", StringComparison.Ordinal) ||
+        string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ParseXsdBoolDefaultTrue(string? raw) =>
+        !string.Equals(raw, "0", StringComparison.Ordinal) &&
+        !string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSpreadsheetToggleEnabled(XElement? el) =>
+        el is not null && ParseXsdBoolDefaultTrue((string?)el.Attribute("val"));
+
     private static XElement? El(XElement? parent, string localName) => parent?.Elements().FirstOrDefault(e => e.Name.LocalName == localName);
     private static IEnumerable<XElement> Els(XElement? parent, string localName) => parent?.Elements().Where(e => e.Name.LocalName == localName) ?? [];
     private static XElement? Desc(XElement? parent, string localName) => parent?.Descendants().FirstOrDefault(e => e.Name.LocalName == localName);

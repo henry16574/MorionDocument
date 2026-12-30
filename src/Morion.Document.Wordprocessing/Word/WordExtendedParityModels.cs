@@ -142,10 +142,34 @@ public sealed class WordFloatingImageLayout
     public WordImageWrapSide WrapSide { get; set; } = WordImageWrapSide.BothSides;
 
     /// <summary>Gets or sets horizontal offset from <see cref="HorizontalRelativeFrom"/> in inches.</summary>
-    public double HorizontalOffsetInches { get; set; }
+    public double HorizontalOffsetInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Horizontal offset must be finite.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets vertical offset from <see cref="VerticalRelativeFrom"/> in inches.</summary>
-    public double VerticalOffsetInches { get; set; }
+    public double VerticalOffsetInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Vertical offset must be finite.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the OOXML horizontal positioning reference (<c>column</c>, <c>margin</c>, <c>page</c>, <c>character</c>).</summary>
     public string HorizontalRelativeFrom { get; set; } = "column";
@@ -154,16 +178,64 @@ public sealed class WordFloatingImageLayout
     public string VerticalRelativeFrom { get; set; } = "paragraph";
 
     /// <summary>Gets or sets top distance from surrounding text in inches.</summary>
-    public double DistTopInches { get; set; }
+    public double DistTopInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Distance from text must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets bottom distance from surrounding text in inches.</summary>
-    public double DistBottomInches { get; set; }
+    public double DistBottomInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Distance from text must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets left distance from surrounding text in inches.</summary>
-    public double DistLeftInches { get; set; } = 0.125;
+    public double DistLeftInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Distance from text must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    } = 0.125;
 
     /// <summary>Gets or sets right distance from surrounding text in inches.</summary>
-    public double DistRightInches { get; set; } = 0.125;
+    public double DistRightInches
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Distance from text must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    } = 0.125;
 
     /// <summary>Gets or sets whether overlapping drawings are allowed.</summary>
     public bool AllowOverlap { get; set; } = true;
@@ -411,10 +483,34 @@ public sealed class WordCustomNumberingDefinition
     public byte[]? PictureBulletBytes { get; set; }
 
     /// <summary>Gets or sets the square size of the picture bullet in points (defaults to <c>10</c>).</summary>
-    public double PictureBulletSizePt { get; set; } = 10.0;
+    public double PictureBulletSizePt
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value <= 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Picture bullet size must be a positive finite number.");
+            }
+
+            field = value;
+        }
+    } = 10.0;
 
     /// <summary>Gets or sets the left indent in points (defaults to <c>36</c>).</summary>
-    public double IndentLeftPt { get; set; } = 36.0;
+    public double IndentLeftPt
+    {
+        get;
+        set
+        {
+            if (!double.IsFinite(value) || value < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Left indent must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    } = 36.0;
 }
 
 /// <summary>
@@ -585,7 +681,19 @@ public sealed class WordLegacyFormFieldDefinition
     public bool Checked { get; set; }
 
     /// <summary>Gets or sets an optional explicit checkbox size in points; <see langword="null"/> emits <c>w:sizeAuto</c>.</summary>
-    public double? CheckBoxSizePt { get; set; }
+    public double? CheckBoxSizePt
+    {
+        get;
+        set
+        {
+            if (value.HasValue && (!double.IsFinite(value.Value) || value.Value < 0.0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Check box size must be a non-negative finite number.");
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the zero-based selected index for drop-down form fields (<c>w:ddList/w:result</c>).</summary>
     public int SelectedIndex { get; set; }

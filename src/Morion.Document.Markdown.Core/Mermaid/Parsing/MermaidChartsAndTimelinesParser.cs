@@ -199,8 +199,37 @@ internal static class MermaidChartsAndTimelinesParser
         public required int Depth { get; init; }
         public List<MutableMindmapNode> Children { get; } = [];
 
-        public MermaidMindmapNode ToImmutable() =>
-            new(Id, Label, Shape, Depth, Children.Select(c => c.ToImmutable()).ToList());
+        public MermaidMindmapNode ToImmutable()
+        {
+            var converted = new Dictionary<MutableMindmapNode, MermaidMindmapNode>(ReferenceEqualityComparer.Instance);
+            var stack = new Stack<(MutableMindmapNode Node, bool Expanded)>();
+            stack.Push((this, false));
+
+            while (stack.Count > 0)
+            {
+                (MutableMindmapNode current, bool expanded) = stack.Pop();
+                if (!expanded)
+                {
+                    stack.Push((current, true));
+                    for (int i = current.Children.Count - 1; i >= 0; i--)
+                    {
+                        stack.Push((current.Children[i], false));
+                    }
+                }
+                else
+                {
+                    var children = new List<MermaidMindmapNode>(current.Children.Count);
+                    for (int i = 0; i < current.Children.Count; i++)
+                    {
+                        children.Add(converted[current.Children[i]]);
+                    }
+
+                    converted[current] = new MermaidMindmapNode(current.Id, current.Label, current.Shape, current.Depth, children);
+                }
+            }
+
+            return converted[this];
+        }
     }
 
     public static MermaidDiagramDocument ParseMindmap(
@@ -209,6 +238,7 @@ internal static class MermaidChartsAndTimelinesParser
         string? initialTitle)
     {
         var stack = new Stack<MutableMindmapNode>();
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
         MutableMindmapNode? root = null;
         int counter = 0;
 
@@ -224,7 +254,8 @@ internal static class MermaidChartsAndTimelinesParser
             }
 
             int indent = CountLeadingSpaces(line);
-            (string id, string label, MermaidNodeShape shape) = ParseMindmapToken(trimmed, ref counter);
+            (string rawId, string label, MermaidNodeShape shape) = ParseMindmapToken(trimmed, ref counter);
+            string id = EnsureUniqueMindmapId(rawId, usedIds);
 
             if (root is null)
             {
@@ -387,8 +418,11 @@ internal static class MermaidChartsAndTimelinesParser
                     if (tokens.Length >= 2)
                     {
                         string branchName = MermaidParser.StripQuotes(tokens[1]);
-                        currentBranch = branchName;
-                        operations.Add(new MermaidGitGraphOperation("branch", branchName));
+                        if (!string.IsNullOrWhiteSpace(branchName))
+                        {
+                            currentBranch = branchName;
+                            operations.Add(new MermaidGitGraphOperation("branch", branchName));
+                        }
                     }
 
                     break;
@@ -397,8 +431,12 @@ internal static class MermaidChartsAndTimelinesParser
                 case "switch":
                     if (tokens.Length >= 2)
                     {
-                        currentBranch = MermaidParser.StripQuotes(tokens[1]);
-                        operations.Add(new MermaidGitGraphOperation("checkout", currentBranch));
+                        string targetBranch = MermaidParser.StripQuotes(tokens[1]);
+                        if (!string.IsNullOrWhiteSpace(targetBranch))
+                        {
+                            currentBranch = targetBranch;
+                            operations.Add(new MermaidGitGraphOperation("checkout", currentBranch));
+                        }
                     }
 
                     break;
@@ -407,10 +445,13 @@ internal static class MermaidChartsAndTimelinesParser
                     if (tokens.Length >= 2)
                     {
                         string mergedBranch = MermaidParser.StripQuotes(tokens[1]);
-                        string? mergeId = ExtractGitProperty(trimmed, "id");
-                        string? mergeTag = ExtractGitProperty(trimmed, "tag");
-                        string? mergeType = ExtractGitProperty(trimmed, "type");
-                        operations.Add(new MermaidGitGraphOperation("merge", mergedBranch, mergeId, mergeTag, mergeType));
+                        if (!string.IsNullOrWhiteSpace(mergedBranch))
+                        {
+                            string? mergeId = ExtractGitProperty(trimmed, "id");
+                            string? mergeTag = ExtractGitProperty(trimmed, "tag");
+                            string? mergeType = ExtractGitProperty(trimmed, "type");
+                            operations.Add(new MermaidGitGraphOperation("merge", mergedBranch, mergeId, mergeTag, mergeType));
+                        }
                     }
 
                     break;
@@ -538,7 +579,7 @@ internal static class MermaidChartsAndTimelinesParser
                 string coordPart = trimmed[(colonIdx + 1)..].Trim();
                 int lb = coordPart.IndexOf('[');
                 int rb = coordPart.LastIndexOf(']');
-                if (lb >= 0 && rb > lb)
+                if (!string.IsNullOrWhiteSpace(label) && lb >= 0 && rb > lb)
                 {
                     string[] coords = coordPart[(lb + 1)..rb].Split(',', StringSplitOptions.TrimEntries);
                     if (coords.Length == 2 &&
@@ -651,6 +692,25 @@ internal static class MermaidChartsAndTimelinesParser
         }
 
         return count;
+    }
+
+    private static string EnsureUniqueMindmapId(string candidate, HashSet<string> usedIds)
+    {
+        string baseId = string.IsNullOrWhiteSpace(candidate) ? "mm" : candidate;
+        if (usedIds.Add(baseId))
+        {
+            return baseId;
+        }
+
+        int suffix = 2;
+        while (true)
+        {
+            string next = $"{baseId}_{suffix++}";
+            if (usedIds.Add(next))
+            {
+                return next;
+            }
+        }
     }
 
     private static (string Id, string Label, MermaidNodeShape Shape) ParseMindmapToken(string trimmed, ref int counter)

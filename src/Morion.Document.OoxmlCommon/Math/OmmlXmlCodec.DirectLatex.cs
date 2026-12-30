@@ -72,7 +72,8 @@ public static partial class OmmlXmlCodec
         string? normColor = null;
         if (includeWordRPr)
         {
-            int halfPtInt = (int)System.Math.Round((opts.FontSizePt > 0 ? opts.FontSizePt : 14.0) * 2.0);
+            double fontPt = double.IsFinite(opts.FontSizePt) && opts.FontSizePt > 0 ? opts.FontSizePt : 14.0;
+            int halfPtInt = (int)System.Math.Round(fontPt * 2.0);
             halfPt = (uint)halfPtInt < (uint)CachedHalfPtStrings.Length
                 ? CachedHalfPtStrings[halfPtInt]
                 : halfPtInt.ToString(CultureInfo.InvariantCulture);
@@ -82,7 +83,7 @@ public static partial class OmmlXmlCodec
             }
         }
 
-        var ctx = new RunStyleContext(includeWordRPr, halfPt, normColor);
+        var ctx = new RunStyleContext(includeWordRPr, allowWordRunProperties: true, halfPt, normColor);
         var oMath = new XElement(M_oMath);
         if (mode == MathDisplayMode.Inline)
         {
@@ -461,21 +462,32 @@ public static partial class OmmlXmlCodec
 
         private XElement BuildNaryElement(string symbol, bool limitsAboveBelow, XElement? subEl, XElement? supEl)
         {
-            if (symbol == "lim")
+            string safeSymbol = SanitizeOmmlAttrChar(symbol);
+            if (!IsSingleUnicodeScalar(safeSymbol))
             {
+                XElement current = BuildMathRun(safeSymbol, MathTokenKind.FunctionName, in _ctx, _bold, _italic);
                 if (subEl is not null)
                 {
                     subEl.Name = M_lim;
                     var limLow = new XElement(M_limLow, new XElement(M_limLowPr));
-                    limLow.Add(new XElement(M_e, BuildMathRun("lim", MathTokenKind.FunctionName, in _ctx)));
+                    limLow.Add(new XElement(M_e, current));
                     limLow.Add(subEl);
-                    return limLow;
+                    current = limLow;
                 }
 
-                return BuildMathRun("lim", MathTokenKind.FunctionName, in _ctx);
+                if (supEl is not null)
+                {
+                    supEl.Name = M_lim;
+                    var limUpp = new XElement(M_limUpp, new XElement(M_limUppPr));
+                    limUpp.Add(new XElement(M_e, current));
+                    limUpp.Add(supEl);
+                    current = limUpp;
+                }
+
+                return current;
             }
 
-            var naryPr = new XElement(M_naryPr, new XElement(M_chr, new XAttribute(M_val, symbol)));
+            var naryPr = new XElement(M_naryPr, new XElement(M_chr, new XAttribute(M_val, safeSymbol)));
             naryPr.Add(new XElement(M_limLoc, new XAttribute(M_val, limitsAboveBelow ? "undOvr" : "subSup")));
             if (subEl is null) naryPr.Add(new XElement(M_subHide, new XAttribute(M_val, "1")));
             if (supEl is null) naryPr.Add(new XElement(M_supHide, new XAttribute(M_val, "1")));

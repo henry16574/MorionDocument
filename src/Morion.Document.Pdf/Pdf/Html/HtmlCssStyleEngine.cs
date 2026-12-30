@@ -6,6 +6,7 @@ namespace Morion.Document.Pdf.Html;
 
 internal sealed class HtmlCssStyleEngine
 {
+    private const int MaxAtRuleNestingDepth = 32;
     private readonly record struct CssSpecificity(int Ids, int Classes, int Tags, int Order) : IComparable<CssSpecificity>
     {
         public int CompareTo(CssSpecificity other)
@@ -197,6 +198,14 @@ internal sealed class HtmlCssStyleEngine
     private void ParseStylesheet(string css, ref int order)
     {
         string cleaned = StripComments(css);
+        ParseStylesheetCleaned(cleaned, ref order, depth: 0);
+    }
+
+    private void ParseStylesheetCleaned(string cleaned, ref int order, int depth)
+    {
+        if (depth >= MaxAtRuleNestingDepth)
+            return;
+
         int i = 0;
         while (i < cleaned.Length)
         {
@@ -235,7 +244,7 @@ internal sealed class HtmlCssStyleEngine
                 string mediaQuery = prelude.Length > 6 ? prelude[6..].Trim() : string.Empty;
                 if (AppliesToPrintMedia(mediaQuery))
                 {
-                    ParseStylesheet(body, ref order);
+                    ParseStylesheetCleaned(body, ref order, depth + 1);
                 }
                 continue;
             }
@@ -387,6 +396,7 @@ internal sealed class HtmlCssStyleEngine
                 else if (parts.Length >= 2 &&
                          HtmlCssComputedStyle.TryParseLengthPt(parts[0], 10.5, 10.5, 595.28, out double w) &&
                          HtmlCssComputedStyle.TryParseLengthPt(parts[1], 10.5, 10.5, 841.89, out double h) &&
+                         double.IsFinite(w) && double.IsFinite(h) &&
                          w > 36 && h > 36)
                 {
                     PageConfig.WidthPt = w;
@@ -395,15 +405,26 @@ internal sealed class HtmlCssStyleEngine
             }
             else if (p == "margin")
             {
-                var tmp = new HtmlCssComputedStyle();
+                var tmp = new HtmlCssComputedStyle
+                {
+                    MarginTopPt = double.NaN,
+                    MarginRightPt = double.NaN,
+                    MarginBottomPt = double.NaN,
+                    MarginLeftPt = double.NaN
+                };
                 tmp.ApplyDeclaration("margin", val, 10.5, 10.5, 595.28);
-                PageConfig.MarginTopPt = tmp.MarginTopPt;
-                PageConfig.MarginRightPt = tmp.MarginRightPt;
-                PageConfig.MarginBottomPt = tmp.MarginBottomPt;
-                PageConfig.MarginLeftPt = tmp.MarginLeftPt;
+                if (double.IsFinite(tmp.MarginTopPt) && double.IsFinite(tmp.MarginRightPt) &&
+                    double.IsFinite(tmp.MarginBottomPt) && double.IsFinite(tmp.MarginLeftPt))
+                {
+                    PageConfig.MarginTopPt = tmp.MarginTopPt;
+                    PageConfig.MarginRightPt = tmp.MarginRightPt;
+                    PageConfig.MarginBottomPt = tmp.MarginBottomPt;
+                    PageConfig.MarginLeftPt = tmp.MarginLeftPt;
+                }
             }
             else if (p is "margin-top" or "margin-right" or "margin-bottom" or "margin-left" &&
-                     HtmlCssComputedStyle.TryParseLengthPt(val, 10.5, 10.5, 595.28, out double m))
+                     HtmlCssComputedStyle.TryParseLengthPt(val, 10.5, 10.5, 595.28, out double m) &&
+                     double.IsFinite(m))
             {
                 if (p == "margin-top") PageConfig.MarginTopPt = Math.Max(0.0, m);
                 else if (p == "margin-right") PageConfig.MarginRightPt = Math.Max(0.0, m);
@@ -432,6 +453,8 @@ internal sealed class HtmlCssStyleEngine
         {
             if (tok == ">")
             {
+                if (chain.Count == 0 || nextDirectChild)
+                    return false;
                 nextDirectChild = true;
                 continue;
             }
@@ -449,7 +472,7 @@ internal sealed class HtmlCssStyleEngine
             nextDirectChild = false;
         }
 
-        return chain.Count > 0;
+        return chain.Count > 0 && !nextDirectChild;
     }
 
     private static List<string> SplitSelectorTokens(string selector)
@@ -604,45 +627,65 @@ internal sealed class HtmlCssStyleEngine
         IReadOnlyList<HtmlElementNode> ancestors,
         List<SelectorSegment> chain)
     {
+        if (chain.Count == 0)
+            return false;
+
         int segIdx = chain.Count - 1;
         HtmlElementNode? elParent = ancestors.Count > 0 ? ancestors[^1] : el.Parent;
         if (!MatchesSegment(el, elParent, chain[segIdx]))
             return false;
 
         int ancIdx = ancestors.Count - 1;
-        while (segIdx > 0)
+        while (segIdx > 0 && chain[segIdx].DirectChildOfPrevious)
         {
-            bool directChild = chain[segIdx].DirectChildOfPrevious;
             segIdx--;
-            SelectorSegment targetSeg = chain[segIdx];
-
-            if (directChild)
-            {
-                if (ancIdx < 0) return false;
-                HtmlElementNode ancParent = ancIdx > 0 ? ancestors[ancIdx - 1] : ancestors[ancIdx].Parent!;
-                if (!MatchesSegment(ancestors[ancIdx], ancParent, targetSeg))
-                    return false;
-                ancIdx--;
-            }
-            else
-            {
-                bool found = false;
-                while (ancIdx >= 0)
-                {
-                    HtmlElementNode? ancParent = ancIdx > 0 ? ancestors[ancIdx - 1] : ancestors[ancIdx].Parent;
-                    if (MatchesSegment(ancestors[ancIdx], ancParent, targetSeg))
-                    {
-                        found = true;
-                        ancIdx--;
-                        break;
-                    }
-                    ancIdx--;
-                }
-                if (!found) return false;
-            }
+            if (ancIdx < 0)
+                return false;
+            HtmlElementNode? ancParent = ancIdx > 0 ? ancestors[ancIdx - 1] : ancestors[ancIdx].Parent;
+            if (!MatchesSegment(ancestors[ancIdx], ancParent, chain[segIdx]))
+                return false;
+            ancIdx--;
         }
 
-        return true;
+        return MatchesDescendantBlocks(ancestors, chain, segIdx, ancIdx);
+    }
+
+    private static bool MatchesDescendantBlocks(
+        IReadOnlyList<HtmlElementNode> ancestors,
+        List<SelectorSegment> chain,
+        int matchedSegIdx,
+        int ancIdx)
+    {
+        if (matchedSegIdx == 0)
+            return true;
+
+        // Backtrack across all candidate ancestors for the rigid '>' block preceding the descendant combinator.
+        int blockEndSegIdx = matchedSegIdx - 1;
+        int blockStartSegIdx = blockEndSegIdx;
+        while (blockStartSegIdx > 0 && chain[blockStartSegIdx].DirectChildOfPrevious)
+            blockStartSegIdx--;
+
+        int blockLen = blockEndSegIdx - blockStartSegIdx + 1;
+        for (int candidateIdx = ancIdx; candidateIdx >= blockLen - 1; candidateIdx--)
+        {
+            bool blockMatched = true;
+            for (int offset = 0; offset < blockLen; offset++)
+            {
+                int sIdx = blockEndSegIdx - offset;
+                int aIdx = candidateIdx - offset;
+                HtmlElementNode? aParent = aIdx > 0 ? ancestors[aIdx - 1] : ancestors[aIdx].Parent;
+                if (!MatchesSegment(ancestors[aIdx], aParent, chain[sIdx]))
+                {
+                    blockMatched = false;
+                    break;
+                }
+            }
+
+            if (blockMatched)
+                return MatchesDescendantBlocks(ancestors, chain, blockStartSegIdx, candidateIdx - blockLen);
+        }
+
+        return false;
     }
 
     private static bool MatchesSegment(HtmlElementNode el, HtmlElementNode? parent, SelectorSegment seg)

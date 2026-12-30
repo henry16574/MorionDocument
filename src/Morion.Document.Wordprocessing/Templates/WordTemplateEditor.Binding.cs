@@ -261,7 +261,7 @@ public sealed partial class WordTemplateEditor
                     }
                 }
             }
-            else if (child.Name.LocalName is "hyperlink" or "smartTag" or "fldSimple" or "ins")
+            else if (child.Name.LocalName is "hyperlink" or "smartTag" or "fldSimple" or "ins" or "sdt" or "customXml" or "dir" or "bdo")
             {
                 return string.Concat(TemplateDataBinder.CollectDirectTextElements(paragraph, W_r, W_t).Select(t => t.Value));
             }
@@ -499,28 +499,35 @@ public sealed partial class WordTemplateEditor
                 int startRow = markerRowsOnly ? r + 1 : r;
                 int endRow = markerRowsOnly ? closeRowIdx : closeRowIdx + 1;
 
-                foreach (TemplateDataBinder.BindingScope itemScope in childScopes)
+                if (childScopes.Count > 0)
                 {
+                    var templateRows = new List<XElement>(endRow - startRow);
                     for (int k = startRow; k < endRow; k++)
                     {
-                        var clonedRow = new XElement(rows[k]);
-                        RemapClonedWordIds(clonedRow, ref nextBookmarkId, ref nextDocPrId);
-                        if (!markerRowsOnly && k == r)
+                        templateRows.Add(new XElement(rows[k]));
+                    }
+
+                    if (!markerRowsOnly && templateRows.Count >= 2)
+                    {
+                        StripWordMultiRowSectionTags(templateRows, multiOpen);
+                    }
+
+                    foreach (TemplateDataBinder.BindingScope itemScope in childScopes)
+                    {
+                        var tempTbl = new XElement(W_tbl);
+                        for (int k = 0; k < templateRows.Count; k++)
                         {
-                            StripFirstMatchingTagInRow(clonedRow, multiOpen.Kind, multiOpen.Expression);
+                            var clonedRow = new XElement(templateRows[k]);
+                            RemapClonedWordIds(clonedRow, ref nextBookmarkId, ref nextDocPrId);
+                            tempTbl.Add(clonedRow);
                         }
 
-                        if (!markerRowsOnly && k == closeRowIdx)
+                        BindWordTable(tempTbl, partPath, itemScope, options, ref nextBookmarkId, ref nextDocPrId, mayHaveTextBoxes);
+                        foreach (XElement renderedRow in tempTbl.Elements(W_tr).ToList())
                         {
-                            StripLastMatchingCloseTagInRow(clonedRow, multiOpen.Expression);
+                            renderedRow.Remove();
+                            row.AddBeforeSelf(renderedRow);
                         }
-
-                        foreach (XElement tc in clonedRow.Elements(W_tc))
-                        {
-                            BindWordContainer(tc, partPath, itemScope, options, ref nextBookmarkId, ref nextDocPrId, mayHaveTextBoxes);
-                        }
-
-                        row.AddBeforeSelf(clonedRow);
                     }
                 }
 
@@ -541,7 +548,7 @@ public sealed partial class WordTemplateEditor
             r++;
         }
 
-        if (tbl.Element(W_tr) is null)
+        if (tbl.Element(W_tr) is null && tbl.Parent is not null)
         {
             tbl.Remove();
         }
@@ -587,15 +594,47 @@ public sealed partial class WordTemplateEditor
                 continue;
             }
 
-            for (int c2 = cells.Count - 1; c2 > c; c2--)
+            int depth = 0;
+            List<TemplateDataBinder.TagToken> startTags = TemplateDataBinder.ScanTags(cellText.AsSpan());
+            foreach (TemplateDataBinder.TagToken tag in startTags)
+            {
+                if (tag.Start <= candidate.Start) continue;
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth > 0) depth--;
+                }
+            }
+
+            for (int c2 = c + 1; c2 < cells.Count; c2++)
             {
                 string endText = TemplateDataBinder.ReadParagraphText(cells[c2], W + "t");
-                if (TemplateDataBinder.TryFindClosingTag(endText, candidate.Expression, out _))
+                List<TemplateDataBinder.TagToken> endTags = TemplateDataBinder.ScanTags(endText.AsSpan());
+                foreach (TemplateDataBinder.TagToken tag in endTags)
                 {
-                    openTag = candidate;
-                    openCellIdx = c;
-                    closeCellIdx = c2;
-                    return true;
+                    if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                        string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                    {
+                        depth++;
+                    }
+                    else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                             string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (depth == 0)
+                        {
+                            openTag = candidate;
+                            openCellIdx = c;
+                            closeCellIdx = c2;
+                            return true;
+                        }
+
+                        depth--;
+                    }
                 }
             }
         }
@@ -617,5 +656,142 @@ public sealed partial class WordTemplateEditor
         }
 
         return false;
+    }
+
+    private static void StripWordMultiRowSectionTags(
+        List<XElement> loopRows,
+        TemplateDataBinder.TagToken openTag)
+    {
+        XElement openRow = loopRows[0];
+        var openRowTokens = new List<(XElement Paragraph, TemplateDataBinder.TagToken Tag)>();
+        var stack = new Stack<int>();
+
+        foreach (XElement tc in openRow.Elements(W + "tc"))
+        {
+            foreach (XElement p in tc.Elements(W + "p"))
+            {
+                string text = TemplateDataBinder.ReadParagraphText(p, W + "t");
+                foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(text.AsSpan()))
+                {
+                    int tokenIdx = openRowTokens.Count;
+                    openRowTokens.Add((p, tag));
+                    if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen)
+                    {
+                        stack.Push(tokenIdx);
+                    }
+                    else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                             stack.Count > 0 &&
+                             string.Equals(openRowTokens[stack.Peek()].Tag.Expression, tag.Expression, StringComparison.OrdinalIgnoreCase))
+                    {
+                        stack.Pop();
+                    }
+                }
+            }
+        }
+
+        int targetOpenIdx = -1;
+        while (stack.Count > 0)
+        {
+            int idx = stack.Pop();
+            TemplateDataBinder.TagToken tok = openRowTokens[idx].Tag;
+            if (tok.Kind == openTag.Kind &&
+                string.Equals(tok.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+            {
+                targetOpenIdx = idx;
+            }
+        }
+
+        int depth = 0;
+        if (targetOpenIdx >= 0)
+        {
+            (XElement targetP, TemplateDataBinder.TagToken targetTok) = openRowTokens[targetOpenIdx];
+            TemplateDataBinder.StripTagRangeFromParagraph(targetP, W + "r", W + "t", targetTok.Start, targetTok.Length);
+
+            for (int i = targetOpenIdx + 1; i < openRowTokens.Count; i++)
+            {
+                TemplateDataBinder.TagToken tag = openRowTokens[i].Tag;
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+                }
+            }
+        }
+        else
+        {
+            foreach (XElement tc in openRow.Elements(W + "tc"))
+            {
+                if (StripTagFromCell(tc, openTag.Kind, openTag.Expression, fromEnd: false))
+                {
+                    break;
+                }
+            }
+        }
+
+        for (int mid = 1; mid < loopRows.Count - 1; mid++)
+        {
+            string midText = TemplateDataBinder.ReadParagraphText(loopRows[mid], W + "t");
+            foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(midText.AsSpan()))
+            {
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+                }
+            }
+        }
+
+        XElement closeRow = loopRows[^1];
+        foreach (XElement tc in closeRow.Elements(W + "tc"))
+        {
+            foreach (XElement p in tc.Elements(W + "p"))
+            {
+                string text = TemplateDataBinder.ReadParagraphText(p, W + "t");
+                foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(text.AsSpan()))
+                {
+                    if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                        string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                    {
+                        depth++;
+                    }
+                    else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                             string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (depth == 0)
+                        {
+                            TemplateDataBinder.StripTagRangeFromParagraph(p, W + "r", W + "t", tag.Start, tag.Length);
+                            return;
+                        }
+
+                        depth--;
+                    }
+                }
+            }
+        }
+
+        List<XElement> closeCells = closeRow.Elements(W + "tc").ToList();
+        for (int i = closeCells.Count - 1; i >= 0; i--)
+        {
+            if (StripTagFromCell(closeCells[i], TemplateDataBinder.TokenKind.SectionClose, openTag.Expression, fromEnd: true))
+            {
+                return;
+            }
+        }
     }
 }

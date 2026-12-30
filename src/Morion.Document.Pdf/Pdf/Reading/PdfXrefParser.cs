@@ -49,13 +49,15 @@ internal sealed class PdfXrefParser
     public int MaxObjectId { get; private set; }
     public IReadOnlyCollection<int> KnownObjectNumbers => _entries.Keys;
 
-    public long? GetObjectByteOffset(int objNum)
+    public long? GetObjectByteOffset(int objNum) => GetObjectByteOffset(objNum, depth: 0);
+
+    private long? GetObjectByteOffset(int objNum, int depth)
     {
-        if (!_entries.TryGetValue(objNum, out PdfXrefEntry entry) || entry.Kind == PdfXrefEntryKind.Free)
+        if (depth > 8 || !_entries.TryGetValue(objNum, out PdfXrefEntry entry) || entry.Kind == PdfXrefEntryKind.Free)
             return null;
         return entry.Kind == PdfXrefEntryKind.Uncompressed
             ? entry.OffsetOrStreamObjNum
-            : GetObjectByteOffset((int)entry.OffsetOrStreamObjNum);
+            : GetObjectByteOffset((int)entry.OffsetOrStreamObjNum, depth + 1);
     }
 
     public int ActiveObjectCount
@@ -185,10 +187,12 @@ internal sealed class PdfXrefParser
         if (first > decoded.Length) return result;
 
         var headerTok = new PdfTokenizer(decoded, 0);
-        var pairs = new List<(int ObjNum, int RelOffset)>(n);
-        for (int i = 0; i < n; i++)
+        int boundedCapacity = Math.Min(n, Math.Max(0, first / 4));
+        var pairs = new List<(int ObjNum, int RelOffset)>(boundedCapacity);
+        for (int i = 0; i < n && headerTok.Position < first; i++)
         {
             if (headerTok.ReadObject() is not PdfNumber numObj ||
+                headerTok.Position >= first ||
                 headerTok.ReadObject() is not PdfNumber offObj)
                 break;
             pairs.Add((numObj.AsInt, offObj.AsInt));

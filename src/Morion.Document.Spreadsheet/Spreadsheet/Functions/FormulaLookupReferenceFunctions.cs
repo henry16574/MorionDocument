@@ -74,8 +74,9 @@ internal sealed partial class EvalContext
             if (idxVal.Kind == FormulaValueKind.Array) return;
             if (idxVal.IsError) { handled = true; errorCode = idxVal.ErrorCode; return; }
             if (!idxVal.TryAsNumber(out double idxD)) { handled = true; errorCode = FormulaValue.ValueError; return; }
-            int idx = (int)Math.Truncate(idxD);
-            if (idx < 1 || idx >= call.Arguments.Count) { handled = true; errorCode = FormulaValue.ValueError; return; }
+            double idxT = Math.Truncate(idxD);
+            if (idxT < 1.0 || idxT >= call.Arguments.Count) { handled = true; errorCode = FormulaValue.ValueError; return; }
+            int idx = (int)idxT;
 
             if (TryResolveReference(call.Arguments[idx], currentSheet, out FormulaReference chosenRef, out string? chosenErr))
             {
@@ -95,7 +96,9 @@ internal sealed partial class EvalContext
         if (StringComparer.OrdinalIgnoreCase.Equals(call.FunctionName, "IF") && call.Arguments.Count is 2 or 3)
         {
             FormulaValue cond = Eval(call.Arguments[0], currentSheet);
-            if (cond.Kind == FormulaValueKind.Array || cond.IsError || !cond.TryAsBoolean(out bool b)) return;
+            if (cond.Kind == FormulaValueKind.Array) return;
+            if (cond.IsError) { handled = true; reference = null; errorCode = cond.ErrorCode; return; }
+            if (!cond.TryAsBoolean(out bool b)) { handled = true; reference = null; errorCode = FormulaValue.ValueError; return; }
             FormulaExpression? branch = b ? call.Arguments[1] : (call.Arguments.Count == 3 ? call.Arguments[2] : null);
             if (branch is null || branch is FormulaOmittedArgumentExpression) return;
             if (TryResolveReference(branch, currentSheet, out FormulaReference branchRef, out string? branchErr))
@@ -120,7 +123,9 @@ internal sealed partial class EvalContext
             for (int p = 0; p < pairCount; p++)
             {
                 FormulaValue cv = Eval(call.Arguments[p * 2], currentSheet);
-                if (cv.Kind == FormulaValueKind.Array || cv.IsError || !cv.TryAsBoolean(out bool b)) return;
+                if (cv.Kind == FormulaValueKind.Array) return;
+                if (cv.IsError) { handled = true; reference = null; errorCode = cv.ErrorCode; return; }
+                if (!cv.TryAsBoolean(out bool b)) { handled = true; reference = null; errorCode = FormulaValue.ValueError; return; }
                 if (!b) continue;
                 FormulaExpression branch = call.Arguments[p * 2 + 1];
                 if (branch is FormulaOmittedArgumentExpression) return;
@@ -138,6 +143,9 @@ internal sealed partial class EvalContext
                 }
                 return;
             }
+            handled = true;
+            reference = null;
+            errorCode = FormulaValue.NotAvailableError;
             return;
         }
 
@@ -196,19 +204,27 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue av = ctx.Eval(args[3], sheet);
             if (av.IsError) { errorCode = av.ErrorCode; return false; }
             if (!av.TryAsNumber(out double ad)) { errorCode = FormulaValue.ValueError; return false; }
-            areaIdx = (int)Math.Truncate(ad);
+            double adT = Math.Truncate(ad);
+            if (adT < 1.0 || adT > areaRef.Areas.Count) { errorCode = FormulaValue.RefError; return false; }
+            areaIdx = (int)adT;
         }
         if (areaIdx < 1 || areaIdx > areaRef.Areas.Count) { errorCode = FormulaValue.RefError; return false; }
 
         FormulaArea area = areaRef.Areas[areaIdx - 1];
-        if (!TryParseIndexCoords(ctx, sheet, args, area.RowCount, area.ColCount, out int rowNum, out int colNum, out errorCode))
+        int logicalRows = areaRef.IsFullColumn ? A1CellAddress.MaxRow : area.RowCount;
+        int logicalCols = areaRef.IsFullRow ? A1CellAddress.MaxColumn : area.ColCount;
+        if (!TryParseIndexCoords(ctx, sheet, args, logicalRows, logicalCols, out int rowNum, out int colNum, out errorCode))
             return false;
 
-        int r1 = rowNum == 0 ? area.StartRow : area.StartRow + rowNum - 1;
+        int baseRow = areaRef.IsFullColumn ? 1 : area.StartRow;
+        int baseCol = areaRef.IsFullRow ? 1 : area.StartCol;
+        int r1 = rowNum == 0 ? area.StartRow : baseRow + rowNum - 1;
         int r2 = rowNum == 0 ? area.EndRow : r1;
-        int c1 = colNum == 0 ? area.StartCol : area.StartCol + colNum - 1;
+        int c1 = colNum == 0 ? area.StartCol : baseCol + colNum - 1;
         int c2 = colNum == 0 ? area.EndCol : c1;
-        reference = new FormulaReference([new FormulaArea(area.SheetName, r1, c1, r2, c2)]);
+        bool resFullCol = areaRef.IsFullColumn && rowNum == 0;
+        bool resFullRow = areaRef.IsFullRow && colNum == 0;
+        reference = new FormulaReference([new FormulaArea(area.SheetName, r1, c1, r2, c2)], resFullCol, resFullRow);
         return true;
     }
 
@@ -231,7 +247,10 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue rv = ctx.Eval(args[1], sheet);
             if (rv.IsError) { errorCode = rv.ErrorCode; return false; }
             if (!rv.TryAsNumber(out double rd)) { errorCode = FormulaValue.ValueError; return false; }
-            rowNum = (int)Math.Truncate(rd);
+            double rdT = Math.Truncate(rd);
+            if (rdT < 0.0) { errorCode = FormulaValue.ValueError; return false; }
+            if (rdT > int.MaxValue) { errorCode = FormulaValue.RefError; return false; }
+            rowNum = (int)rdT;
         }
 
         if (args.Count >= 3 && args[2] is not FormulaOmittedArgumentExpression)
@@ -239,20 +258,26 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue cv = ctx.Eval(args[2], sheet);
             if (cv.IsError) { errorCode = cv.ErrorCode; return false; }
             if (!cv.TryAsNumber(out double cd)) { errorCode = FormulaValue.ValueError; return false; }
-            colNum = (int)Math.Truncate(cd);
+            double cdT = Math.Truncate(cd);
+            if (cdT < 0.0) { errorCode = FormulaValue.ValueError; return false; }
+            if (cdT > int.MaxValue) { errorCode = FormulaValue.RefError; return false; }
+            colNum = (int)cdT;
         }
-        else if (rows == 1 && cols > 1)
+        else if (args.Count == 2)
         {
-            colNum = rowNum;
-            rowNum = 1;
-        }
-        else if (args.Count == 2 && cols == 1)
-        {
-            colNum = 1;
-        }
-        else if (args.Count == 2 && rowNum > 0)
-        {
-            colNum = 0;
+            if (rows == 1 && cols > 1)
+            {
+                colNum = rowNum;
+                rowNum = 1;
+            }
+            else if (cols == 1)
+            {
+                colNum = 1;
+            }
+            else if (rowNum > 0)
+            {
+                colNum = 0;
+            }
         }
 
         if (rowNum < 0 || colNum < 0) { errorCode = FormulaValue.ValueError; return false; }
@@ -304,7 +329,9 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue hv = ctx.Eval(args[3], sheet);
             if (hv.IsError) { errorCode = hv.ErrorCode; return false; }
             if (!hv.TryAsNumber(out double hd)) { errorCode = FormulaValue.ValueError; return false; }
-            height = (int)Math.Truncate(hd);
+            double hdT = Math.Truncate(hd);
+            if (hdT <= 0.0 || hdT > A1CellAddress.MaxRow) { errorCode = FormulaValue.RefError; return false; }
+            height = (int)hdT;
         }
 
         if (args.Count == 5 && args[4] is not FormulaOmittedArgumentExpression)
@@ -312,13 +339,24 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue wv = ctx.Eval(args[4], sheet);
             if (wv.IsError) { errorCode = wv.ErrorCode; return false; }
             if (!wv.TryAsNumber(out double wd)) { errorCode = FormulaValue.ValueError; return false; }
-            width = (int)Math.Truncate(wd);
+            double wdT = Math.Truncate(wd);
+            if (wdT <= 0.0 || wdT > A1CellAddress.MaxColumn) { errorCode = FormulaValue.RefError; return false; }
+            width = (int)wdT;
         }
 
         if (height <= 0 || width <= 0) { errorCode = FormulaValue.RefError; return false; }
 
-        long startRow = (long)baseArea.StartRow + (long)Math.Truncate(rOffD);
-        long startCol = (long)baseArea.StartCol + (long)Math.Truncate(cOffD);
+        double rOffT = Math.Truncate(rOffD);
+        double cOffT = Math.Truncate(cOffD);
+        if (rOffT < -A1CellAddress.MaxRow || rOffT > A1CellAddress.MaxRow ||
+            cOffT < -A1CellAddress.MaxColumn || cOffT > A1CellAddress.MaxColumn)
+        {
+            errorCode = FormulaValue.RefError;
+            return false;
+        }
+
+        long startRow = (long)baseArea.StartRow + (long)rOffT;
+        long startCol = (long)baseArea.StartCol + (long)cOffT;
         long endRow = startRow + height - 1;
         long endCol = startCol + width - 1;
 
@@ -354,7 +392,7 @@ internal static class FormulaLookupReferenceFunctions
         FormulaValue textVal = ctx.Eval(args[0], sheet);
         if (textVal.IsError) { errorCode = textVal.ErrorCode; return false; }
         string refText = textVal.AsString().Trim();
-        if (string.IsNullOrEmpty(refText)) { errorCode = FormulaValue.RefError; return false; }
+        if (string.IsNullOrEmpty(refText) || refText[0] == '=') { errorCode = FormulaValue.RefError; return false; }
 
         bool isA1 = true;
         if (args.Count == 2 && args[1] is not FormulaOmittedArgumentExpression)
@@ -368,7 +406,9 @@ internal static class FormulaLookupReferenceFunctions
         {
             string? err = null;
             FormulaExpression? parsed = SpreadsheetFormulaEvaluator.ParseFormulaExpression(refText, out _);
-            if (parsed is not null && ctx.TryResolveReference(parsed, sheet, out FormulaReference resolved, out err))
+            if (parsed is not null &&
+                IsAllowedIndirectReferenceAst(parsed) &&
+                ctx.TryResolveReference(parsed, sheet, out FormulaReference resolved, out err))
             {
                 reference = resolved;
                 return true;
@@ -379,6 +419,18 @@ internal static class FormulaLookupReferenceFunctions
 
         return TryParseR1C1Reference(ctx, refText, sheet, out reference, out errorCode);
     }
+
+    private static bool IsAllowedIndirectReferenceAst(FormulaExpression expr) => expr switch
+    {
+        FormulaCellReferenceExpression => true,
+        FormulaRangeReferenceExpression => true,
+        FormulaNameExpression => true,
+        FormulaStructuredReferenceExpression => true,
+        FormulaSpillRangeExpression spill => IsAllowedIndirectReferenceAst(spill.Anchor),
+        FormulaBinaryExpression { Operator: FormulaBinaryOperator.Range or FormulaBinaryOperator.Intersection } bin =>
+            IsAllowedIndirectReferenceAst(bin.Left) && IsAllowedIndirectReferenceAst(bin.Right),
+        _ => false
+    };
 
     private static bool TryParseR1C1Reference(
         EvalContext ctx,
@@ -583,10 +635,12 @@ internal static class FormulaLookupReferenceFunctions
         if (!rv.TryAsNumber(out double rd) || !cv.TryAsNumber(out double cd))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
-        int row = (int)Math.Truncate(rd);
-        int col = (int)Math.Truncate(cd);
-        if (row < 1 || row > A1CellAddress.MaxRow || col < 1 || col > A1CellAddress.MaxColumn)
+        double rdT = Math.Truncate(rd);
+        double cdT = Math.Truncate(cd);
+        if (rdT < 1.0 || rdT > A1CellAddress.MaxRow || cdT < 1.0 || cdT > A1CellAddress.MaxColumn)
             return FormulaValue.FromError(FormulaValue.ValueError);
+        int row = (int)rdT;
+        int col = (int)cdT;
 
         int absNum = 1;
         if (args.Count >= 3 && args[2] is not FormulaOmittedArgumentExpression)
@@ -594,8 +648,9 @@ internal static class FormulaLookupReferenceFunctions
             FormulaValue av = ctx.Eval(args[2], sheet);
             if (av.IsError) return av;
             if (!av.TryAsNumber(out double ad)) return FormulaValue.FromError(FormulaValue.ValueError);
-            absNum = (int)Math.Truncate(ad);
-            if (absNum is < 1 or > 4) return FormulaValue.FromError(FormulaValue.ValueError);
+            double adT = Math.Truncate(ad);
+            if (adT < 1.0 || adT > 4.0) return FormulaValue.FromError(FormulaValue.ValueError);
+            absNum = (int)adT;
         }
 
         bool isA1 = true;

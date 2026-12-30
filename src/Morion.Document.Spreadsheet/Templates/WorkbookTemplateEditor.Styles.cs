@@ -68,73 +68,18 @@ public sealed partial class WorkbookTemplateEditor
     public WorkbookTemplateEditor SetColumnWidth(string sheetName, string colLetterOrRange, double width)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(colLetterOrRange);
-        double safeWidth = Math.Max(1.0, width);
-
-        int colStart;
-        int colEnd;
-        string trimmed = colLetterOrRange.Trim();
-        int colon = trimmed.IndexOf(':');
-        if (colon >= 0)
+        if (!double.IsFinite(width) || width <= 0.0)
         {
-            colStart = A1Notation.ColumnNameToIndex(trimmed[..colon]);
-            colEnd = A1Notation.ColumnNameToIndex(trimmed[(colon + 1)..]);
-            if (colEnd < colStart) (colStart, colEnd) = (colEnd, colStart);
-        }
-        else
-        {
-            colStart = A1Notation.ColumnNameToIndex(trimmed);
-            colEnd = colStart;
+            throw new ArgumentOutOfRangeException(nameof(width), width, "Column width must be finite and positive.");
         }
 
         XElement wsRoot = ResolveWorksheetDocument(sheetName).Root ?? throw new InvalidDataException("Worksheet XML is missing root element.");
-        XElement cols = wsRoot.Element(S + "cols") ?? CreateColsContainer(wsRoot);
-
-        // Split partially overlapping <col> spans and remove fully covered spans so <cols> stays non-overlapping & sorted.
-        var rebuilt = new List<XElement>();
-        foreach (XElement existing in cols.Elements(S + "col").ToList())
+        string widthStr = width.ToString("G6", CultureInfo.InvariantCulture);
+        MutateColumnRange(wsRoot, colLetterOrRange, colEl =>
         {
-            int eMin = ParseIntAttr(existing, "min", 0);
-            int eMax = ParseIntAttr(existing, "max", 0);
-            existing.Remove();
-            if (eMin < 1 || eMax < eMin) continue;
-
-            if (eMax < colStart || eMin > colEnd)
-            {
-                rebuilt.Add(existing);
-                continue;
-            }
-
-            if (eMin < colStart)
-            {
-                var leftPart = new XElement(existing);
-                leftPart.SetAttributeValue("min", eMin.ToString(CultureInfo.InvariantCulture));
-                leftPart.SetAttributeValue("max", (colStart - 1).ToString(CultureInfo.InvariantCulture));
-                rebuilt.Add(leftPart);
-            }
-
-            if (eMax > colEnd)
-            {
-                var rightPart = new XElement(existing);
-                rightPart.SetAttributeValue("min", (colEnd + 1).ToString(CultureInfo.InvariantCulture));
-                rightPart.SetAttributeValue("max", eMax.ToString(CultureInfo.InvariantCulture));
-                rebuilt.Add(rightPart);
-            }
-        }
-
-        for (int c = colStart; c <= colEnd; c++)
-        {
-            rebuilt.Add(new XElement(S + "col",
-                new XAttribute("min", c.ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("max", c.ToString(CultureInfo.InvariantCulture)),
-                new XAttribute("width", safeWidth.ToString("G6", CultureInfo.InvariantCulture)),
-                new XAttribute("customWidth", "1")));
-        }
-
-        rebuilt.Sort(static (a, b) => ParseIntAttr(a, "min", 0).CompareTo(ParseIntAttr(b, "min", 0)));
-        foreach (XElement colEl in rebuilt)
-        {
-            cols.Add(colEl);
-        }
+            colEl.SetAttributeValue("width", widthStr);
+            colEl.SetAttributeValue("customWidth", "1");
+        });
 
         return this;
     }

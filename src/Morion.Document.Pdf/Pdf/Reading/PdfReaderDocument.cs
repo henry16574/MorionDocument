@@ -463,11 +463,11 @@ public sealed class PdfReaderDocument : IDisposable
                 return stm.RawData;
             }
 
-            return handler.DecryptStream(
+            return handler.DecryptBytes(
                 stm.RawData,
                 stm.ObjectNumber,
                 stm.GenerationNumber,
-                isMetadataStream: false);
+                filterMethodOverride: explicitMethod);
         }
 
         if (version >= 4 &&
@@ -480,6 +480,12 @@ public sealed class PdfReaderDocument : IDisposable
             {
                 return stm.RawData;
             }
+
+            return handler.DecryptBytes(
+                stm.RawData,
+                stm.ObjectNumber,
+                stm.GenerationNumber,
+                filterMethodOverride: effMethod);
         }
 
         return handler.DecryptStream(

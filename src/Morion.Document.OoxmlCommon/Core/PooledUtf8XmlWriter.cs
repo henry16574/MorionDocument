@@ -46,7 +46,16 @@ internal struct PooledUtf8XmlWriter : IDisposable
 
     public void RewindTo(int position)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(position, _partStart);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(position, _pos);
         _pos = position;
+    }
+
+    public void RewindPartTo(int partLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(partLength);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(partLength, _pos - _partStart);
+        _pos = _partStart + partLength;
     }
 
     public void ResetScratch()

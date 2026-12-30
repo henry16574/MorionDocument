@@ -224,7 +224,15 @@ public sealed partial class PresentationBuilder
         configure(ts);
 
         bool isDarkCoverDefault = ts.BackgroundHex is null && ts.BackgroundOptions is null && AppliedTheme is { IsDark: true };
-        string bg = ts.BackgroundHex ?? (isDarkCoverDefault ? "163554" : Theme.PrimaryColorHex);
+        bool isThemeGradientCover = ts.BackgroundHex is null && ts.BackgroundOptions is null && !isDarkCoverDefault &&
+            !string.IsNullOrWhiteSpace(AppliedTheme?.Styles.DefaultSlideGradientEndHex);
+        string bg = ts.BackgroundOptions?.ColorHex
+            ?? ts.BackgroundHex
+            ?? (isDarkCoverDefault
+                ? "163554"
+                : (isThemeGradientCover
+                    ? (AppliedTheme!.Styles.DefaultPageBackgroundHex ?? Theme.PrimaryColorHex)
+                    : Theme.PrimaryColorHex));
         string titleColor = ts.TitleColorHex ?? (isDarkCoverDefault ? AppliedTheme!.Colors.TextPrimary : (AppliedTheme?.Colors.TextOnPrimary ?? DocumentFluentPalette.TextOnBrand));
         if (DocumentColor.GetContrastRatio(bg, titleColor) < 4.5)
         {
@@ -377,7 +385,9 @@ public sealed partial class PresentationBuilder
             slide.WithTransition(AppliedTheme.Styles.PresentationTransitionKind);
         }
 
-        if (slide.BackgroundOptions is null && slide.BackgroundHex is null)
+        if (slide.BackgroundOptions is null &&
+            slide.BackgroundHex is null &&
+            PresentationVisualsWriter.ResolveInheritedCustomBackgroundHex(slide, this) is null)
         {
             if (!string.IsNullOrWhiteSpace(AppliedTheme.Styles.DefaultSlideGradientEndHex))
             {

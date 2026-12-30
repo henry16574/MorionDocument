@@ -21,6 +21,7 @@ public sealed partial class PresentationTemplateEditor
     private const string RelDiagramQuickStyle = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramQuickStyle";
     private const string RelDiagramColors = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramColors";
     private const string RelDiagramDrawing = "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing";
+    private const string RelCustomXmlProps = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps";
 
     /// <summary>
     /// Marks or unmarks the specified 1-based slide as hidden (<c>&lt;p:sld show="0"&gt;</c>).
@@ -56,6 +57,8 @@ public sealed partial class PresentationTemplateEditor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(author);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
 
         string slidePart = ResolveSlidePartByIndex(slideNumber1Based);
         string resolvedInitials = string.IsNullOrWhiteSpace(initials)
@@ -96,6 +99,8 @@ public sealed partial class PresentationTemplateEditor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(author);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
 
         string slidePart = ResolveSlidePartByIndex(slideNumber1Based);
         string resolvedInitials = string.IsNullOrWhiteSpace(initials)
@@ -107,7 +112,14 @@ public sealed partial class PresentationTemplateEditor
         DateTime dt = (createdUtc ?? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).ToUniversalTime();
         string cleanText = OoxmlXmlSecurity.StripInvalidXmlChars(text);
         string lang = PresentationTypographyHelper.ResolveLanguageTag(cleanText);
+        HashSet<string> existingIds = SingleSlidePackageCodec.CollectExistingModernCommentIds(_package);
         string cmGuid = DrawingMlEnumMaps.CreateDeterministicGuid($"edit-p188-{slidePart}-{author}-{cmDoc.Root!.Descendants().Count()}-{cleanText}");
+        int dedupAttempt = 0;
+        while (!existingIds.Add(cmGuid))
+        {
+            dedupAttempt++;
+            cmGuid = DrawingMlEnumMaps.CreateDeterministicGuid($"edit-p188-{slidePart}-{author}-{cmDoc.Root!.Descendants().Count()}-{dedupAttempt}-{cleanText}");
+        }
         string normalizedStatus = status?.ToLowerInvariant() switch
         {
             "resolved" => "resolved",
@@ -377,7 +389,10 @@ public sealed partial class PresentationTemplateEditor
         string.Equals(relType, RelDiagramDrawing, StringComparison.Ordinal) ||
         string.Equals(relType, ExtendedChartXmlWriter.ChartExRelType, StringComparison.Ordinal) ||
         string.Equals(relType, PresentationExtendedXmlWriter.RelOleObject, StringComparison.Ordinal) ||
-        string.Equals(relType, ChartEmbeddedWorkbookBuilder.EmbeddedPackageRelationshipType, StringComparison.Ordinal);
+        string.Equals(relType, ChartEmbeddedWorkbookBuilder.EmbeddedPackageRelationshipType, StringComparison.Ordinal) ||
+        string.Equals(relType, PresentationCompletenessXmlWriter.RelSlideSyncData, StringComparison.Ordinal) ||
+        string.Equals(relType, PresentationCompletenessXmlWriter.RelCustomXml, StringComparison.Ordinal) ||
+        string.Equals(relType, RelCustomXmlProps, StringComparison.Ordinal);
 
     private string CloneExclusivePartRecursive(string sourcePartPath, Dictionary<string, string> clonedMap)
     {
@@ -392,7 +407,9 @@ public sealed partial class PresentationTemplateEditor
 
         if (_package.XmlParts.TryGetValue(normSrc, out XDocument? xmlDoc))
         {
-            _package.XmlParts[destPart] = new XDocument(xmlDoc);
+            var clonedDoc = new XDocument(xmlDoc);
+            ReassignClonedCommentIdentifiersIfNeeded(clonedDoc);
+            _package.XmlParts[destPart] = clonedDoc;
             string? overrideCt = _package.GetOverrideContentType(normSrc);
             if (!string.IsNullOrEmpty(overrideCt))
             {
@@ -447,6 +464,39 @@ public sealed partial class PresentationTemplateEditor
         }
 
         return destPart;
+    }
+
+    private void ReassignClonedCommentIdentifiersIfNeeded(XDocument clonedDoc)
+    {
+        if (clonedDoc.Root is null) return;
+        if (clonedDoc.Root.Name == P + "cmLst")
+        {
+            SingleSlidePackageCodec.RemapLegacyCommentAuthorIds(clonedDoc, new Dictionary<int, int>(), _package);
+            return;
+        }
+
+        if (clonedDoc.Root.Name == P188 + "cmLst")
+        {
+            foreach (XElement el in clonedDoc.Root.Descendants())
+            {
+                if (el.Name == P188 + "cm" || el.Name == P188 + "reply")
+                {
+                    el.SetAttributeValue("id", "{" + Guid.NewGuid().ToString("D").ToUpperInvariant() + "}");
+                }
+            }
+
+            return;
+        }
+
+        if (string.Equals(clonedDoc.Root.Name.LocalName, "datastoreItem", StringComparison.Ordinal))
+        {
+            XAttribute? itemIdAttr = clonedDoc.Root.Attributes()
+                .FirstOrDefault(a => string.Equals(a.Name.LocalName, "itemID", StringComparison.Ordinal));
+            if (itemIdAttr is not null)
+            {
+                itemIdAttr.Value = "{" + Guid.NewGuid().ToString("D").ToUpperInvariant() + "}";
+            }
+        }
     }
 
     private string AllocateUniqueClonedPartPath(string sourcePartPath)

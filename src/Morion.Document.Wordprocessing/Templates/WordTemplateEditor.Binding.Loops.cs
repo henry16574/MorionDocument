@@ -36,6 +36,31 @@ public sealed partial class WordTemplateEditor
         }
 
         int depth = 0;
+        if (!startIsStandalone)
+        {
+            foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(startText.AsSpan()))
+            {
+                if (tag.Start <= candidate.Start)
+                {
+                    continue;
+                }
+
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, candidate.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+                }
+            }
+        }
+
         for (int r2 = startRowIdx + 1; r2 < rows.Count; r2++)
         {
             string r2Text = TemplateDataBinder.ReadParagraphText(rows[r2], W + "t");
@@ -75,31 +100,114 @@ public sealed partial class WordTemplateEditor
         TemplateDataBinder.TagToken openTag)
     {
         List<XElement> cells = row.Elements(W + "tc").ToList();
-        StripTagFromCell(cells[openCellIdx], openTag.Kind, openTag.Expression, fromEnd: false);
-        StripTagFromCell(cells[closeCellIdx], TemplateDataBinder.TokenKind.SectionClose, openTag.Expression, fromEnd: true);
-    }
-
-    private static void StripFirstMatchingTagInRow(XElement row, TemplateDataBinder.TokenKind kind, string expression)
-    {
-        foreach (XElement tc in row.Elements(W + "tc"))
+        if (openCellIdx == closeCellIdx)
         {
-            if (StripTagFromCell(tc, kind, expression, fromEnd: false))
+            StripTagFromCell(cells[openCellIdx], openTag.Kind, openTag.Expression, fromEnd: false);
+            StripTagFromCell(cells[closeCellIdx], TemplateDataBinder.TokenKind.SectionClose, openTag.Expression, fromEnd: true);
+            return;
+        }
+
+        int depth = StripUnclosedOpenTagFromCell(cells[openCellIdx], openTag.Kind, openTag.Expression);
+        for (int mid = openCellIdx + 1; mid < closeCellIdx; mid++)
+        {
+            string midText = TemplateDataBinder.ReadParagraphText(cells[mid], W + "t");
+            foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(midText.AsSpan()))
             {
-                return;
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, openTag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth > 0) depth--;
+                }
             }
         }
+
+        StripMatchingCloseTagFromCell(cells[closeCellIdx], openTag.Expression, depth);
     }
 
-    private static void StripLastMatchingCloseTagInRow(XElement row, string expression)
+    private static int StripUnclosedOpenTagFromCell(
+        XElement cell,
+        TemplateDataBinder.TokenKind kind,
+        string expression)
     {
-        List<XElement> cells = row.Elements(W + "tc").ToList();
-        for (int i = cells.Count - 1; i >= 0; i--)
+        List<XElement> paragraphs = cell.Elements(W + "p").ToList();
+        var stack = new Stack<(XElement Paragraph, TemplateDataBinder.TagToken Tag)>();
+        foreach (XElement p in paragraphs)
         {
-            if (StripTagFromCell(cells[i], TemplateDataBinder.TokenKind.SectionClose, expression, fromEnd: true))
+            string text = TemplateDataBinder.ReadParagraphText(p, W + "t");
+            foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(text.AsSpan()))
             {
-                return;
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen)
+                {
+                    stack.Push((p, tag));
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         stack.Count > 0 &&
+                         string.Equals(stack.Peek().Tag.Expression, tag.Expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    stack.Pop();
+                }
             }
         }
+
+        (XElement Paragraph, TemplateDataBinder.TagToken Tag)? target = null;
+        int extraSameExprOpenCount = 0;
+        while (stack.Count > 0)
+        {
+            (XElement Paragraph, TemplateDataBinder.TagToken Tag) item = stack.Pop();
+            if (item.Tag.Kind == kind && string.Equals(item.Tag.Expression, expression, StringComparison.OrdinalIgnoreCase))
+            {
+                if (target.HasValue)
+                {
+                    extraSameExprOpenCount++;
+                }
+
+                target = item;
+            }
+        }
+
+        if (target.HasValue)
+        {
+            TemplateDataBinder.StripTagRangeFromParagraph(
+                target.Value.Paragraph, W + "r", W + "t", target.Value.Tag.Start, target.Value.Tag.Length);
+            return extraSameExprOpenCount;
+        }
+
+        StripTagFromCell(cell, kind, expression, fromEnd: false);
+        return 0;
+    }
+
+    private static void StripMatchingCloseTagFromCell(XElement cell, string expression, int depth)
+    {
+        foreach (XElement p in cell.Elements(W + "p"))
+        {
+            string text = TemplateDataBinder.ReadParagraphText(p, W + "t");
+            foreach (TemplateDataBinder.TagToken tag in TemplateDataBinder.ScanTags(text.AsSpan()))
+            {
+                if (tag.Kind is TemplateDataBinder.TokenKind.SectionOpen or TemplateDataBinder.TokenKind.InvertedSectionOpen &&
+                    string.Equals(tag.Expression, expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    depth++;
+                }
+                else if (tag.Kind == TemplateDataBinder.TokenKind.SectionClose &&
+                         string.Equals(tag.Expression, expression, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (depth == 0)
+                    {
+                        TemplateDataBinder.StripTagRangeFromParagraph(p, W + "r", W + "t", tag.Start, tag.Length);
+                        return;
+                    }
+
+                    depth--;
+                }
+            }
+        }
+
+        StripTagFromCell(cell, TemplateDataBinder.TokenKind.SectionClose, expression, fromEnd: true);
     }
 
     private static bool StripTagFromCell(
@@ -177,7 +285,7 @@ public sealed partial class WordTemplateEditor
             return;
         }
 
-        bool mayHaveImages = knownParagraphText.Contains("{{image:", StringComparison.OrdinalIgnoreCase);
+        bool mayHaveImages = knownParagraphText.Contains("image:", StringComparison.OrdinalIgnoreCase);
         Dictionary<string, ScopedInlineImage>? scopedImages = null;
         if (mayHaveImages)
         {

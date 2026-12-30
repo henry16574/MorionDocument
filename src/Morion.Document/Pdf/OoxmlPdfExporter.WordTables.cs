@@ -28,21 +28,20 @@ public static partial class OoxmlPdfExporter
                        !string.Equals(Attr(pBidiEl, "val"), "false", StringComparison.OrdinalIgnoreCase);
         TextAlignment paraAlign = ParseParagraphAlignment(pPr);
 
-        XElement? mathEl = p.Elements().FirstOrDefault(e => e.Name.LocalName is "oMathPara" or "oMath")
-            ?? p.Descendants().FirstOrDefault(e => e.Name.LocalName is "oMathPara" or "oMath");
-        if (mathEl is not null)
+        var activeMathElements = new List<XElement>();
+        CollectActiveWordMathElements(p, activeMathElements);
+        foreach (XElement mathEl in activeMathElements)
         {
             string mathLatex = MathAstSerializer.ToLatex(OmmlXmlCodec.FromOmmlElement(mathEl));
             if (!string.IsNullOrWhiteSpace(mathLatex))
             {
                 pdf.AddEquation(mathLatex, eq => eq.Align(paraAlign));
-                if (!p.Elements().Any(e => e.Name.LocalName == "r" && !string.IsNullOrWhiteSpace(ConcatLocalText(e))))
-                {
-                    return;
-                }
             }
         }
-        foreach (XElement drawing in p.Descendants().Where(e => e.Name.LocalName == "drawing"))
+
+        var activeDrawings = new List<XElement>();
+        CollectActiveWordDrawings(p, activeDrawings);
+        foreach (XElement drawing in activeDrawings)
         {
             string? imgRid = Attr(Desc(drawing, "blip"), "embed");
             if (options.IncludeImages && !string.IsNullOrEmpty(imgRid) && docRels.TryGetValue(imgRid, out var imgRel) && binParts.TryGetValue(imgRel.Target, out byte[]? imgBytes))
@@ -271,6 +270,7 @@ public static partial class OoxmlPdfExporter
         public int RowSpan { get; set; } = 1;
         public bool IsVMergeRestart { get; init; }
         public bool IsVMergeContinue { get; init; }
+        public bool IsActiveVMergeContinuation { get; set; }
         public string Text { get; init; } = string.Empty;
         public string? ShadingHex { get; init; }
         public string? ColorHex { get; init; }
@@ -321,7 +321,10 @@ public static partial class OoxmlPdfExporter
             foreach (XElement tc in Els(tr, "tc"))
             {
                 XElement? tcPr = El(tc, "tcPr");
-                int span = TryAttrDouble(El(tcPr, "gridSpan"), "val", out double sp) && sp > 1 ? (int)sp : 1;
+                int maxGridSpan = gridCols.Count > 0 ? Math.Max(1, gridCols.Count - colCursor) : 1024;
+                int span = TryAttrDouble(El(tcPr, "gridSpan"), "val", out double sp) && sp > 1.0
+                    ? (int)Math.Min(Math.Truncate(sp), Math.Min(1024.0, (double)maxGridSpan))
+                    : 1;
                 XElement? vMergeEl = El(tcPr, "vMerge");
                 bool isRestart = vMergeEl is not null && string.Equals(Attr(vMergeEl, "val"), "restart", StringComparison.OrdinalIgnoreCase);
                 // Per ECMA-376 §17.4.84, <w:vMerge/> with omitted val OR val="continue" continues a vertical merge.
@@ -425,6 +428,7 @@ public static partial class OoxmlPdfExporter
                 int colEnd = cell.LogicalCol + Math.Max(1, cell.GridSpan);
                 if (cell.IsVMergeContinue && activeMergeByCol.TryGetValue(colStart, out ParsedWordCell? origin))
                 {
+                    cell.IsActiveVMergeContinuation = true;
                     if (incrementedOriginsThisRow.Add(origin))
                     {
                         origin.RowSpan++;
@@ -443,7 +447,7 @@ public static partial class OoxmlPdfExporter
             }
         }
 
-        // Pass 3: emit rows into WordTableBuilder (omitting vMerge continuation cells; TableRenderer reserves their slots via RowSpan)
+        // Pass 3: emit rows into WordTableBuilder (omitting tracked vMerge continuation cells; orphan vMerge continuations render normally)
         foreach ((bool isHeader, List<ParsedWordCell> cells) in rawRows)
         {
             Action<WordTableRowBuilder> buildRow = row =>
@@ -451,7 +455,7 @@ public static partial class OoxmlPdfExporter
                 if (isHeader) row.Header(true);
                 foreach (ParsedWordCell pc in cells)
                 {
-                    if (pc.IsVMergeContinue) continue;
+                    if (pc.IsActiveVMergeContinuation) continue;
                     row.AddCell(pc.Text, c =>
                     {
                         if (pc.GridSpan > 1) c.ColSpan(pc.GridSpan);
@@ -482,8 +486,8 @@ public static partial class OoxmlPdfExporter
         {
             foreach (XElement fn in Els(fnDoc.Root, "footnote"))
             {
-                if (Attr(fn, "type") is "separator" or "continuationSeparator") continue;
-                string txt = ConcatLocalText(fn).Trim();
+                if (Attr(fn, "type") is "separator" or "continuationSeparator" or "continuationNotice") continue;
+                string txt = ExtractWordAnnotationText(fn);
                 if (!string.IsNullOrEmpty(txt)) notes.Add($"[{Attr(fn, "id") ?? "*"}] {txt}");
             }
         }
@@ -491,11 +495,32 @@ public static partial class OoxmlPdfExporter
         {
             foreach (XElement cm in Els(cmDoc.Root, "comment"))
             {
-                string txt = ConcatLocalText(cm).Trim();
+                string txt = ExtractWordAnnotationText(cm);
                 if (!string.IsNullOrEmpty(txt)) notes.Add($"{Attr(cm, "author") ?? "Reviewer"}: {txt}");
             }
         }
         if (notes.Count > 0) pdf.AddHorizontalRule().AddHeading("Notes & Comments", 3).AddBulletList(notes, 9.0);
+    }
+
+    private static string ExtractWordAnnotationText(XElement container)
+    {
+        var sb = new StringBuilder();
+        bool anyPara = false;
+        foreach (XElement p in Els(container, "p"))
+        {
+            anyPara = true;
+            string paraText = ExtractWordParagraphText(p).Trim();
+            if (paraText.Length == 0) continue;
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(paraText);
+        }
+
+        if (!anyPara)
+        {
+            AppendWordParagraphText(container, sb);
+        }
+
+        return sb.ToString().Trim();
     }
 
     internal static ChartBuilder ParseChartSpace(XDocument chartSpaceDoc)
@@ -534,7 +559,7 @@ public static partial class OoxmlPdfExporter
             string serName = Desc(El(ser, "tx"), "v")?.Value ?? "Series";
             string? serColor = (string?)Desc(El(ser, "spPr"), "srgbClr")?.Attribute("val");
             List<double> vals = El(ser, "val")?.Descendants().Where(e => e.Name.LocalName == "pt")
-                .Select(pt => double.TryParse(El(pt, "v")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 0.0).ToList() ?? [];
+                .Select(pt => double.TryParse(El(pt, "v")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : 0.0).ToList() ?? [];
             builder.AddSeries(serName, vals, serColor);
         }
         return builder;
@@ -562,13 +587,41 @@ public static partial class OoxmlPdfExporter
     private static string ExtractWordParagraphText(XElement p)
     {
         var sb = new StringBuilder();
-        foreach (XElement el in p.Descendants())
-        {
-            if (el.Name.LocalName == "t") sb.Append(el.Value);
-            else if (el.Name.LocalName == "tab") sb.Append("    ");
-            else if (el.Name.LocalName == "br" && Attr(el, "type") != "page") sb.Append('\n');
-        }
+        AppendWordParagraphText(p, sb);
         return sb.ToString();
+    }
+
+    private static void AppendWordParagraphText(XElement container, StringBuilder sb)
+    {
+        foreach (XElement el in container.Elements())
+        {
+            string local = el.Name.LocalName;
+            if (local is "pPr" or "rPr" or "del" or "moveFrom" or "oMath" or "oMathPara" or "Fallback" or "instrText" or "fldChar")
+            {
+                continue;
+            }
+
+            if (local == "t")
+            {
+                sb.Append(el.Value);
+            }
+            else if (local == "tab" || local == "ptab")
+            {
+                sb.Append("    ");
+            }
+            else if (local == "br" && Attr(el, "type") != "page")
+            {
+                sb.Append('\n');
+            }
+            else if (local == "cr")
+            {
+                sb.Append('\n');
+            }
+            else if (el.HasElements)
+            {
+                AppendWordParagraphText(el, sb);
+            }
+        }
     }
 
     private static (string Title, string Body) SplitCalloutTitleAndBody(XElement p, string fullText)
@@ -599,15 +652,20 @@ public static partial class OoxmlPdfExporter
         foreach (XElement el in container.Elements())
         {
             string local = el.Name.LocalName;
+            if (local is "pPr" or "rPr" or "del" or "moveFrom" or "Fallback")
+            {
+                continue;
+            }
+
             if (local == "fldSimple")
             {
                 string? instr = Attr(el, "instr")?.Trim();
-                if (instr is not null && instr.StartsWith("PAGE", StringComparison.OrdinalIgnoreCase))
+                if (instr is not null && IsFieldKeyword(instr, "PAGE"))
                 {
                     sb.Append("{PageNumber}");
                     continue; // skip cached display <w:r><w:t> inside w:fldSimple
                 }
-                if (instr is not null && instr.StartsWith("NUMPAGES", StringComparison.OrdinalIgnoreCase))
+                if (instr is not null && IsFieldKeyword(instr, "NUMPAGES"))
                 {
                     sb.Append("{TotalPages}");
                     continue; // skip cached display <w:r><w:t> inside w:fldSimple
@@ -629,12 +687,12 @@ public static partial class OoxmlPdfExporter
             if (local == "instrText")
             {
                 string instr = el.Value.Trim();
-                if (instr.StartsWith("PAGE", StringComparison.OrdinalIgnoreCase))
+                if (IsFieldKeyword(instr, "PAGE"))
                 {
                     sb.Append("{PageNumber}");
                     if (fieldStack.Count > 0) { fieldStack.Pop(); fieldStack.Push(true); }
                 }
-                else if (instr.StartsWith("NUMPAGES", StringComparison.OrdinalIgnoreCase))
+                else if (IsFieldKeyword(instr, "NUMPAGES"))
                 {
                     sb.Append("{TotalPages}");
                     if (fieldStack.Count > 0) { fieldStack.Pop(); fieldStack.Push(true); }
@@ -655,8 +713,96 @@ public static partial class OoxmlPdfExporter
                 continue;
             }
 
-            if (el.HasElements && local is not ("pPr" or "rPr"))
+            if (el.HasElements)
                 WalkParagraphWithFields(el, sb, fieldStack, preserveTabs);
+        }
+    }
+
+    private static bool IsFieldKeyword(string instr, string keyword)
+    {
+        if (!instr.StartsWith(keyword, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (instr.Length == keyword.Length)
+        {
+            return true;
+        }
+
+        char next = instr[keyword.Length];
+        return char.IsWhiteSpace(next) || next == '\\';
+    }
+
+    private static bool HasActiveWordListNumbering(XElement p)
+    {
+        XElement? numPr = El(El(p, "pPr"), "numPr");
+        if (numPr is null)
+        {
+            return false;
+        }
+
+        string? numId = Attr(El(numPr, "numId"), "val");
+        return !string.Equals(numId, "0", StringComparison.Ordinal);
+    }
+
+    private static void CollectActiveWordMathElements(XElement container, List<XElement> results)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            string local = child.Name.LocalName;
+            if (local is "pPr" or "rPr" or "del" or "moveFrom" or "Fallback")
+            {
+                continue;
+            }
+
+            if (local == "oMathPara")
+            {
+                List<XElement> directMaths = Els(child, "oMath").ToList();
+                if (directMaths.Count > 1)
+                {
+                    results.AddRange(directMaths);
+                }
+                else
+                {
+                    results.Add(child);
+                }
+                continue;
+            }
+
+            if (local == "oMath")
+            {
+                results.Add(child);
+                continue;
+            }
+
+            if (child.HasElements)
+            {
+                CollectActiveWordMathElements(child, results);
+            }
+        }
+    }
+
+    private static void CollectActiveWordDrawings(XElement container, List<XElement> results)
+    {
+        foreach (XElement child in container.Elements())
+        {
+            string local = child.Name.LocalName;
+            if (local is "pPr" or "rPr" or "del" or "moveFrom" or "Fallback")
+            {
+                continue;
+            }
+
+            if (local == "drawing")
+            {
+                results.Add(child);
+                continue;
+            }
+
+            if (child.HasElements)
+            {
+                CollectActiveWordDrawings(child, results);
+            }
         }
     }
 
@@ -674,5 +820,12 @@ public static partial class OoxmlPdfExporter
     private static IEnumerable<XElement> Els(XElement? parent, string localName) => parent?.Elements().Where(e => e.Name.LocalName == localName) ?? [];
     private static XElement? Desc(XElement? parent, string localName) => parent?.Descendants().FirstOrDefault(e => e.Name.LocalName == localName);
     private static string? Attr(XElement? el, string localName) => (string?)el?.Attributes().FirstOrDefault(a => a.Name.LocalName == localName);
-    private static bool TryAttrDouble(XElement? el, string localAttr, out double val) { val = 0; string? raw = Attr(el, localAttr); return !string.IsNullOrEmpty(raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out val); }
+    private static bool TryAttrDouble(XElement? el, string localAttr, out double val)
+    {
+        val = 0;
+        string? raw = Attr(el, localAttr);
+        return !string.IsNullOrEmpty(raw) &&
+               double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out val) &&
+               double.IsFinite(val);
+    }
 }

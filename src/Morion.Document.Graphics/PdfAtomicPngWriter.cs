@@ -19,8 +19,8 @@ public static class PdfAtomicPngWriter
     /// <returns>編碼完成之 PNG 位元組陣列。</returns>
     public static byte[] EncodeRgbaToPngBytes(byte[] rgbaBytes, int width, int height)
     {
-        ValidateRgbaBuffer(rgbaBytes, width, height);
-        return PngCodec.Encode(rgbaBytes, width, height);
+        int byteLen = ValidateRgbaBuffer(rgbaBytes, width, height);
+        return PngCodec.Encode(rgbaBytes.AsSpan(0, byteLen), width, height);
     }
 
     /// <summary>
@@ -33,8 +33,7 @@ public static class PdfAtomicPngWriter
     /// <returns>已寫入的目標檔案完整路徑。</returns>
     public static string SaveRgbaToPngFile(byte[] rgbaBytes, int width, int height, string targetPath)
     {
-        ValidateRgbaBuffer(rgbaBytes, width, height);
-        int byteLen = checked((int)((long)width * height * 4L));
+        int byteLen = ValidateRgbaBuffer(rgbaBytes, width, height);
         return SaveRgbaSpanToPngFile(rgbaBytes.AsSpan(0, byteLen), width, height, targetPath);
     }
 
@@ -104,12 +103,14 @@ public static class PdfAtomicPngWriter
                 return false;
 
             byte[] encoded = File.ReadAllBytes(filePath);
-            if (DocumentGraphicsRegistry.ImageCodecProvider is { } customCodec &&
+            IDocumentImageCodecProvider? customCodec = DocumentGraphicsRegistry.ImageCodecProvider;
+            if (customCodec is not null and not MorionGraphicsImageCodecProvider &&
                 customCodec.TryDecode(encoded, out DocumentRgbaImage? customImg) &&
                 customImg.Width > 0 && customImg.Height > 0 &&
-                customImg.RgbaPixels.LongLength >= (long)customImg.Width * customImg.Height * 4L)
+                customImg.RgbaPixels is { } customPixels &&
+                customPixels.LongLength >= (long)customImg.Width * customImg.Height * 4L)
             {
-                rgbaBytes = customImg.RgbaPixels;
+                rgbaBytes = customPixels;
                 width = customImg.Width;
                 height = customImg.Height;
                 return true;
@@ -129,16 +130,18 @@ public static class PdfAtomicPngWriter
         }
     }
 
-    private static void ValidateRgbaBuffer(byte[] rgbaBytes, int width, int height)
+    private static int ValidateRgbaBuffer(byte[] rgbaBytes, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(rgbaBytes);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(width, 0);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(height, 0);
         long required = (long)width * height * 4L;
-        if (rgbaBytes.LongLength < required)
+        if (required > int.MaxValue || rgbaBytes.LongLength < required)
         {
             throw new ArgumentException($"RGBA buffer length ({rgbaBytes.Length}) is smaller than required ({required}).", nameof(rgbaBytes));
         }
+
+        return (int)required;
     }
 
     private static void TryDeleteFile(string path)

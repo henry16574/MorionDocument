@@ -70,7 +70,7 @@ internal static partial class PdfCanvasRenderer
                 }
 
                 // If a single vertical-merge group exceeds the full page, fall back to single-row stepping
-                if (rowIdx == startIdx && cursorY <= margins.TopPt + 2.0)
+                if (rowIdx == startIdx && cursorY <= c.BodyTopY + 2.0)
                 {
                     if (used + rowHeights[rowIdx] <= avail || rowIdx == startIdx)
                     {

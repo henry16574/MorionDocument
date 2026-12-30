@@ -140,7 +140,7 @@ public static partial class MarkdownInlineParser
             if (body[1] is 'x' or 'X')
             {
                 ReadOnlySpan<char> hex = body[2..];
-                if (hex.Length is < 1 or > 6 || !int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out codePoint))
+                if (hex.Length is < 1 or > 6 || !int.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
                 {
                     return false;
                 }
@@ -148,7 +148,7 @@ public static partial class MarkdownInlineParser
             else
             {
                 ReadOnlySpan<char> dec = body[1..];
-                if (dec.Length is < 1 or > 7 || !int.TryParse(dec, NumberStyles.Integer, CultureInfo.InvariantCulture, out codePoint))
+                if (dec.Length is < 1 or > 7 || !int.TryParse(dec, NumberStyles.None, CultureInfo.InvariantCulture, out codePoint))
                 {
                     return false;
                 }
@@ -178,7 +178,7 @@ public static partial class MarkdownInlineParser
         return false;
     }
 
-    private static bool TryParseAngleAutolinkOrHtml(string text, ref int index, [NotNullWhen(true)] out MarkdownInline? inline)
+    private static bool TryParseAngleAutolinkOrHtml(string text, ref int index, bool insideLink, [NotNullWhen(true)] out MarkdownInline? inline)
     {
         inline = null;
         if (index + 2 >= text.Length)
@@ -229,14 +229,14 @@ public static partial class MarkdownInlineParser
         }
 
         string inner = text[(index + 1)..closeGt];
-        if (IsUriAutolink(inner))
+        if (!insideLink && IsUriAutolink(inner))
         {
             inline = new MarkdownLinkInline(inner, null, [new MarkdownTextInline(inner)], IsAutolink: true);
             index = closeGt + 1;
             return true;
         }
 
-        if (IsEmailAutolink(inner))
+        if (!insideLink && IsEmailAutolink(inner))
         {
             inline = new MarkdownLinkInline("mailto:" + inner, null, [new MarkdownTextInline(inner)], IsAutolink: true);
             index = closeGt + 1;
@@ -507,7 +507,8 @@ public static partial class MarkdownInlineParser
         }
 
         ReadOnlySpan<char> labelSpan = text.AsSpan(index + 2, close - (index + 2));
-        if (labelSpan.IsWhiteSpace() || labelSpan.Contains(' ') || labelSpan.Contains('\t') || labelSpan.Contains('['))
+        if (labelSpan.IsWhiteSpace() || labelSpan.Contains(' ') || labelSpan.Contains('\t') || labelSpan.Contains('[')
+            || labelSpan.Contains('\n') || labelSpan.Contains('\r'))
         {
             return false;
         }
@@ -527,334 +528,5 @@ public static partial class MarkdownInlineParser
         footnoteRef = new MarkdownFootnoteReferenceInline(label, assignedIndex);
         index = close + 1;
         return true;
-    }
-
-    private static bool TryParseLink(
-        string text,
-        ref int index,
-        InlineParseContext context,
-        int depth,
-        [NotNullWhen(true)] out MarkdownLinkInline? linkInline)
-    {
-        linkInline = null;
-        int closeBracket = FindMatchingCloseBracket(text, index + 1);
-        if (closeBracket < 0)
-        {
-            return false;
-        }
-
-        string innerText = text[(index + 1)..closeBracket];
-        int afterBracket = closeBracket + 1;
-
-        if (afterBracket < text.Length && text[afterBracket] == '('
-            && TryParseInlineLinkDestination(text, afterBracket, out string url, out string? title, out int afterParen))
-        {
-            IReadOnlyList<MarkdownInline> children = ParseInlines(innerText, context, depth + 1);
-            linkInline = new MarkdownLinkInline(url, title, children);
-            index = afterParen;
-            return true;
-        }
-
-        if (context.Options.EnableReferenceLinks
-            && TryResolveReferenceLink(text, innerText, afterBracket, context, out MarkdownLinkDefinition? linkDef, out int afterRef))
-        {
-            IReadOnlyList<MarkdownInline> children = ParseInlines(innerText, context, depth + 1);
-            linkInline = new MarkdownLinkInline(linkDef.Url, linkDef.Title, children, IsAutolink: false, ReferenceLabel: linkDef.Label);
-            index = afterRef;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryParseImage(
-        string text,
-        ref int index,
-        InlineParseContext context,
-        int depth,
-        [NotNullWhen(true)] out MarkdownImageInline? imageInline)
-    {
-        imageInline = null;
-        int closeBracket = FindMatchingCloseBracket(text, index + 2);
-        if (closeBracket < 0)
-        {
-            return false;
-        }
-
-        string altText = text[(index + 2)..closeBracket];
-        int afterBracket = closeBracket + 1;
-
-        if (afterBracket < text.Length && text[afterBracket] == '('
-            && TryParseInlineLinkDestination(text, afterBracket, out string url, out string? title, out int afterParen))
-        {
-            IReadOnlyList<MarkdownInline> altInlines = ParseInlines(altText, context, depth + 1);
-            imageInline = new MarkdownImageInline(url, title, altInlines);
-            index = afterParen;
-            return true;
-        }
-
-        if (context.Options.EnableReferenceLinks
-            && TryResolveReferenceLink(text, altText, afterBracket, context, out MarkdownLinkDefinition? linkDef, out int afterRef))
-        {
-            IReadOnlyList<MarkdownInline> altInlines = ParseInlines(altText, context, depth + 1);
-            imageInline = new MarkdownImageInline(linkDef.Url, linkDef.Title, altInlines, ReferenceLabel: linkDef.Label);
-            index = afterRef;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static int FindMatchingCloseBracket(string text, int start)
-    {
-        int bracketDepth = 1;
-        for (int i = start; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (c == '\\' && i + 1 < text.Length)
-            {
-                i++;
-                continue;
-            }
-
-            if (c == '`')
-            {
-                int openTicks = 0;
-                while (i + openTicks < text.Length && text[i + openTicks] == '`')
-                {
-                    openTicks++;
-                }
-
-                int cursor = i + openTicks;
-                bool closed = false;
-                while (cursor < text.Length)
-                {
-                    if (text[cursor] == '`')
-                    {
-                        int closeTicks = 0;
-                        while (cursor + closeTicks < text.Length && text[cursor + closeTicks] == '`')
-                        {
-                            closeTicks++;
-                        }
-
-                        if (closeTicks == openTicks)
-                        {
-                            i = cursor + closeTicks - 1;
-                            closed = true;
-                            break;
-                        }
-
-                        cursor += closeTicks;
-                        continue;
-                    }
-
-                    cursor++;
-                }
-
-                if (!closed)
-                {
-                    i += openTicks - 1;
-                }
-
-                continue;
-            }
-
-            if (c == '[')
-            {
-                bracketDepth++;
-            }
-            else if (c == ']')
-            {
-                bracketDepth--;
-                if (bracketDepth == 0)
-                {
-                    return i;
-                }
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool TryParseInlineLinkDestination(
-        string text,
-        int openParenIndex,
-        out string url,
-        out string? title,
-        out int afterCloseParen)
-    {
-        url = string.Empty;
-        title = null;
-        afterCloseParen = openParenIndex;
-
-        int i = openParenIndex + 1;
-        SkipWhitespace(text, ref i);
-        if (i >= text.Length)
-        {
-            return false;
-        }
-
-        if (text[i] == ')')
-        {
-            afterCloseParen = i + 1;
-            return true;
-        }
-
-        if (text[i] == '<')
-        {
-            int urlStart = i + 1;
-            int cursor = urlStart;
-            while (cursor < text.Length && text[cursor] != '>')
-            {
-                if (text[cursor] == '\\' && cursor + 1 < text.Length)
-                {
-                    cursor += 2;
-                    continue;
-                }
-
-                if (text[cursor] is '<' or '\n')
-                {
-                    return false;
-                }
-
-                cursor++;
-            }
-
-            if (cursor >= text.Length)
-            {
-                return false;
-            }
-
-            url = UnescapeAndDecodeEntities(text[urlStart..cursor]);
-            i = cursor + 1;
-        }
-        else
-        {
-            int urlStart = i;
-            int parenDepth = 0;
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c == '\\' && i + 1 < text.Length)
-                {
-                    i += 2;
-                    continue;
-                }
-
-                if (char.IsWhiteSpace(c))
-                {
-                    break;
-                }
-
-                if (c == '(')
-                {
-                    parenDepth++;
-                }
-                else if (c == ')')
-                {
-                    if (parenDepth == 0)
-                    {
-                        break;
-                    }
-
-                    parenDepth--;
-                }
-
-                i++;
-            }
-
-            if (parenDepth != 0)
-            {
-                return false;
-            }
-
-            url = UnescapeAndDecodeEntities(text[urlStart..i]);
-        }
-
-        SkipWhitespace(text, ref i);
-        if (i < text.Length && text[i] is '"' or '\'' or '(')
-        {
-            char closeTitle = text[i] == '(' ? ')' : text[i];
-            int titleStart = i + 1;
-            int cursor = titleStart;
-            while (cursor < text.Length && text[cursor] != closeTitle)
-            {
-                if (text[cursor] == '\\' && cursor + 1 < text.Length)
-                {
-                    cursor += 2;
-                    continue;
-                }
-
-                cursor++;
-            }
-
-            if (cursor >= text.Length)
-            {
-                return false;
-            }
-
-            title = UnescapeAndDecodeEntities(text[titleStart..cursor]);
-            i = cursor + 1;
-            SkipWhitespace(text, ref i);
-        }
-
-        if (i >= text.Length || text[i] != ')')
-        {
-            return false;
-        }
-
-        afterCloseParen = i + 1;
-        return true;
-    }
-
-    private static bool TryResolveReferenceLink(
-        string text,
-        string innerText,
-        int afterFirstBracket,
-        InlineParseContext context,
-        [NotNullWhen(true)] out MarkdownLinkDefinition? definition,
-        out int afterRef)
-    {
-        definition = null;
-        afterRef = afterFirstBracket;
-
-        if (afterFirstBracket < text.Length && text[afterFirstBracket] == '[')
-        {
-            int secondClose = FindMatchingCloseBracket(text, afterFirstBracket + 1);
-            if (secondClose >= 0)
-            {
-                string rawSecondLabel = text[(afterFirstBracket + 1)..secondClose];
-                string key = string.IsNullOrWhiteSpace(rawSecondLabel)
-                    ? MarkdownBlockParser.NormalizeReferenceLabel(innerText)
-                    : MarkdownBlockParser.NormalizeReferenceLabel(rawSecondLabel);
-
-                if (!string.IsNullOrEmpty(key) && context.LinkDefinitions.TryGetValue(key, out MarkdownLinkDefinition? found))
-                {
-                    definition = found;
-                    afterRef = secondClose + 1;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        string shortcutKey = MarkdownBlockParser.NormalizeReferenceLabel(innerText);
-        if (!string.IsNullOrEmpty(shortcutKey) && context.LinkDefinitions.TryGetValue(shortcutKey, out MarkdownLinkDefinition? shortcutDef))
-        {
-            definition = shortcutDef;
-            afterRef = afterFirstBracket;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static void SkipWhitespace(string text, ref int index)
-    {
-        while (index < text.Length && char.IsWhiteSpace(text[index]))
-        {
-            index++;
-        }
     }
 }

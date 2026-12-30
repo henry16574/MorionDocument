@@ -19,7 +19,12 @@ internal static class FormulaFinancialBondsHelpers
             return false;
         }
         dateSerial = Math.Floor(raw);
-        if (dateSerial < 0.0) { err = FormulaValue.FromError(FormulaValue.NumError); return false; }
+        double maxSerial = FormulaDateTimeFunctions.GetMaxExcelSerial(ctx.IsDate1904);
+        if (!double.IsFinite(dateSerial) || dateSerial < 0.0 || dateSerial > maxSerial)
+        {
+            err = FormulaValue.FromError(FormulaValue.NumError);
+            return false;
+        }
         err = FormulaValue.Empty;
         return true;
     }
@@ -53,6 +58,128 @@ internal static class FormulaFinancialBondsHelpers
         return true;
     }
 
+    internal static bool TryAddQuasiMonths(
+        int year,
+        int month,
+        int day,
+        int deltaMonths,
+        bool endOfMonth,
+        bool isDate1904,
+        out double serial)
+    {
+        serial = 0.0;
+        long totalMonths = ((long)year * 12L) + (month - 1L) + deltaMonths;
+        long targetYear = totalMonths / 12L;
+        long rem = totalMonths % 12L;
+        if (rem < 0)
+        {
+            rem += 12L;
+            targetYear--;
+        }
+        int targetMonth = (int)rem + 1;
+        if (targetYear < 1 || targetYear > 9999) return false;
+
+        int maxDay = (!isDate1904 && targetYear == 1900 && targetMonth == 2)
+            ? 29
+            : DateTime.DaysInMonth((int)targetYear, targetMonth);
+        int targetDay = endOfMonth ? maxDay : Math.Min(Math.Max(1, day), maxDay);
+
+        if (!isDate1904 && targetYear == 1900 && targetMonth == 2 && targetDay == 29)
+        {
+            serial = 60.0;
+            return true;
+        }
+
+        var dt = new DateTime((int)targetYear, targetMonth, targetDay, 0, 0, 0, DateTimeKind.Unspecified);
+        if (isDate1904)
+        {
+            serial = (dt - new DateTime(1904, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)).TotalDays;
+            return true;
+        }
+
+        // Preserve exact Excel 1900 serial continuity across 1900-02-29 (serial 60) and pre-1900 quasi dates.
+        serial = dt >= new DateTime(1900, 3, 1, 0, 0, 0, DateTimeKind.Unspecified)
+            ? (dt - new DateTime(1899, 12, 30, 0, 0, 0, DateTimeKind.Unspecified)).TotalDays
+            : (dt - new DateTime(1899, 12, 31, 0, 0, 0, DateTimeKind.Unspecified)).TotalDays;
+        return true;
+    }
+
+    private static bool TryDecomposeQuasiDate(double serial, bool isDate1904, out int year, out int month, out int day)
+    {
+        if (serial >= 0.0 && SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(serial, isDate1904, out year, out month, out day))
+        {
+            return true;
+        }
+
+        year = month = day = 0;
+        if (!double.IsFinite(serial)) return false;
+        double whole = Math.Floor(serial);
+        DateTime baseEpoch = isDate1904
+            ? new DateTime(1904, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)
+            : new DateTime(1899, 12, 31, 0, 0, 0, DateTimeKind.Unspecified);
+        double minDays = (DateTime.MinValue - baseEpoch).TotalDays;
+        double maxDays = (DateTime.MaxValue - baseEpoch).TotalDays;
+        if (whole < minDays || whole > maxDays) return false;
+        DateTime dt = baseEpoch.AddDays(whole);
+        year = dt.Year;
+        month = dt.Month;
+        day = dt.Day;
+        return true;
+    }
+
+    internal static bool TryGetCouponSchedule(
+        double settlement,
+        double maturity,
+        int freq,
+        bool isDate1904,
+        out double pcd,
+        out double ncd,
+        out int coupNum)
+    {
+        pcd = ncd = 0.0;
+        coupNum = 0;
+        int stepMonths = 12 / freq;
+        if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(maturity, isDate1904, out int my, out int mm, out int md) ||
+            !SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(settlement, isDate1904, out int sy, out int sm, out _))
+        {
+            return false;
+        }
+
+        bool isMatEom = IsEndOfMonth(my, mm, md, isDate1904);
+        int approxSteps = Math.Max(1, (((my - sy) * 12) + (mm - sm)) / stepMonths);
+        int k = approxSteps;
+
+        bool TryStepDate(int stepsBack, out double s) =>
+            TryAddQuasiMonths(my, mm, Math.Max(1, md), -stepsBack * stepMonths, isMatEom, isDate1904, out s);
+
+        if (!TryStepDate(k, out double cur)) return false;
+        int guard = 0;
+        while (cur > settlement)
+        {
+            if (++guard > 40_000) return false;
+            k++;
+            if (!TryStepDate(k, out cur)) return false;
+        }
+
+        while (k > 1)
+        {
+            if (!TryStepDate(k - 1, out double prev)) return false;
+            if (prev <= settlement)
+            {
+                k--;
+                cur = prev;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (!TryStepDate(k, out pcd) || !TryStepDate(k - 1, out ncd)) return false;
+        coupNum = k;
+        return true;
+    }
+
     internal static void GetCouponSchedule(
         double settlement,
         double maturity,
@@ -62,26 +189,7 @@ internal static class FormulaFinancialBondsHelpers
         out double ncd,
         out int coupNum)
     {
-        int stepMonths = 12 / freq;
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(maturity, isDate1904, out int my, out int mm, out int md);
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(settlement, isDate1904, out int sy, out int sm, out _);
-        bool isMatEom = IsEndOfMonth(my, mm, md, isDate1904);
-
-        int approxSteps = Math.Max(1, ((my - sy) * 12 + (mm - sm)) / stepMonths);
-        int k = approxSteps;
-
-        double StepDate(int stepsBack)
-        {
-            FormulaDateTimeFunctions.AddCalendarMonths(my, mm, Math.Max(1, md), -stepsBack * stepMonths, isMatEom, isDate1904, out double s);
-            return s;
-        }
-
-        while (StepDate(k) > settlement) k++;
-        while (k > 1 && StepDate(k - 1) <= settlement) k--;
-
-        pcd = StepDate(k);
-        ncd = StepDate(k - 1);
-        coupNum = k;
+        TryGetCouponSchedule(settlement, maturity, freq, isDate1904, out pcd, out ncd, out coupNum);
     }
 
     internal static double CalcCoupDayBS(double settlement, double maturity, int freq, int basis, bool isDate1904)
@@ -109,12 +217,39 @@ internal static class FormulaFinancialBondsHelpers
         return DaysBetweenBasis(settlement, ncd, basis, isDate1904);
     }
 
-    internal static double DaysBetweenBasis(double startSerial, double endSerial, int basis, bool isDate1904) => basis switch
+    internal static double DaysBetweenBasis(double startSerial, double endSerial, int basis, bool isDate1904)
     {
-        0 => FormulaDateTimeFunctions.CalcDays360Us(startSerial, endSerial, isDate1904),
-        4 => FormulaDateTimeFunctions.CalcDays360Eu(startSerial, endSerial, isDate1904),
-        _ => endSerial - startSerial
-    };
+        if (basis is 0 or 4 && (startSerial < 0.0 || endSerial < 0.0))
+        {
+            if (!TryDecomposeQuasiDate(startSerial, isDate1904, out int y1, out int m1, out int d1) ||
+                !TryDecomposeQuasiDate(endSerial, isDate1904, out int y2, out int m2, out int d2))
+            {
+                return double.NaN;
+            }
+            if (basis == 0)
+            {
+                bool sFeb = m1 == 2 && IsEndOfMonth(y1, m1, d1, isDate1904);
+                bool eFeb = m2 == 2 && IsEndOfMonth(y2, m2, d2, isDate1904);
+                if (sFeb) d1 = 30;
+                if (sFeb && eFeb) d2 = 30;
+                if (d1 == 31) d1 = 30;
+                if (d2 == 31 && d1 == 30) d2 = 30;
+            }
+            else
+            {
+                if (d1 == 31) d1 = 30;
+                if (d2 == 31) d2 = 30;
+            }
+            return ((y2 - y1) * 360) + ((m2 - m1) * 30) + (d2 - d1);
+        }
+
+        return basis switch
+        {
+            0 => FormulaDateTimeFunctions.CalcDays360Us(startSerial, endSerial, isDate1904),
+            4 => FormulaDateTimeFunctions.CalcDays360Eu(startSerial, endSerial, isDate1904),
+            _ => endSerial - startSerial
+        };
+    }
 
     internal static double QuasiPeriodLength(double startSerial, double endSerial, int freq, int basis) => basis switch
     {
@@ -170,20 +305,23 @@ internal static class FormulaFinancialBondsHelpers
         bool isDate1904)
     {
         int stepMonths = 12 / freq;
-        SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(firstCoupon, isDate1904, out int fy, out int fm, out int fd);
+        if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(firstCoupon, isDate1904, out int fy, out int fm, out int fd))
+            return double.NaN;
         bool isFcEom = IsEndOfMonth(fy, fm, fd, isDate1904);
 
         // Count regular coupons after firstCoupon plus firstCoupon itself.
         int regularAfter = 0;
         if (maturity > firstCoupon)
         {
-            GetCouponSchedule(firstCoupon, maturity, freq, isDate1904, out _, out _, out regularAfter);
+            if (!TryGetCouponSchedule(firstCoupon, maturity, freq, isDate1904, out _, out _, out regularAfter))
+                return double.NaN;
         }
         int totalCoupons = 1 + regularAfter;
         double coupon = 100.0 * rate / freq;
         double r = 1.0 + yld / freq;
 
-        FormulaDateTimeFunctions.AddCalendarMonths(fy, fm, Math.Max(1, fd), -stepMonths, isFcEom, isDate1904, out double prevQuasi);
+        if (!TryAddQuasiMonths(fy, fm, Math.Max(1, fd), -stepMonths, isFcEom, isDate1904, out double prevQuasi))
+            return double.NaN;
 
         if (issue >= prevQuasi)
         {
@@ -212,7 +350,12 @@ internal static class FormulaFinancialBondsHelpers
         int step = 1;
         while (qRight > issue)
         {
-            FormulaDateTimeFunctions.AddCalendarMonths(fy, fm, Math.Max(1, fd), -step * stepMonths, isFcEom, isDate1904, out double qLeft);
+            if (step > 40_000 ||
+                !TryAddQuasiMonths(fy, fm, Math.Max(1, fd), -step * stepMonths, isFcEom, isDate1904, out double qLeft) ||
+                qLeft >= qRight)
+            {
+                return double.NaN;
+            }
             double nl = QuasiPeriodLength(qLeft, qRight, freq, basis);
 
             double segStart = Math.Max(issue, qLeft);
@@ -299,52 +442,106 @@ internal static class FormulaFinancialBondsHelpers
         return true;
     }
 
-    internal static bool TrySolveYield(Func<double, double> priceAtYield, double targetPrice, double initialGuess, out double yld)
+    internal static bool TrySolveYield(
+        Func<double, double> priceAtYield,
+        double targetPrice,
+        double initialGuess,
+        int freq,
+        out double yld)
     {
-        double y = initialGuess;
-        const double tol = 1e-9;
+        double minYield = -freq + 1e-6;
+        double y = Math.Max(initialGuess, minYield + 1e-4);
+        double fTol = Math.Max(1e-9, 1e-9 * Math.Abs(targetPrice));
+        double acceptTol = Math.Max(1e-5, 1e-5 * Math.Abs(targetPrice));
 
-        for (int iter = 0; iter < 100; iter++)
+        for (int iter = 0; iter < 120; iter++)
         {
             double f = priceAtYield(y) - targetPrice;
-            if (Math.Abs(f) < tol) { yld = y; return true; }
+            if (!double.IsFinite(f)) break;
+            if (Math.Abs(f) <= fTol) { yld = y; return true; }
 
             double h = Math.Max(1e-7, Math.Abs(y) * 1e-6);
             double fPlus = priceAtYield(y + h) - targetPrice;
             double df = (fPlus - f) / h;
-            if (Math.Abs(df) < 1e-14 || double.IsNaN(df) || double.IsInfinity(df)) break;
+            if (!double.IsFinite(df) || Math.Abs(df) < 1e-14) break;
 
-            double next = y - f / df;
-            if (next < -0.99) next = (y - 0.99) * 0.5;
-            if (Math.Abs(next - y) < tol) { yld = next; return true; }
+            double next = y - (f / df);
+            if (next <= minYield) next = 0.5 * (y + minYield);
+            if (Math.Abs(next - y) < 1e-10)
+            {
+                double fNext = priceAtYield(next) - targetPrice;
+                if (double.IsFinite(fNext) && Math.Abs(fNext) <= acceptTol)
+                {
+                    yld = next;
+                    return true;
+                }
+                break;
+            }
             y = next;
         }
 
-        // Bisection fallback across [-0.5, 10.0].
-        double lo = -0.5, hi = 10.0;
-        double fLo = priceAtYield(lo) - targetPrice;
-        double fHi = priceAtYield(hi) - targetPrice;
-        if (double.IsNaN(fLo) || double.IsNaN(fHi) || fLo * fHi > 0.0)
+        // Safeguarded bracketed bisection across (-freq, 200.0].
+        ReadOnlySpan<double> grid =
+        [
+            -freq + 1e-5, -freq + 1e-3, -freq + 0.02, -freq * 0.9, -freq * 0.75, -freq * 0.5,
+            -0.5, -0.1, 0.0, 0.05, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 200.0
+        ];
+
+        double lo = double.NaN, hi = double.NaN, fLo = double.NaN;
+        double prevX = double.NaN, prevF = double.NaN;
+        for (int i = 0; i < grid.Length; i++)
+        {
+            double gx = grid[i];
+            if (gx <= minYield) continue;
+            double fg = priceAtYield(gx) - targetPrice;
+            if (!double.IsFinite(fg)) continue;
+            if (Math.Abs(fg) <= fTol) { yld = gx; return true; }
+            if (!double.IsNaN(prevF) && ((prevF < 0.0 && fg > 0.0) || (prevF > 0.0 && fg < 0.0)))
+            {
+                lo = prevX;
+                hi = gx;
+                fLo = prevF;
+                break;
+            }
+            prevX = gx;
+            prevF = fg;
+        }
+
+        if (double.IsNaN(lo))
         {
             yld = 0.0;
             return false;
         }
 
-        for (int iter = 0; iter < 100; iter++)
+        for (int iter = 0; iter < 120; iter++)
         {
             double mid = 0.5 * (lo + hi);
             double fMid = priceAtYield(mid) - targetPrice;
-            if (Math.Abs(fMid) < tol || (hi - lo) < tol) { yld = mid; return true; }
+            if (!double.IsFinite(fMid)) { yld = 0.0; return false; }
+            if (Math.Abs(fMid) <= fTol || (hi - lo) <= 1e-11 * Math.Max(1.0, Math.Abs(mid)))
+            {
+                if (Math.Abs(fMid) <= acceptTol) { yld = mid; return true; }
+                yld = 0.0;
+                return false;
+            }
             if ((fLo > 0.0 && fMid > 0.0) || (fLo < 0.0 && fMid < 0.0)) { lo = mid; fLo = fMid; }
             else { hi = mid; }
         }
 
-        yld = 0.5 * (lo + hi);
-        return true;
+        double best = 0.5 * (lo + hi);
+        double finalErr = priceAtYield(best) - targetPrice;
+        if (double.IsFinite(finalErr) && Math.Abs(finalErr) <= acceptTol)
+        {
+            yld = best;
+            return true;
+        }
+        yld = 0.0;
+        return false;
     }
 
     internal static bool IsEndOfMonth(int year, int month, int day, bool isDate1904)
     {
+        if (month is < 1 or > 12) return false;
         int maxDay = (!isDate1904 && year == 1900 && month == 2)
             ? 29
             : DateTime.DaysInMonth(Math.Clamp(year, 1, 9999), month);

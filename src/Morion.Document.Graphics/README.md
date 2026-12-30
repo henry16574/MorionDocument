@@ -1,6 +1,6 @@
 # Morion.Document.Graphics
 
-Pure `.NET 10` NativeAOT-compatible, **zero-SkiaSharp** rasterization & visual pixel-diff bridge integrating **`Morion.Document.Pdf`** (zero OOXML dependencies) and **`Morion.Graphics 1.1.0`**.
+Pure `.NET 10` NativeAOT-compatible, **zero-SkiaSharp** rasterization & visual pixel-diff bridge integrating **`Morion.Document.Pdf`** (zero OOXML dependencies) and **`Morion.Graphics 1.1.1`**.
 
 ## Key Capabilities
 

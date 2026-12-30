@@ -210,7 +210,8 @@ internal static partial class PresentationUtf8XmlWriter
              tr.Direction != SlideTransitionDirection.Default ||
              tr.AdvanceOnClick.HasValue ||
              tr.WheelSpokes.HasValue ||
-             tr.DurationMs.HasValue))
+             tr.DurationMs.HasValue ||
+             tr.ThroughBlack.HasValue))
         {
             return false;
         }
@@ -275,7 +276,10 @@ internal static partial class PresentationUtf8XmlWriter
 
         uint shapeId = 2;
         int totalSlides = pres.TotalSlidesOverride ?? pres.Slides.Count;
-        string effectiveSlideBg = slide.BackgroundOptions?.ColorHex ?? slide.BackgroundHex ?? pres.Theme.BackgroundColorHex;
+        string effectiveSlideBg = slide.BackgroundOptions?.ColorHex
+            ?? slide.BackgroundHex
+            ?? PresentationVisualsWriter.ResolveInheritedCustomBackgroundHex(slide, pres)
+            ?? pres.Theme.BackgroundColorHex;
 
         if (!string.IsNullOrWhiteSpace(slide.TitleText))
         {
@@ -424,7 +428,8 @@ internal static partial class PresentationUtf8XmlWriter
         DocumentBackgroundOptions? bg = slide.BackgroundOptions;
         if (bg is { ColorHex: not null, GradientEndColorHex: not null })
         {
-            double normDeg = ((bg.GradientAngleDegrees % 360.0) + 360.0) % 360.0;
+            double deg = double.IsFinite(bg.GradientAngleDegrees) ? bg.GradientAngleDegrees : 0.0;
+            double normDeg = ((deg % 360.0) + 360.0) % 360.0;
             int ang = (int)Math.Round(normDeg * 60000.0) % 21600000;
 
             w.WriteRaw("<p:bg><p:bgPr><a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\""u8);
@@ -434,6 +439,11 @@ internal static partial class PresentationUtf8XmlWriter
             w.WriteRaw("\"/></a:gs></a:gsLst><a:lin ang=\""u8);
             w.WriteInt(ang);
             w.WriteRaw("\" scaled=\"1\"/></a:gradFill><a:effectLst/></p:bgPr></p:bg>"u8);
+            return;
+        }
+
+        if (bg is null && slide.BackgroundHex is null && PresentationVisualsWriter.ResolveInheritedCustomBackgroundHex(slide, pres) is not null)
+        {
             return;
         }
 

@@ -83,9 +83,11 @@ public sealed class CustomSlideLayoutBuilder
         string? defaultTextColorHex = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(placeholderType);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
-        if (defaultFontSizePt.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(defaultFontSizePt.Value);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
+        if (defaultFontSizePt.HasValue) PresentationTypographyHelper.ThrowIfNotFinitePositive(defaultFontSizePt.Value);
 
         string resolvedName = string.IsNullOrWhiteSpace(name)
             ? $"Placeholder {Placeholders.Count + 1}"
@@ -138,7 +140,7 @@ public sealed class CustomSlideMasterBuilder
     /// <summary>Sets the base title style font size in points (<c>p:titleStyle/a:lvl1pPr</c>).</summary>
     public CustomSlideMasterBuilder TitleFontSizePt(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(pt);
         TitleFontSizePtValue = pt;
         return this;
     }
@@ -146,7 +148,7 @@ public sealed class CustomSlideMasterBuilder
     /// <summary>Sets the level-1 body style font size in points (<c>p:bodyStyle/a:lvl1pPr</c>); levels 2–9 scale down cleanly.</summary>
     public CustomSlideMasterBuilder BodyFontSizePt(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(pt);
         BodyLevel1FontSizePtValue = pt;
         return this;
     }
@@ -164,8 +166,11 @@ public sealed class CustomSlideMasterBuilder
         string? defaultTextColorHex = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(placeholderType);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(wInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(xInches);
+        PresentationTypographyHelper.ThrowIfNotFinite(yInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(wInches);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(hInches);
+        if (defaultFontSizePt.HasValue) PresentationTypographyHelper.ThrowIfNotFinitePositive(defaultFontSizePt.Value);
 
         MasterPlaceholders.Add(new SlidePlaceholderDefinition(
             placeholderType.Trim(),
@@ -317,8 +322,10 @@ public sealed class SlideAnimationOptionsBuilder
     /// <summary>Sets an explicit finite repeat count (e.g., <c>2</c> = <c>repeatCount="2000"</c> in PresentationML).</summary>
     public SlideAnimationOptionsBuilder RepeatCount(int count)
     {
+        const int maxRepeatCount = int.MaxValue / 1000;
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        RepeatCountValue = (count * 1000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, maxRepeatCount);
+        RepeatCountValue = checked(count * 1000).ToString(System.Globalization.CultureInfo.InvariantCulture);
         return this;
     }
 
@@ -408,7 +415,7 @@ public sealed class SlideShape3DOptions
     /// <summary>Sets 3D extrusion depth in points and optional color (<c>a:sp3d/@extrusionH</c>, <c>a:extrusionClr</c>).</summary>
     public SlideShape3DOptions Extrusion(double heightPt, string? colorHex = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(heightPt);
         ExtrusionHeightPtValue = heightPt;
         ExtrusionColorHexValue = string.IsNullOrWhiteSpace(colorHex) ? null : DocumentColor.NormalizeHex(colorHex);
         return this;
@@ -417,7 +424,7 @@ public sealed class SlideShape3DOptions
     /// <summary>Sets 3D contour outline width in points and optional color (<c>a:sp3d/@contourW</c>, <c>a:contourClr</c>).</summary>
     public SlideShape3DOptions Contour(double widthPt, string? colorHex = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(widthPt);
         ContourWidthPtValue = widthPt;
         ContourColorHexValue = string.IsNullOrWhiteSpace(colorHex) ? null : DocumentColor.NormalizeHex(colorHex);
         return this;
@@ -427,8 +434,8 @@ public sealed class SlideShape3DOptions
     public SlideShape3DOptions TopBevel(string preset = "circle", double widthPt = 6.0, double heightPt = 6.0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(preset);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(widthPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(heightPt);
         TopBevelSpec = (preset.Trim(), widthPt, heightPt);
         return this;
     }
@@ -437,8 +444,8 @@ public sealed class SlideShape3DOptions
     public SlideShape3DOptions BottomBevel(string preset = "circle", double widthPt = 4.0, double heightPt = 4.0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(preset);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(widthPt);
+        PresentationTypographyHelper.ThrowIfNotFinitePositive(heightPt);
         BottomBevelSpec = (preset.Trim(), widthPt, heightPt);
         return this;
     }

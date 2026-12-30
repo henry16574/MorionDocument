@@ -178,7 +178,7 @@ internal static class PdfRevocationValidator
             }
 
             // producedAt GeneralizedTime
-            _ = tbsRespData.ReadGeneralizedTime();
+            DateTime producedAtUtc = tbsRespData.ReadGeneralizedTime().UtcDateTime;
 
             // responses SEQUENCE OF SingleResponse
             var entries = new List<OcspSingleEntry>();
@@ -261,9 +261,11 @@ internal static class PdfRevocationValidator
             if (trustedRootCertificates is { Count: > 0 })
                 extraPool.AddRange(trustedRootCertificates);
 
+            DateTime responderChainTime = producedAtUtc > validationTimeUtc ? producedAtUtc : validationTimeUtc;
+
             // Resolve signer's trusted issuer certificate (mandatory to prevent cross-CA OCSP spoofing)
             X509Certificate2? signerIssuerCert = FindTrustedSignerIssuer(
-                signerCertificate, trustedRootCertificates, extraPool, validateTrustChain, validationTimeUtc);
+                signerCertificate, trustedRootCertificates, extraPool, validateTrustChain, responderChainTime);
             if (signerCertificate is not null && signerIssuerCert is null)
             {
                 diagnostics?.Add("Signer's trusted issuer certificate could not be resolved to validate OCSP CertID and responder authorization.");
@@ -282,7 +284,7 @@ internal static class PdfRevocationValidator
                 trustedRootCertificates,
                 extraPool,
                 validateTrustChain,
-                validationTimeUtc,
+                responderChainTime,
                 diagnostics);
 
             if (!signatureValid)
@@ -300,11 +302,6 @@ internal static class PdfRevocationValidator
                 if (signerIssuerCert is not null && !MatchesOcspCertIdIssuer(entry, signerIssuerCert, diagnostics))
                     continue;
 
-                if (validationTimeUtc < entry.ThisUpdateUtc)
-                {
-                    diagnostics?.Add($"OCSP response for serial {targetSerial:X} is not yet valid (thisUpdate {entry.ThisUpdateUtc:O}).");
-                    continue;
-                }
                 if (entry.NextUpdateUtc.HasValue && validationTimeUtc > entry.NextUpdateUtc.Value)
                 {
                     diagnostics?.Add($"OCSP response for serial {targetSerial:X} has expired (nextUpdate {entry.NextUpdateUtc.Value:O}).");
@@ -407,6 +404,7 @@ internal static class PdfRevocationValidator
                 return PdfRevocationStatus.NotDetermined;
             }
 
+            DateTime crlChainTime = thisUpdate > evalTime ? thisUpdate : evalTime;
             bool matchedAnyIssuer = false;
             bool verifiedSignature = false;
             foreach (X509Certificate2 cert in candidatePool)
@@ -416,7 +414,7 @@ internal static class PdfRevocationValidator
                 matchedAnyIssuer = true;
                 if (!HasCrlSignCapability(cert))
                     continue;
-                if (validateTrustChain && !VerifyTrustedCertificateChain(cert, trustedRootCertificates, candidatePool, evalTime))
+                if (validateTrustChain && !VerifyTrustedCertificateChain(cert, trustedRootCertificates, candidatePool, crlChainTime))
                     continue;
                 if (VerifySignatureWithPublicKey(cert, tbsRaw.Span, signatureBytes, sigAlgOid, sigAlgParams.Span))
                 {
@@ -433,11 +431,6 @@ internal static class PdfRevocationValidator
                 return PdfRevocationStatus.NotDetermined;
             }
 
-            if (evalTime < thisUpdate)
-            {
-                diagnostics?.Add($"X.509 CRL is not yet valid (thisUpdate {thisUpdate:O} > validation time {evalTime:O}).");
-                return PdfRevocationStatus.NotDetermined;
-            }
             if (nextUpdate.HasValue && evalTime > nextUpdate.Value)
             {
                 diagnostics?.Add($"X.509 CRL has expired (nextUpdate {nextUpdate.Value:O} < validation time {evalTime:O}).");

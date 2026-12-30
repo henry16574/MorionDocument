@@ -453,16 +453,14 @@ internal static class FormulaLogicalAndLambdaFunctions
     {
         if (args.Count != 3) return FormulaValue.FromError(FormulaValue.ValueError);
 
-        bool omitInitial = args[0] is FormulaOmittedArgumentExpression;
-        FormulaValue acc = FormulaValue.Empty;
-        if (!omitInitial)
+        bool omittedInitial = args[0] is FormulaOmittedArgumentExpression;
+        FormulaValue acc = omittedInitial
+            ? FormulaValue.Empty
+            : ctx.Eval(args[0], sheet);
+        if (acc.IsOmitted)
         {
-            acc = ctx.Eval(args[0], sheet);
-            if (acc.IsOmitted)
-            {
-                omitInitial = true;
-                acc = FormulaValue.Empty;
-            }
+            omittedInitial = true;
+            acc = FormulaValue.Empty;
         }
 
         if (!SpreadsheetFormulaEvaluator.To2DArray(ctx, args[1], sheet, out FormulaValue[,]? mat, out FormulaValue? err))
@@ -475,22 +473,19 @@ internal static class FormulaLogicalAndLambdaFunctions
 
         int rows = mat!.GetLength(0);
         int cols = mat.GetLength(1);
-        if (omitInitial)
-        {
-            acc = mat[0, 0];
-            if (rows == 1 && cols == 1)
-            {
-                return acc;
-            }
-        }
+        if (rows == 0 || cols == 0)
+            return acc;
 
         var callArgs = new FormulaValue[2];
+        bool seeded = !omittedInitial;
         for (int r = 0; r < rows; r++)
         {
             for (int c = 0; c < cols; c++)
             {
-                if (omitInitial && r == 0 && c == 0)
+                if (!seeded)
                 {
+                    acc = mat[r, c];
+                    seeded = true;
                     continue;
                 }
 
@@ -507,16 +502,14 @@ internal static class FormulaLogicalAndLambdaFunctions
     {
         if (args.Count != 3) return FormulaValue.FromError(FormulaValue.ValueError);
 
-        bool omitInitial = args[0] is FormulaOmittedArgumentExpression;
-        FormulaValue acc = FormulaValue.Empty;
-        if (!omitInitial)
+        bool omittedInitial = args[0] is FormulaOmittedArgumentExpression;
+        FormulaValue acc = omittedInitial
+            ? FormulaValue.Empty
+            : ctx.Eval(args[0], sheet);
+        if (acc.IsOmitted)
         {
-            acc = ctx.Eval(args[0], sheet);
-            if (acc.IsOmitted)
-            {
-                omitInitial = true;
-                acc = FormulaValue.Empty;
-            }
+            omittedInitial = true;
+            acc = FormulaValue.Empty;
         }
 
         if (!SpreadsheetFormulaEvaluator.To2DArray(ctx, args[1], sheet, out FormulaValue[,]? mat, out FormulaValue? err))
@@ -534,14 +527,16 @@ internal static class FormulaLogicalAndLambdaFunctions
 
         var output = new FormulaValue[rows, cols];
         var callArgs = new FormulaValue[2];
+        bool seeded = !omittedInitial;
         for (int r = 0; r < rows; r++)
         {
             for (int c = 0; c < cols; c++)
             {
-                if (omitInitial && r == 0 && c == 0)
+                if (!seeded)
                 {
-                    acc = mat[0, 0];
-                    output[0, 0] = UnwrapSingleCellResult(acc);
+                    acc = mat[r, c];
+                    seeded = true;
+                    output[r, c] = UnwrapSingleCellResult(acc);
                     continue;
                 }
 
@@ -566,11 +561,14 @@ internal static class FormulaLogicalAndLambdaFunctions
         if (!rv.TryAsNumber(out double rd) || !cv.TryAsNumber(out double cd))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
-        int rows = (int)Math.Truncate(rd);
-        int cols = (int)Math.Truncate(cd);
-        if (rows < 1 || cols < 1) return FormulaValue.FromError(FormulaValue.ValueError);
-        if ((long)rows * cols > ctx.Options.MaxArrayElements)
+        double rt = Math.Truncate(rd);
+        double ct = Math.Truncate(cd);
+        if (!double.IsFinite(rt) || !double.IsFinite(ct) || rt < 1.0 || ct < 1.0)
+            return FormulaValue.FromError(FormulaValue.ValueError);
+        if (rt > ctx.Options.MaxArrayElements || ct > ctx.Options.MaxArrayElements || rt * ct > ctx.Options.MaxArrayElements)
             return FormulaValue.FromError(FormulaValue.CalcError);
+        int rows = (int)rt;
+        int cols = (int)ct;
 
         FormulaValue lambdaVal = ctx.Eval(args[2], sheet);
         if (lambdaVal.IsError) return lambdaVal;

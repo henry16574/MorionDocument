@@ -376,9 +376,9 @@ function Build-SpeedupSvg {
     $p3SumRow = $panel3Rows[$panel3Rows.Count - 1]
 
     $title = if ($isZh) {
-        "Morion Document v1.0.0 效能基準 — 純 .NET 10 NativeAOT 對比 Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig"
+        "Morion Document v1.1.0 效能基準 — 純 .NET 10 NativeAOT 對比 Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig"
     } else {
-        "Morion Document v1.0.0 Benchmarks — Pure .NET 10 NativeAOT vs Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig"
+        "Morion Document v1.1.0 Benchmarks — Pure .NET 10 NativeAOT vs Open XML SDK / QuestPDF / PdfPig / SkiaSharp / Markdig"
     }
     $subtitle = if ($isZh) {
         "$cpuShort · .NET 10 Release · BenchmarkDotNet（全部 $totalCompared 個對比場景：$fasterCount/$totalCompared 快於或持平外部基準 · 總幾何平均 $overallStr）"

@@ -30,24 +30,37 @@ internal static partial class PdfLayoutEngine
         PdfMargins margins = doc.DefaultMargins;
         double contentW = Math.Max(72.0, baseSize.WidthPt - margins.LeftPt - margins.RightPt);
 
-        double hdrFirst = MeasureRegionReserve(doc.HeaderFirstPageDifferent ? doc.HeaderFirstPageComposeAction : doc.HeaderComposeAction, contentW, margins.TopPt, fontRegistry);
-        double hdrOther = MeasureRegionReserve(doc.HeaderComposeAction, contentW, margins.TopPt, fontRegistry);
-        double ftrFirst = MeasureRegionReserve(doc.FooterFirstPageDifferent ? doc.FooterFirstPageComposeAction : doc.FooterComposeAction, contentW, margins.BottomPt, fontRegistry);
-        double ftrOther = MeasureRegionReserve(doc.FooterComposeAction, contentW, margins.BottomPt, fontRegistry);
+        double hdrFirst = MeasureRegionReserve(doc.HeaderFirstPageDifferent ? doc.HeaderFirstPageComposeAction : doc.HeaderComposeAction, contentW, margins.TopPt, fontRegistry, doc);
+        double hdrOther = MeasureRegionReserve(doc.HeaderComposeAction, contentW, margins.TopPt, fontRegistry, doc);
+        double ftrFirst = MeasureRegionReserve(doc.FooterFirstPageDifferent ? doc.FooterFirstPageComposeAction : doc.FooterComposeAction, contentW, margins.BottomPt, fontRegistry, doc);
+        double ftrOther = MeasureRegionReserve(doc.FooterComposeAction, contentW, margins.BottomPt, fontRegistry, doc);
 
         bool needsTwoPass = doc.ContinuousPageMode || TreeNeedsTwoPass(rootNode);
         var pass1Canvases = new List<PdfPageCanvas>();
         var ctx1 = CreateContext(doc, fontRegistry, pass1Canvases, baseSize, margins, hdrFirst, hdrOther, ftrFirst, ftrOther, isDryRun: needsTwoPass, structTree: needsTwoPass ? null : structTree);
-        RenderFlow(rootNode, margins.LeftPt, contentW, ctx1);
-
-        if (!needsTwoPass)
+        bool ownershipTransferred = false;
+        try
         {
-            foreach (PdfPageCanvas c in pass1Canvases)
+            RenderFlow(rootNode, margins.LeftPt, contentW, ctx1);
+
+            if (!needsTwoPass)
             {
-                c.SectionRanges = ctx1.SectionRanges;
-                canvases.Add(c);
+                foreach (PdfPageCanvas c in pass1Canvases)
+                {
+                    c.SectionRanges = ctx1.SectionRanges;
+                    canvases.Add(c);
+                }
+                ownershipTransferred = true;
+                return;
             }
-            return;
+        }
+        finally
+        {
+            if (!ownershipTransferred)
+            {
+                for (int i = 0; i < pass1Canvases.Count; i++)
+                    pass1Canvases[i].ReturnPooledStream();
+            }
         }
 
         // Pass 2: resolve section ranges, {TotalPages}, dynamic contexts, or fitted continuous page height.
@@ -107,7 +120,7 @@ internal static partial class PdfLayoutEngine
             TokenReplacer = s => ReplaceComposedTokens(s, (ctx?.CurrentPageIndex ?? 0) + 1, ctx?.TotalPagesHint ?? 1, ctx?.SectionRanges)
         };
         if (doc.DefaultTextStyleAction is not null)
-            ctx.DefaultTextStyleStack.Add(doc.DefaultTextStyleAction);
+            ctx.PushDefaultTextStyle(doc.DefaultTextStyleAction);
         return ctx;
     }
 
@@ -145,15 +158,20 @@ internal static partial class PdfLayoutEngine
             case PdfComposableTableNode tblNode:
                 return ComposableTableNeedsTwoPass(tblNode);
             case PdfRichTextNode rt:
-                foreach (PdfTextSpanBuilder sp in rt.Builder.Spans)
+                for (int i = 0; i < rt.Builder.SpanCount; i++)
                 {
+                    PdfTextSpanBuilder sp = rt.Builder.GetSpan(i);
                     if (sp.SectionLinkName is not null ||
                         sp.Content.Contains("{TotalPages}", StringComparison.Ordinal) ||
-                        sp.Content.Contains("{Section", StringComparison.Ordinal))
+                        sp.Content.Contains("{NUMPAGES}", StringComparison.Ordinal) ||
+                        sp.Content.Contains("{Section", StringComparison.Ordinal) ||
+                        (sp.InlineElementNode is not null && TreeNeedsTwoPass(sp.InlineElementNode)))
                         return true;
                 }
                 return false;
-            case PdfDecorationNode d: return TreeNeedsTwoPass(d.Child);
+            case PdfLazyNode lazy:
+                return TreeNeedsTwoPass(MaterializeLazyNode(lazy));
+            case PdfDecorationNode d: return d.ConditionalVisible != false && TreeNeedsTwoPass(d.Child);
             case PdfKeepTogetherNode k: return TreeNeedsTwoPass(k.Child);
             case PdfEnsureSpaceNode e: return TreeNeedsTwoPass(e.Child);
             case PdfShowOnceNode s: return TreeNeedsTwoPass(s.Child);
@@ -206,20 +224,28 @@ internal static partial class PdfLayoutEngine
 
     private static double MeasureExtendedDecorationHeight(PdfDecorationNode dec, double availWidthPt, LayoutContext ctx, int pageIndex)
     {
-        if (dec.ConditionalVisible == false) return 0.0;
+        PdfDecorationExtras? ex = dec.Extras;
+        if (ex is null)
+        {
+            double boxWFast = ResolveDecorationTargetWidth(dec, availWidthPt, ctx);
+            double innerWFast = Math.Max(8.0, boxWFast - dec.PadLeftPt - dec.PadRightPt);
+            return MeasureHeight(dec.Child, innerWFast, ctx, pageIndex) + dec.PadTopPt + dec.PadBottomPt;
+        }
+
+        if (ex.ConditionalVisible == false) return 0.0;
         double boxW = ResolveDecorationTargetWidth(dec, availWidthPt, ctx);
-        double innerW = dec.UnconstrainedFlag
+        double innerW = ex.UnconstrainedFlag
             ? Math.Max(boxW - dec.PadLeftPt - dec.PadRightPt, 100_000.0)
             : Math.Max(8.0, boxW - dec.PadLeftPt - dec.PadRightPt);
 
         double contentH;
-        if (dec.FixedHeightPt.HasValue)
+        if (ex.FixedHeightPt.HasValue)
         {
-            contentH = dec.FixedHeightPt.Value;
+            contentH = ex.FixedHeightPt.Value;
         }
-        else if (dec.AspectRatioValue.HasValue)
+        else if (ex.AspectRatioValue.HasValue)
         {
-            contentH = boxW / Math.Max(0.05, dec.AspectRatioValue.Value);
+            contentH = boxW / Math.Max(0.05, ex.AspectRatioValue.Value);
         }
         else
         {
@@ -227,44 +253,74 @@ internal static partial class PdfLayoutEngine
             contentH = childH + dec.PadTopPt + dec.PadBottomPt;
         }
 
-        if (dec.MinHeightPt.HasValue) contentH = Math.Max(contentH, dec.MinHeightPt.Value);
-        if (!dec.UnconstrainedFlag && dec.MaxHeightPt.HasValue) contentH = Math.Min(contentH, dec.MaxHeightPt.Value);
+        if (ex.MinHeightPt.HasValue) contentH = Math.Max(contentH, ex.MinHeightPt.Value);
+        if (!ex.UnconstrainedFlag && ex.MaxHeightPt.HasValue) contentH = Math.Min(contentH, ex.MaxHeightPt.Value);
         return contentH;
     }
 
     private static double ResolveDecorationTargetWidth(PdfDecorationNode dec, double availWidthPt, LayoutContext ctx)
     {
-        if (dec.FixedWidthPt.HasValue)
-            return dec.UnconstrainedFlag ? dec.FixedWidthPt.Value : Math.Min(availWidthPt, dec.FixedWidthPt.Value);
+        PdfDecorationExtras? ex = dec.Extras;
+        if (ex is null)
+        {
+            if (dec.HorizontalAlign != PdfHorizontalAlign.Stretch)
+            {
+                double intrinsic = MeasureNaturalChildWidth(dec.Child, Math.Max(8.0, availWidthPt - dec.PadLeftPt - dec.PadRightPt), ctx);
+                if (intrinsic > 0.0)
+                    return Math.Min(availWidthPt, intrinsic + dec.PadLeftPt + dec.PadRightPt);
+            }
+            return availWidthPt;
+        }
+
+        if (ex.FixedWidthPt.HasValue)
+            return ex.UnconstrainedFlag ? ex.FixedWidthPt.Value : Math.Min(availWidthPt, ex.FixedWidthPt.Value);
 
         double w = availWidthPt;
-        if (dec.MaxWidthPt.HasValue) w = Math.Min(w, dec.MaxWidthPt.Value);
-        if (dec.MinWidthPt.HasValue) w = Math.Max(dec.MinWidthPt.Value, Math.Min(w, availWidthPt));
-        if ((dec.ShrinkFlag || (dec.HorizontalAlign != PdfHorizontalAlign.Stretch && !dec.ExtendHorizontalFlag)) && !dec.FixedWidthPt.HasValue)
+        if (ex.MaxWidthPt.HasValue) w = Math.Min(w, ex.MaxWidthPt.Value);
+        if (ex.MinWidthPt.HasValue) w = Math.Max(ex.MinWidthPt.Value, Math.Min(w, availWidthPt));
+        if ((ex.ShrinkFlag || (dec.HorizontalAlign != PdfHorizontalAlign.Stretch && !ex.ExtendHorizontalFlag)) && !ex.FixedWidthPt.HasValue)
         {
             double intrinsic = MeasureNaturalChildWidth(dec.Child, Math.Max(8.0, w - dec.PadLeftPt - dec.PadRightPt), ctx);
             if (intrinsic > 0.0)
-                w = Math.Max(dec.MinWidthPt ?? 0.0, Math.Min(w, intrinsic + dec.PadLeftPt + dec.PadRightPt));
+                w = Math.Max(ex.MinWidthPt ?? 0.0, Math.Min(w, intrinsic + dec.PadLeftPt + dec.PadRightPt));
         }
         return w;
     }
 
     private static void RenderExtendedDecorationFlow(PdfDecorationNode dec, double xPt, double availWidthPt, LayoutContext ctx)
     {
-        if (dec.ConditionalVisible == false) return;
+        PdfDecorationExtras? ex = dec.Extras;
+        if (ex?.ConditionalVisible == false) return;
 
         (double boxX, double boxW) = ResolveDecorationBoxXAndWidthV2(dec, xPt, availWidthPt, ctx);
-        double innerW = dec.UnconstrainedFlag
+        double innerW = ex?.UnconstrainedFlag == true
             ? Math.Max(boxW - dec.PadLeftPt - dec.PadRightPt, 100_000.0)
             : Math.Max(8.0, boxW - dec.PadLeftPt - dec.PadRightPt);
-        double totalH = dec.ExtendVerticalFlag
-            ? Math.Max(MeasureExtendedDecorationHeight(dec, availWidthPt, ctx, ctx.CurrentPageIndex), ctx.RemainingHeight)
-            : MeasureExtendedDecorationHeight(dec, availWidthPt, ctx, ctx.CurrentPageIndex);
+        bool extendVertical = ex?.ExtendVerticalFlag == true && !ctx.Document.ContinuousPageMode;
+        bool isFixedBox = ex?.FixedHeightPt.HasValue == true || ex?.AspectRatioValue.HasValue == true;
+        double measuredH = MeasureExtendedDecorationHeight(dec, availWidthPt, ctx, ctx.CurrentPageIndex);
+        double totalH = extendVertical
+            ? Math.Max(measuredH, ctx.RemainingHeight)
+            : measuredH;
 
         bool hasVisualChrome = HasVisualChrome(dec);
-        if (totalH <= ctx.RemainingHeight + 0.5 || dec.FixedHeightPt.HasValue || dec.AspectRatioValue.HasValue || dec.ExtendVerticalFlag)
+        if (isFixedBox)
         {
-            RenderExtendedDecorationAtomic(dec, xPt, ctx.CursorY, availWidthPt, Math.Min(totalH, Math.Max(totalH, ctx.RemainingHeight)), ctx, ctx.CurrentPageIndex);
+            if (totalH > ctx.RemainingHeight + 0.5 && !ctx.IsAtPageTop)
+            {
+                ctx.AdvancePage();
+                measuredH = MeasureExtendedDecorationHeight(dec, availWidthPt, ctx, ctx.CurrentPageIndex);
+                totalH = extendVertical ? Math.Max(measuredH, ctx.RemainingHeight) : measuredH;
+            }
+            RenderExtendedDecorationAtomic(dec, xPt, ctx.CursorY, availWidthPt, totalH, ctx, ctx.CurrentPageIndex);
+            ctx.CursorY += totalH;
+            ctx.TrackCursorY(ctx.CursorY);
+            return;
+        }
+
+        if (totalH <= ctx.RemainingHeight + 0.5 || extendVertical)
+        {
+            RenderExtendedDecorationAtomic(dec, xPt, ctx.CursorY, availWidthPt, totalH, ctx, ctx.CurrentPageIndex);
             ctx.CursorY += totalH;
             ctx.TrackCursorY(ctx.CursorY);
             return;
@@ -294,149 +350,165 @@ internal static partial class PdfLayoutEngine
         LayoutContext ctx,
         int pageIndex)
     {
-        if (dec.ConditionalVisible == false) return;
+        PdfDecorationExtras? ex = dec.Extras;
+        if (ex?.ConditionalVisible == false) return;
 
         PdfPageCanvas canvas = ctx.CurrentCanvas;
         (double boxX, double boxW) = ResolveDecorationBoxXAndWidthV2(dec, xPt, availWidthPt, ctx);
-        double drawH = Math.Max(dec.MinHeightPt ?? 0.0, dec.FixedHeightPt ?? boxHeightPt);
-        if (dec.MaxHeightPt.HasValue) drawH = Math.Min(drawH, dec.MaxHeightPt.Value);
+        double drawH = ex is null ? boxHeightPt : Math.Max(ex.MinHeightPt ?? 0.0, ex.FixedHeightPt ?? boxHeightPt);
+        if (ex?.MaxHeightPt is { } maxH) drawH = Math.Min(drawH, maxH);
 
-        double tl = dec.CornerTopLeftPt ?? dec.CornerRadiusPt;
-        double tr = dec.CornerTopRightPt ?? dec.CornerRadiusPt;
-        double br = dec.CornerBottomRightPt ?? dec.CornerRadiusPt;
-        double bl = dec.CornerBottomLeftPt ?? dec.CornerRadiusPt;
+        double tl = ex?.CornerTopLeftPt ?? dec.CornerRadiusPt;
+        double tr = ex?.CornerTopRightPt ?? dec.CornerRadiusPt;
+        double br = ex?.CornerBottomRightPt ?? dec.CornerRadiusPt;
+        double bl = ex?.CornerBottomLeftPt ?? dec.CornerRadiusPt;
 
+        bool pushedOuter = false;
         if (!ctx.IsDryRun)
         {
-            bool pushedOuter = false;
-            if (dec.OpacityValue is < 0.999)
+            if (ex is not null)
             {
-                string gs = canvas.RegisterOpacity(dec.OpacityValue.Value);
-                canvas.Stream.Append("q ").Append(gs).Append(" gs\n");
-                pushedOuter = true;
-            }
-            if (dec.Transform is { HasAny: true } tf)
-            {
-                if (!pushedOuter) { canvas.Stream.Append("q\n"); pushedOuter = true; }
-                AppendPdfTransformCm(canvas.Stream, canvas.HeightPt, boxX + boxW * 0.5, yTopPt + drawH * 0.5, tf);
-            }
-            if (dec.ClipToBoundsFlag)
-            {
-                if (!pushedOuter) { canvas.Stream.Append("q\n"); pushedOuter = true; }
-                PdfWriterEngine.AppendRoundedRectPathTopDown(canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH, tl, tr, br, bl);
-                canvas.Stream.Append("W n\n");
+                if (ex.OpacityValue is < 0.999)
+                {
+                    string gs = canvas.RegisterOpacity(ex.OpacityValue.Value);
+                    canvas.Stream.Append("q ").Append(gs).Append(" gs\n");
+                    pushedOuter = true;
+                }
+                if (ex.Transform is { HasAny: true } tf)
+                {
+                    if (!pushedOuter) { canvas.Stream.Append("q\n"); pushedOuter = true; }
+                    AppendPdfTransformCm(canvas.Stream, canvas.HeightPt, boxX + boxW * 0.5, yTopPt + drawH * 0.5, tf);
+                }
+                if (ex.ClipToBoundsFlag)
+                {
+                    if (!pushedOuter) { canvas.Stream.Append("q\n"); pushedOuter = true; }
+                    PdfWriterEngine.AppendRoundedRectPathTopDown(canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH, tl, tr, br, bl);
+                    canvas.Stream.Append("W n\n");
+                }
+
+                if (ex.Shadow is not null)
+                {
+                    if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
+                    PdfWriterEngine.DrawBoxShadowTopDown(
+                        canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH,
+                        tl, tr, br, bl,
+                        ex.Shadow.BlurPt, ex.Shadow.OffsetXPt, ex.Shadow.OffsetYPt,
+                        ex.Shadow.ColorHex, ex.Shadow.Opacity, canvas.RegisterOpacity);
+                    if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+                }
             }
 
-            if (dec.Shadow is not null)
+            if (ex?.BackgroundGradient is not null)
             {
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
-                PdfWriterEngine.DrawBoxShadowTopDown(
-                    canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH,
-                    tl, tr, br, bl,
-                    dec.Shadow.BlurPt, dec.Shadow.OffsetXPt, dec.Shadow.OffsetYPt,
-                    dec.Shadow.ColorHex, dec.Shadow.Opacity, canvas.RegisterOpacity);
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
-            }
-
-            if (dec.BackgroundGradient is not null)
-            {
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Background");
-                if (dec.BackgroundGradientIsRadial)
-                    DrawRadialGradientBox(canvas, boxX, yTopPt, boxW, drawH, tl, tr, br, bl, dec.BackgroundGradient);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Background");
+                if (ex.BackgroundGradientIsRadial)
+                    DrawRadialGradientBox(canvas, boxX, yTopPt, boxW, drawH, tl, tr, br, bl, ex.BackgroundGradient);
                 else
-                    DrawLinearGradientBox(canvas, boxX, yTopPt, boxW, drawH, tl, tr, br, bl, dec.BackgroundGradient);
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+                    DrawLinearGradientBox(canvas, boxX, yTopPt, boxW, drawH, tl, tr, br, bl, ex.BackgroundGradient);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
             }
             else if (dec.BackgroundHex is not null)
             {
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Background");
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Background");
                 canvas.Stream.Append("q ");
                 PdfWriterEngine.AppendColorOp(canvas.Stream, dec.BackgroundHex, false);
                 canvas.Stream.Append(' ');
                 PdfWriterEngine.AppendRoundedRectPathTopDown(canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH, tl, tr, br, bl);
                 canvas.Stream.Append("f Q\n");
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
             }
 
-            double tW = dec.BorderTopPt ?? dec.BorderThicknessPt;
-            string? tHex = dec.BorderTopHex ?? dec.BorderColorHex;
-            double rW = dec.BorderRightPt ?? dec.BorderThicknessPt;
-            string? rHex = dec.BorderRightHex ?? dec.BorderColorHex;
+            double tW = ex?.BorderTopPt ?? dec.BorderThicknessPt;
+            string? tHex = ex?.BorderTopHex ?? dec.BorderColorHex;
+            double rW = ex?.BorderRightPt ?? dec.BorderThicknessPt;
+            string? rHex = ex?.BorderRightHex ?? dec.BorderColorHex;
             double bW = dec.BorderBottomPt ?? dec.BorderThicknessPt;
             string? bHex = dec.BorderBottomHex ?? dec.BorderColorHex;
-            double lW = dec.BorderLeftPt ?? dec.BorderThicknessPt;
-            string? lHex = dec.BorderLeftHex ?? dec.BorderColorHex;
+            double lW = ex?.BorderLeftPt ?? dec.BorderThicknessPt;
+            string? lHex = ex?.BorderLeftHex ?? dec.BorderColorHex;
 
             if ((tW > 0 && tHex is not null) || (rW > 0 && rHex is not null) || (bW > 0 && bHex is not null) || (lW > 0 && lHex is not null))
             {
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
                 PdfWriterEngine.DrawBorderSidesTopDown(
                     canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH,
                     tW, tHex, rW, rHex, bW, bHex, lW, lHex,
-                    tl, tr, br, bl, dec.BorderDashLengthPt, dec.BorderGapLengthPt);
-                if (ctx.StructTree is not null && ctx.ArtifactDepth == 0) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+                    tl, tr, br, bl, ex?.BorderDashLengthPt, ex?.BorderGapLengthPt);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
             }
+        }
 
-            double innerW = dec.UnconstrainedFlag
-                ? Math.Max(boxW - dec.PadLeftPt - dec.PadRightPt, 100_000.0)
-                : Math.Max(8.0, boxW - dec.PadLeftPt - dec.PadRightPt);
-            double innerH = Math.Max(0.0, drawH - dec.PadTopPt - dec.PadBottomPt);
-            double childOffsetY = 0.0;
-            double drawChildH = innerH;
-            if (dec.VerticalAlign != PdfVerticalAlign.Top)
+        double innerW = ex?.UnconstrainedFlag == true
+            ? Math.Max(boxW - dec.PadLeftPt - dec.PadRightPt, 100_000.0)
+            : Math.Max(8.0, boxW - dec.PadLeftPt - dec.PadRightPt);
+        double innerH = Math.Max(0.0, drawH - dec.PadTopPt - dec.PadBottomPt);
+        double childOffsetY = 0.0;
+        double drawChildH = innerH;
+        if (!ctx.IsDryRun && dec.VerticalAlign != PdfVerticalAlign.Top)
+        {
+            double childNaturalH = MeasureHeight(dec.Child, innerW, ctx, pageIndex);
+            childOffsetY = dec.VerticalAlign switch
             {
-                double childNaturalH = MeasureHeight(dec.Child, innerW, ctx, pageIndex);
-                childOffsetY = dec.VerticalAlign switch
-                {
-                    PdfVerticalAlign.Middle => Math.Max(0.0, (innerH - childNaturalH) * 0.5),
-                    PdfVerticalAlign.Bottom => Math.Max(0.0, innerH - childNaturalH),
-                    _ => 0.0
-                };
-                drawChildH = Math.Min(innerH, childNaturalH);
-            }
+                PdfVerticalAlign.Middle => Math.Max(0.0, (innerH - childNaturalH) * 0.5),
+                PdfVerticalAlign.Bottom => Math.Max(0.0, innerH - childNaturalH),
+                _ => 0.0
+            };
+            drawChildH = Math.Min(innerH, childNaturalH);
+        }
 
-            if (dec.HorizontalAlign != PdfHorizontalAlign.Stretch && dec.Child is PdfRichTextNode rtNode)
+        if (dec.HorizontalAlign != PdfHorizontalAlign.Stretch && dec.Child is PdfRichTextNode rtNode)
+        {
+            TextAlignment overrideAlign = dec.HorizontalAlign switch
             {
-                TextAlignment overrideAlign = dec.HorizontalAlign switch
-                {
-                    PdfHorizontalAlign.Center => TextAlignment.Center,
-                    PdfHorizontalAlign.Right => TextAlignment.Right,
-                    _ => TextAlignment.Left
-                };
-                RenderRichTextAtomic(rtNode, boxX + dec.PadLeftPt, yTopPt + dec.PadTopPt + childOffsetY, innerW, ctx, pageIndex, overrideAlign);
-            }
-            else
-            {
-                RenderAtomic(dec.Child, boxX + dec.PadLeftPt, yTopPt + dec.PadTopPt + childOffsetY, innerW, drawChildH, ctx, pageIndex);
-            }
+                PdfHorizontalAlign.Center => TextAlignment.Center,
+                PdfHorizontalAlign.Right => TextAlignment.Right,
+                _ => TextAlignment.Left
+            };
+            RenderRichTextAtomic(rtNode, boxX + dec.PadLeftPt, yTopPt + dec.PadTopPt + childOffsetY, innerW, ctx, pageIndex, overrideAlign);
+        }
+        else
+        {
+            RenderAtomic(dec.Child, boxX + dec.PadLeftPt, yTopPt + dec.PadTopPt + childOffsetY, innerW, drawChildH, ctx, pageIndex);
+        }
 
-            if (dec.DebugLabel is not null)
+        if (!ctx.IsDryRun)
+        {
+            if (ex?.DebugLabel is not null)
             {
-                string dHex = dec.DebugColorHex ?? "EF4444";
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
+                string dHex = ex.DebugColorHex ?? "EF4444";
                 PdfWriterEngine.DrawBorderSidesTopDown(canvas.Stream, canvas.HeightPt, boxX, yTopPt, boxW, drawH, 0.75, dHex, 0.75, dHex, 0.75, dHex, 0.75, dHex, 0, 0, 0, 0, 3.0, 2.0);
-                double badgeW = Math.Min(boxW, Math.Max(28.0, dec.DebugLabel.Length * 4.5 + 8.0));
+                double badgeW = Math.Min(boxW, Math.Max(28.0, ex.DebugLabel.Length * 4.5 + 8.0));
                 PdfWriterEngine.DrawRectTopDown(canvas.Stream, canvas.HeightPt, boxX, yTopPt, badgeW, 11.0, dHex, null, 0.0, 0.0);
-                PdfWriterEngine.DrawAlignedLineTopDown(canvas.Stream, canvas.HeightPt, dec.DebugLabel, boxX + 3.0, badgeW, yTopPt + 8.5, 6.8, PdfFontFamily.Bold, "FFFFFF", TextAlignment.Left);
+                PdfWriterEngine.DrawAlignedLineTopDown(canvas.Stream, canvas.HeightPt, ex.DebugLabel, boxX + 3.0, badgeW, yTopPt + 8.5, 6.8, PdfFontFamily.Bold, "FFFFFF", TextAlignment.Left);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
             }
 
-            if (dec.DebugPointerLabel is not null)
-                DrawDebugPointerOverlay(canvas, boxX, yTopPt, boxW, dec.DebugPointerLabel, dec.DebugPointerColorHex);
+            if (ex?.DebugPointerLabel is not null)
+            {
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.BeginArtifact(canvas.Stream, "Layout");
+                DrawDebugPointerOverlay(canvas, boxX, yTopPt, boxW, ex.DebugPointerLabel, ex.DebugPointerColorHex);
+                if (ctx.StructTree is not null) PdfStructureTreeBuilder.EndMarkedContent(canvas.Stream);
+            }
 
             if (pushedOuter)
                 canvas.Stream.Append("/GS0 gs Q\n");
         }
     }
 
-    private static bool HasVisualChrome(PdfDecorationNode dec) =>
-        dec.BackgroundHex is not null ||
-        dec.BackgroundGradient is not null ||
-        dec.Shadow is not null ||
-        dec.BorderColorHex is not null ||
-        dec.BorderTopHex is not null ||
-        dec.BorderRightHex is not null ||
-        dec.BorderBottomHex is not null ||
-        dec.BorderLeftHex is not null ||
-        dec.DebugLabel is not null ||
-        dec.DebugPointerLabel is not null;
+    private static bool HasVisualChrome(PdfDecorationNode dec)
+    {
+        if (dec.BackgroundHex is not null || dec.BorderColorHex is not null || dec.BorderBottomHex is not null)
+            return true;
+        PdfDecorationExtras? ex = dec.Extras;
+        return ex is not null && (
+            ex.BackgroundGradient is not null ||
+            ex.Shadow is not null ||
+            ex.BorderTopHex is not null ||
+            ex.BorderRightHex is not null ||
+            ex.BorderLeftHex is not null ||
+            ex.DebugLabel is not null ||
+            ex.DebugPointerLabel is not null);
+    }
 
 }

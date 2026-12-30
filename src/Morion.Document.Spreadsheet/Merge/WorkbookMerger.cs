@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Xml.Linq;
 using Morion.Document.Charts;
-using Morion.Document.Diagrams;
 using Morion.Document.Spreadsheet;
 using Morion.Document.Templates;
 
@@ -14,11 +14,13 @@ namespace Morion.Document.Merge;
 /// <summary>
 /// Merges multiple SpreadsheetML (<c>.xlsx</c>) workbooks into a single valid package.
 /// </summary>
-public static class WorkbookMerger
+public static partial class WorkbookMerger
 {
     private static readonly XNamespace S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+    private static readonly XNamespace Cx = ExtendedChartXmlWriter.ChartExNamespace;
+    private static readonly XNamespace Xm = SpreadsheetX14XmlWriter.Xm;
 
     private const string MainPartPath = "xl/workbook.xml";
     private const string SharedStringsPartPath = "xl/sharedStrings.xml";
@@ -29,6 +31,9 @@ public static class WorkbookMerger
     private const string RelTable = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
     private const string RelComments = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
     private const string RelVmlDrawing = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
+    private const string RelPivotTable = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable";
+    private const string RelPivotCacheDef = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition";
+    private const string RelPivotCacheRecords = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheRecords";
 
     private const string WorksheetContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
     private const string SharedStringsContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
@@ -36,6 +41,9 @@ public static class WorkbookMerger
     private const string TableContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml";
     private const string CommentsContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
     private const string VmlDrawingContentType = "application/vnd.openxmlformats-officedocument.vmlDrawing";
+    private const string PivotTableContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml";
+    private const string PivotCacheDefContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml";
+    private const string PivotCacheRecordsContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml";
 
     private static readonly string[] WorkbookChildOrder =
     {
@@ -44,6 +52,36 @@ public static class WorkbookMerger
         "customWorkbookViews", "pivotCaches", "smartTagPr", "smartTagTypes", "webPublishing",
         "fileRecoveryPr", "webPublishObjects", "extLst"
     };
+
+    private sealed class MergeCounters
+    {
+        public int MaxSheetPartNum;
+        public int MaxChartSheetPartNum;
+        public int MaxDrawingPartNum;
+        public int MaxTablePartNum;
+        public int MaxCommentPartNum;
+        public int MaxVmlPartNum;
+        public int MaxThreadedCommentPartNum;
+        public int MaxPivotTablePartNum;
+        public int MaxPivotCachePartNum;
+        public int MaxPivotCacheId;
+        public int MaxSlicerPartNum;
+        public int MaxSlicerCachePartNum;
+        public int MaxTimelinePartNum;
+        public int MaxTimelineCachePartNum;
+        public int MaxExternalLinkPartNum;
+        public int MaxTableId;
+        public int MediaCounter;
+        public int ChartCounter;
+        public int ExtraCounter;
+    }
+
+    private sealed record OrderedSheetInfo(
+        string Name,
+        string PartPath,
+        bool IsChartSheet,
+        string? State,
+        int SrcSheetId);
 
     /// <summary>Performs the merge operation.</summary>
     public static byte[] Merge(IEnumerable<string> paths, WorkbookMergeOptions? options = null) =>
@@ -101,15 +139,30 @@ public static class WorkbookMerger
             }
         }
 
-        int maxSheetPartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/worksheets/sheet", ".xml");
-        int maxDrawingPartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/drawings/drawing", ".xml");
-        int maxTablePartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/tables/table", ".xml");
-        int maxCommentPartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/comments", ".xml");
-        int maxVmlPartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/drawings/vmlDrawing", ".vml");
-        int maxThreadedCommentPartNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "xl/threadedComments/threadedComment", ".xml");
-        int maxTableId = FindMaxTableIdAndNames(basePkg, out HashSet<string> usedTableNames);
+        var counters = new MergeCounters
+        {
+            MaxSheetPartNum = FindMaxNumericPartSuffix(basePkg, "xl/worksheets/sheet", ".xml"),
+            MaxChartSheetPartNum = FindMaxNumericPartSuffix(basePkg, "xl/chartsheets/sheet", ".xml"),
+            MaxDrawingPartNum = FindMaxNumericPartSuffix(basePkg, "xl/drawings/drawing", ".xml"),
+            MaxTablePartNum = FindMaxNumericPartSuffix(basePkg, "xl/tables/table", ".xml"),
+            MaxCommentPartNum = FindMaxNumericPartSuffix(basePkg, "xl/comments", ".xml"),
+            MaxVmlPartNum = FindMaxNumericPartSuffix(basePkg, "xl/drawings/vmlDrawing", ".vml"),
+            MaxThreadedCommentPartNum = FindMaxNumericPartSuffix(basePkg, "xl/threadedComments/threadedComment", ".xml"),
+            MaxPivotTablePartNum = FindMaxNumericPartSuffix(basePkg, "xl/pivotTables/pivotTable", ".xml"),
+            MaxPivotCachePartNum = FindMaxNumericPartSuffix(basePkg, "xl/pivotCache/pivotCacheDefinition", ".xml"),
+            MaxPivotCacheId = FindMaxPivotCacheId(baseWbRoot),
+            MaxSlicerPartNum = FindMaxNumericPartSuffix(basePkg, "xl/slicers/slicer", ".xml"),
+            MaxSlicerCachePartNum = FindMaxNumericPartSuffix(basePkg, "xl/slicerCaches/slicerCache", ".xml"),
+            MaxTimelinePartNum = FindMaxNumericPartSuffix(basePkg, "xl/timelines/timeline", ".xml"),
+            MaxTimelineCachePartNum = FindMaxNumericPartSuffix(basePkg, "xl/timelineCaches/timelineCache", ".xml"),
+            MaxExternalLinkPartNum = FindMaxNumericPartSuffix(basePkg, "xl/externalLinks/externalLink", ".xml"),
+            MaxTableId = FindMaxTableIdAndNames(basePkg, out HashSet<string> usedTableNames)
+        };
+
+        HashSet<string> usedPivotNames = CollectExistingPartRootNames(basePkg, "xl/pivotTables/pivotTable", ".xml");
+        HashSet<string> usedSlicerCacheNames = CollectExistingPartRootNames(basePkg, "xl/slicerCaches/slicerCache", ".xml");
+        HashSet<string> usedTimelineCacheNames = CollectExistingPartRootNames(basePkg, "xl/timelineCaches/timelineCache", ".xml");
         int sheetCounter = usedNames.Count;
-        int mediaCounter = 0, chartCounter = 0, extraCounter = 0;
 
         bool baseIs1904 = IsDate1904Workbook(baseWbRoot);
         var sstState = new SharedStringsMergeState(basePkg);
@@ -123,75 +176,128 @@ public static class WorkbookMerger
             double dateEpochDelta = srcIs1904 == baseIs1904 ? 0.0 : (srcIs1904 ? 1462.0 : -1462.0);
             HashSet<int>? srcDateStyleIndices = dateEpochDelta != 0.0 ? FindDateStyleIndices(srcPkg) : null;
 
+            string prefix = $"m{wbIdx}";
             Dictionary<int, int> sstMap = sstState.MergeFrom(srcPkg);
             (Dictionary<int, int> xfMap, Dictionary<int, int> dxfMap) = stylesState.MergeFrom(srcPkg);
+            (Dictionary<int, int> cmMap, Dictionary<int, int> vmMap) = MergeRichDataAndMetadata(srcPkg, basePkg, prefix, counters);
+            Dictionary<int, int> extLinkIndexMap = MergeExternalLinks(srcPkg, basePkg, baseWbRoot, srcWbRoot, counters);
 
-            List<(string SrcName, string SrcSheetPart)> srcSheets = GetOrderedWorksheets(srcPkg);
-            var plannedSheets = new List<(string SrcName, string TargetName, string SrcSheetPart)>(srcSheets.Count);
+            List<OrderedSheetInfo> srcSheets = GetOrderedSheets(srcPkg);
+            var plannedSheets = new List<(OrderedSheetInfo Src, string TargetName, int DestSheetId)>(srcSheets.Count);
             var sheetRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach ((string srcName, string srcSheetPart) in srcSheets)
+            var srcToDestSheetId = new Dictionary<int, int>();
+
+            foreach (OrderedSheetInfo srcInfo in srcSheets)
             {
                 string targetName;
                 if (options.DeduplicateSheetNames)
                 {
-                    targetName = SpreadsheetReferenceHelper.SanitizeSheetName(srcName, usedNames, ++sheetCounter);
+                    targetName = SpreadsheetReferenceHelper.SanitizeSheetName(srcInfo.Name, usedNames, ++sheetCounter);
                 }
                 else
                 {
-                    targetName = srcName;
+                    targetName = srcInfo.Name;
                     if (!usedNames.Add(targetName))
                         throw new InvalidOperationException($"Duplicate worksheet name '{targetName}' encountered while merging workbooks.");
                 }
 
-                plannedSheets.Add((srcName, targetName, srcSheetPart));
-                if (!string.Equals(srcName, targetName, StringComparison.OrdinalIgnoreCase))
+                int destSheetId = ++maxSheetId;
+                plannedSheets.Add((srcInfo, targetName, destSheetId));
+                if (srcInfo.SrcSheetId > 0) srcToDestSheetId[srcInfo.SrcSheetId] = destSheetId;
+                if (!string.Equals(srcInfo.Name, targetName, StringComparison.OrdinalIgnoreCase))
                 {
-                    sheetRenameMap[srcName] = targetName;
+                    sheetRenameMap[srcInfo.Name] = targetName;
                 }
             }
 
-            string prefix = $"m{wbIdx}";
             var plannedTablesByPart = new Dictionary<string, (int Id, string Name)>(StringComparer.OrdinalIgnoreCase);
+            var srcToDestTableId = new Dictionary<int, int>();
             var tableRenameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach ((_, _, string srcSheetPart) in plannedSheets)
+            foreach ((OrderedSheetInfo srcInfo, _, _) in plannedSheets)
             {
-                PlanWorksheetTableNames(srcPkg, srcSheetPart, ref maxTableId, usedTableNames, plannedTablesByPart, tableRenameMap);
+                if (!srcInfo.IsChartSheet)
+                {
+                    PlanWorksheetTableNames(srcPkg, srcInfo.PartPath, counters, usedTableNames, plannedTablesByPart, srcToDestTableId, tableRenameMap);
+                }
             }
 
+            var copiedPivotCaches = new Dictionary<string, (int NewCacheId, string DestCacheDefPart)>(StringComparer.OrdinalIgnoreCase);
+            var srcToDestPivotCacheId = new Dictionary<int, int>();
+            var pivotNameMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var copiedSlicerDocs = new List<XDocument>();
+            var copiedTimelineDocs = new List<XDocument>();
+
             int firstImportedSheetIdx = destSheetCount;
-            foreach ((_, string targetName, string srcSheetPart) in plannedSheets)
+            foreach ((OrderedSheetInfo srcInfo, string targetName, int destSheetId) in plannedSheets)
             {
-                XDocument clonedWs = new XDocument(srcPkg.GetRequiredXml(srcSheetPart));
-                RemapWorksheetContent(clonedWs, sstMap, xfMap, dxfMap, dateEpochDelta, srcDateStyleIndices, sheetRenameMap, tableRenameMap);
+                XDocument clonedDoc = new XDocument(srcPkg.GetRequiredXml(srcInfo.PartPath));
+                string sheetRid;
+                if (srcInfo.IsChartSheet)
+                {
+                    if (clonedDoc.Root is not null)
+                    {
+                        foreach (XElement sv in clonedDoc.Root.Descendants(S + "sheetView"))
+                            sv.Attribute("tabSelected")?.Remove();
+                    }
 
-                string destSheetPart = $"xl/worksheets/sheet{++maxSheetPartNum}.xml";
-                CopyWorksheetDependencies(
-                    srcPkg, basePkg, srcSheetPart, destSheetPart, clonedWs, prefix, sheetRenameMap, tableRenameMap, plannedTablesByPart,
-                    ref maxDrawingPartNum, ref maxTablePartNum, ref maxCommentPartNum, ref maxVmlPartNum, ref maxThreadedCommentPartNum,
-                    ref maxTableId, usedTableNames, ref mediaCounter, ref chartCounter, ref extraCounter);
+                    int csNum = ++counters.MaxChartSheetPartNum;
+                    string destChartSheetPart = $"xl/chartsheets/sheet{csNum}.xml";
+                    CopyChartSheetDependencies(
+                        srcPkg, basePkg, srcInfo.PartPath, destChartSheetPart, clonedDoc, prefix, sheetRenameMap, counters);
 
-                basePkg.XmlParts[destSheetPart] = clonedWs;
-                basePkg.SetOverrideContentType(destSheetPart, WorksheetContentType);
+                    basePkg.XmlParts[destChartSheetPart] = clonedDoc;
+                    basePkg.SetOverrideContentType(destChartSheetPart, SpreadsheetDrawingsXmlWriter.CtChartsheet);
+                    sheetRid = basePkg.AddRelationship(
+                        MainPartPath,
+                        SpreadsheetDrawingsXmlWriter.RelChartsheet,
+                        $"chartsheets/sheet{csNum}.xml");
+                }
+                else
+                {
+                    RemapWorksheetContent(
+                        clonedDoc, sstMap, xfMap, dxfMap, cmMap, vmMap, dateEpochDelta, srcDateStyleIndices,
+                        sheetRenameMap, tableRenameMap, extLinkIndexMap);
 
-                string sheetRid = basePkg.AddRelationship(MainPartPath, RelWorksheet, $"worksheets/sheet{maxSheetPartNum}.xml");
-                baseSheets.Add(new XElement(S + "sheet",
+                    int wsNum = ++counters.MaxSheetPartNum;
+                    string destSheetPart = $"xl/worksheets/sheet{wsNum}.xml";
+                    CopyWorksheetDependencies(
+                        srcPkg, basePkg, baseWbRoot, srcInfo.PartPath, destSheetPart, clonedDoc, prefix,
+                        sheetRenameMap, tableRenameMap, extLinkIndexMap, plannedTablesByPart,
+                        counters, usedTableNames, usedPivotNames, copiedPivotCaches, srcToDestPivotCacheId,
+                        pivotNameMap, copiedSlicerDocs, copiedTimelineDocs);
+
+                    basePkg.XmlParts[destSheetPart] = clonedDoc;
+                    basePkg.SetOverrideContentType(destSheetPart, WorksheetContentType);
+                    sheetRid = basePkg.AddRelationship(MainPartPath, RelWorksheet, $"worksheets/sheet{wsNum}.xml");
+                }
+
+                var sheetEl = new XElement(S + "sheet",
                     new XAttribute("name", targetName),
-                    new XAttribute("sheetId", (++maxSheetId).ToString(CultureInfo.InvariantCulture)),
-                    new XAttribute(R + "id", sheetRid)));
+                    new XAttribute("sheetId", destSheetId.ToString(CultureInfo.InvariantCulture)),
+                    new XAttribute(R + "id", sheetRid));
+                if (!string.IsNullOrEmpty(srcInfo.State))
+                {
+                    sheetEl.SetAttributeValue("state", srcInfo.State);
+                }
+
+                baseSheets.Add(sheetEl);
                 destSheetCount++;
             }
 
+            MergeWorkbookSlicerAndTimelineCaches(
+                srcPkg, basePkg, baseWbRoot, srcWbRoot, counters,
+                usedSlicerCacheNames, usedTimelineCacheNames,
+                srcToDestPivotCacheId, srcToDestSheetId, srcToDestTableId, pivotNameMap,
+                copiedSlicerDocs, copiedTimelineDocs);
+
             MergeWorkbookPersons(srcPkg, basePkg);
-            if (srcPkg.XmlParts.ContainsKey(ExcelFormulaXmlCompatibility.MetadataPartPath))
-            {
-                ExcelFormulaXmlCompatibility.EnsureDynamicArrayMetadataPart(basePkg);
-            }
 
             MergeDefinedNames(
                 baseWbRoot,
                 srcWbRoot,
                 sheetRenameMap,
                 tableRenameMap,
+                extLinkIndexMap,
                 firstImportedSheetIdx,
                 plannedSheets.Count,
                 globalDefinedNames,
@@ -208,16 +314,21 @@ public static class WorkbookMerger
         Dictionary<int, int> sstMap,
         Dictionary<int, int> xfMap,
         Dictionary<int, int> dxfMap,
+        Dictionary<int, int> cmMap,
+        Dictionary<int, int> vmMap,
         double dateEpochDelta,
         HashSet<int>? srcDateStyleIndices,
         Dictionary<string, string> sheetRenameMap,
-        Dictionary<string, string> tableRenameMap)
+        Dictionary<string, string> tableRenameMap,
+        Dictionary<int, int> extLinkIndexMap)
     {
         if (wsDoc.Root is null) return;
 
         foreach (XElement sv in wsDoc.Root.Descendants(S + "sheetView")) sv.Attribute("tabSelected")?.Remove();
-        foreach (XElement row in wsDoc.Root.Descendants(S + "row")) MergePackageHelpers.RemapIntAttribute(row, "style", xfMap);
+        foreach (XElement row in wsDoc.Root.Descendants(S + "row")) MergePackageHelpers.RemapIntAttribute(row, "s", xfMap);
         foreach (XElement col in wsDoc.Root.Descendants(S + "col")) MergePackageHelpers.RemapIntAttribute(col, "style", xfMap);
+
+        bool rewriteFormulas = sheetRenameMap.Count > 0 || tableRenameMap.Count > 0 || extLinkIndexMap.Count > 0;
 
         foreach (XElement c in wsDoc.Root.Descendants(S + "c"))
         {
@@ -225,6 +336,24 @@ public static class WorkbookMerger
                 ? parsedS
                 : -1;
             MergePackageHelpers.RemapIntAttribute(c, "s", xfMap);
+
+            if (c.Attribute("cm") is { } cmAttr &&
+                int.TryParse(cmAttr.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldCm))
+            {
+                if (cmMap.TryGetValue(oldCm, out int newCm))
+                    cmAttr.Value = newCm.ToString(CultureInfo.InvariantCulture);
+                else
+                    cmAttr.Remove();
+            }
+
+            if (c.Attribute("vm") is { } vmAttr &&
+                int.TryParse(vmAttr.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int oldVm))
+            {
+                if (vmMap.TryGetValue(oldVm, out int newVm))
+                    vmAttr.Value = newVm.ToString(CultureInfo.InvariantCulture);
+                else
+                    vmAttr.Remove();
+            }
 
             string? cellType = (string?)c.Attribute("t");
             if (string.Equals(cellType, "s", StringComparison.Ordinal))
@@ -253,11 +382,11 @@ public static class WorkbookMerger
                 }
             }
 
-            if ((sheetRenameMap.Count > 0 || tableRenameMap.Count > 0) &&
+            if (rewriteFormulas &&
                 c.Element(S + "f") is { } fEl &&
                 !string.IsNullOrWhiteSpace(fEl.Value))
             {
-                string updated = RewriteMergedFormula(fEl.Value, sheetRenameMap, tableRenameMap);
+                string updated = RewriteMergedFormula(fEl.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
                 if (!string.Equals(updated, fEl.Value, StringComparison.Ordinal))
                 {
                     fEl.Value = updated;
@@ -272,20 +401,27 @@ public static class WorkbookMerger
                 MergePackageHelpers.RemapIntAttribute(cfRule, "dxfId", dxfMap);
         }
 
-        if (sheetRenameMap.Count > 0 || tableRenameMap.Count > 0)
+        if (rewriteFormulas)
         {
             foreach (XElement cfFormula in wsDoc.Root.Descendants(S + "cfRule").Elements(S + "formula"))
             {
                 if (!string.IsNullOrWhiteSpace(cfFormula.Value))
-                    cfFormula.Value = RewriteMergedFormula(cfFormula.Value, sheetRenameMap, tableRenameMap);
+                    cfFormula.Value = RewriteMergedFormula(cfFormula.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
             }
 
             foreach (XElement dv in wsDoc.Root.Descendants(S + "dataValidation"))
             {
                 if (dv.Element(S + "formula1") is { } f1 && !string.IsNullOrWhiteSpace(f1.Value))
-                    f1.Value = RewriteMergedFormula(f1.Value, sheetRenameMap, tableRenameMap);
+                    f1.Value = RewriteMergedFormula(f1.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
                 if (dv.Element(S + "formula2") is { } f2 && !string.IsNullOrWhiteSpace(f2.Value))
-                    f2.Value = RewriteMergedFormula(f2.Value, sheetRenameMap, tableRenameMap);
+                    f2.Value = RewriteMergedFormula(f2.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
+            }
+
+            // Rewrite x14:dataValidation, x14:sparklineGroups, and x14:conditionalFormatting formulas (<xm:f>).
+            foreach (XElement xmFormula in wsDoc.Root.Descendants(Xm + "f"))
+            {
+                if (!string.IsNullOrWhiteSpace(xmFormula.Value))
+                    xmFormula.Value = RewriteMergedFormula(xmFormula.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
             }
         }
 
@@ -306,7 +442,8 @@ public static class WorkbookMerger
     private static string RewriteMergedFormula(
         string formula,
         Dictionary<string, string> sheetRenameMap,
-        Dictionary<string, string> tableRenameMap)
+        Dictionary<string, string> tableRenameMap,
+        Dictionary<int, int> extLinkIndexMap)
     {
         string updated = formula;
         if (sheetRenameMap.Count > 0)
@@ -319,57 +456,154 @@ public static class WorkbookMerger
             updated = A1FormulaReferenceRewriter.RenameTables(updated, tableRenameMap);
         }
 
+        if (extLinkIndexMap.Count > 0)
+        {
+            updated = RemapExternalLinkIndices(updated, extLinkIndexMap);
+        }
+
         return updated;
     }
 
-    private static void PlanWorksheetTableNames(
-        TemplatePackage srcPkg,
-        string srcSheetPart,
-        ref int maxTableId,
-        HashSet<string> usedTableNames,
-        Dictionary<string, (int Id, string Name)> plannedTablesByPart,
-        Dictionary<string, string> tableRenameMap)
+    private static string RemapExternalLinkIndices(string formula, Dictionary<int, int> extLinkIndexMap)
     {
-        if (!srcPkg.XmlParts.TryGetValue(srcSheetPart, out XDocument? srcWsDoc) || srcWsDoc.Root is null)
-            return;
+        if (string.IsNullOrEmpty(formula) || formula.IndexOf('[') < 0) return formula;
 
-        string srcRelsPath = TemplatePackage.BuildRelsPath(srcSheetPart);
-        if (!srcPkg.XmlParts.TryGetValue(srcRelsPath, out XDocument? srcSheetRels))
-            return;
+        var sb = new StringBuilder(formula.Length);
+        int i = 0;
+        int len = formula.Length;
+        int tableBracketDepth = 0;
+        bool changed = false;
 
-        var relTargets = new Dictionary<string, string>(StringComparer.Ordinal);
-        string srcSheetDir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(srcRelsPath);
-        foreach (XElement rel in srcSheetRels.Descendants().Where(e => e.Name.LocalName == "Relationship"))
+        while (i < len)
         {
-            if (string.Equals((string?)rel.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
-                continue;
-            string? id = (string?)rel.Attribute("Id");
-            string? target = (string?)rel.Attribute("Target");
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(target))
-                relTargets[id] = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, target);
-        }
-
-        foreach (XElement tp in srcWsDoc.Descendants(S + "tablePart"))
-        {
-            string? rid = (string?)tp.Attribute(R + "id");
-            if (string.IsNullOrEmpty(rid) || !relTargets.TryGetValue(rid, out string? srcTablePart))
-                continue;
-            if (plannedTablesByPart.ContainsKey(srcTablePart))
-                continue;
-            if (!srcPkg.XmlParts.TryGetValue(srcTablePart, out XDocument? srcTableDoc) || srcTableDoc.Root is null)
-                continue;
-
-            int newTableId = ++maxTableId;
-            string rawName = ((string?)srcTableDoc.Root.Attribute("name") ??
-                              (string?)srcTableDoc.Root.Attribute("displayName") ??
-                              $"Table{newTableId}").Trim();
-            string uniqueName = AllocateUniqueTableName(rawName, usedTableNames);
-            plannedTablesByPart[srcTablePart] = (newTableId, uniqueName);
-            if (!string.Equals(rawName, uniqueName, StringComparison.OrdinalIgnoreCase))
+            char ch = formula[i];
+            if (tableBracketDepth > 0)
             {
-                tableRenameMap[rawName] = uniqueName;
+                if (ch == '\'' && i + 1 < len)
+                {
+                    sb.Append(formula, i, 2);
+                    i += 2;
+                    continue;
+                }
+
+                if (ch == '[') tableBracketDepth++;
+                else if (ch == ']') tableBracketDepth--;
+                sb.Append(ch);
+                i++;
+                continue;
             }
+
+            if (ch == '"')
+            {
+                int start = i++;
+                while (i < len)
+                {
+                    if (formula[i] == '"')
+                    {
+                        if (i + 1 < len && formula[i + 1] == '"') { i += 2; continue; }
+                        i++;
+                        break;
+                    }
+                    i++;
+                }
+                sb.Append(formula, start, i - start);
+                continue;
+            }
+
+            if (ch == '\'')
+            {
+                int qStart = i++;
+                int closeAfterQuote = i;
+                while (closeAfterQuote < len)
+                {
+                    if (formula[closeAfterQuote] == '\'')
+                    {
+                        if (closeAfterQuote + 1 < len && formula[closeAfterQuote + 1] == '\'')
+                        {
+                            closeAfterQuote += 2;
+                            continue;
+                        }
+                        closeAfterQuote++;
+                        break;
+                    }
+                    closeAfterQuote++;
+                }
+
+                bool followedByBang = closeAfterQuote < len && formula[closeAfterQuote] == '!';
+                if (followedByBang && i < closeAfterQuote && formula[i] == '[')
+                {
+                    int numStart = i + 1;
+                    int scan = numStart;
+                    while (scan < closeAfterQuote && char.IsAsciiDigit(formula[scan])) scan++;
+                    if (scan > numStart && scan < closeAfterQuote && formula[scan] == ']' &&
+                        int.TryParse(formula.AsSpan(numStart, scan - numStart), NumberStyles.None, CultureInfo.InvariantCulture, out int oldIdx) &&
+                        extLinkIndexMap.TryGetValue(oldIdx, out int newIdx) && newIdx != oldIdx)
+                    {
+                        sb.Append("'[").Append(newIdx.ToString(CultureInfo.InvariantCulture)).Append(']');
+                        sb.Append(formula, scan + 1, closeAfterQuote - (scan + 1));
+                        i = closeAfterQuote;
+                        changed = true;
+                        continue;
+                    }
+                }
+
+                sb.Append(formula, qStart, closeAfterQuote - qStart);
+                i = closeAfterQuote;
+                continue;
+            }
+
+            if (ch == '[')
+            {
+                bool canStartExternalLink = i == 0 || (!char.IsLetterOrDigit(formula[i - 1]) && formula[i - 1] is not ('_' or '.' or ']'));
+                if (canStartExternalLink)
+                {
+                    int numStart = i + 1;
+                    int scan = numStart;
+                    while (scan < len && char.IsAsciiDigit(formula[scan])) scan++;
+                    if (scan > numStart && scan < len && formula[scan] == ']' &&
+                        IsFollowedByExternalSheetBang(formula, scan + 1))
+                    {
+                        if (int.TryParse(formula.AsSpan(numStart, scan - numStart), NumberStyles.None, CultureInfo.InvariantCulture, out int oldIdx) &&
+                            extLinkIndexMap.TryGetValue(oldIdx, out int newIdx) && newIdx != oldIdx)
+                        {
+                            sb.Append('[').Append(newIdx.ToString(CultureInfo.InvariantCulture)).Append(']');
+                            changed = true;
+                        }
+                        else
+                        {
+                            sb.Append(formula, i, scan - i + 1);
+                        }
+
+                        i = scan + 1;
+                        continue;
+                    }
+                }
+
+                tableBracketDepth = 1;
+                sb.Append('[');
+                i++;
+                continue;
+            }
+
+            sb.Append(ch);
+            i++;
         }
+
+        return changed ? sb.ToString() : formula;
+    }
+
+    private static bool IsFollowedByExternalSheetBang(string formula, int startIndex)
+    {
+        int k = startIndex;
+        while (k < formula.Length)
+        {
+            char c = formula[k];
+            if (c == '!') return true;
+            if (!char.IsLetterOrDigit(c) && c is not ('_' or '.' or ':')) return false;
+            k++;
+        }
+
+        return false;
     }
 
     private static void MergeDefinedNames(
@@ -377,6 +611,7 @@ public static class WorkbookMerger
         XElement? srcWbRoot,
         Dictionary<string, string> sheetRenameMap,
         Dictionary<string, string> tableRenameMap,
+        Dictionary<int, int> extLinkIndexMap,
         int firstImportedSheetIdx,
         int importedSheetCount,
         HashSet<string> globalDefinedNames,
@@ -393,6 +628,7 @@ public static class WorkbookMerger
             return;
         }
 
+        bool rewriteFormulas = sheetRenameMap.Count > 0 || tableRenameMap.Count > 0 || extLinkIndexMap.Count > 0;
         XElement? baseDefinedNames = baseWbRoot.Element(S + "definedNames");
         void EnsureContainer()
         {
@@ -403,7 +639,6 @@ public static class WorkbookMerger
             }
         }
 
-        // Pass 1: sheet-scoped defined names (remap localSheetId).
         foreach (XElement srcDn in srcItems)
         {
             string? dnName = (string?)srcDn.Attribute("name");
@@ -417,23 +652,22 @@ public static class WorkbookMerger
 
             var cloned = new XElement(srcDn);
             cloned.SetAttributeValue("localSheetId", newLocalId.ToString(CultureInfo.InvariantCulture));
-            if ((sheetRenameMap.Count > 0 || tableRenameMap.Count > 0) && !string.IsNullOrWhiteSpace(cloned.Value))
+            if (rewriteFormulas && !string.IsNullOrWhiteSpace(cloned.Value))
             {
-                cloned.Value = RewriteMergedFormula(cloned.Value, sheetRenameMap, tableRenameMap);
+                cloned.Value = RewriteMergedFormula(cloned.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap);
             }
 
             EnsureContainer();
             baseDefinedNames!.Add(cloned);
         }
 
-        // Pass 2: workbook-global defined names (preserve global if unique; otherwise scope to imported sheets).
         foreach (XElement srcDn in srcItems)
         {
             string? dnName = (string?)srcDn.Attribute("name");
             if (string.IsNullOrWhiteSpace(dnName) || srcDn.Attribute("localSheetId") is not null) continue;
 
-            string formulaVal = (sheetRenameMap.Count > 0 || tableRenameMap.Count > 0) && !string.IsNullOrWhiteSpace(srcDn.Value)
-                ? RewriteMergedFormula(srcDn.Value, sheetRenameMap, tableRenameMap)
+            string formulaVal = rewriteFormulas && !string.IsNullOrWhiteSpace(srcDn.Value)
+                ? RewriteMergedFormula(srcDn.Value, sheetRenameMap, tableRenameMap, extLinkIndexMap)
                 : srcDn.Value;
 
             if (globalDefinedNames.Add(dnName))
@@ -505,7 +739,16 @@ public static class WorkbookMerger
 
     private static bool IsDateNumFmt(int numFmtId, Dictionary<int, string> customFormats)
     {
-        if ((numFmtId >= 14 && numFmtId <= 22) || (numFmtId >= 45 && numFmtId <= 47)) return true;
+        // ECMA-376 §18.8.30 built-in date-bearing formats (including CJK 27..36, 50..58);
+        // explicitly exclude pure time/duration formats (18..21, 45..47) which must NOT shift by ±1462 days.
+        if ((numFmtId >= 14 && numFmtId <= 17) ||
+            numFmtId == 22 ||
+            (numFmtId >= 27 && numFmtId <= 36) ||
+            (numFmtId >= 50 && numFmtId <= 58))
+        {
+            return true;
+        }
+
         if (!customFormats.TryGetValue(numFmtId, out string? code)) return false;
 
         bool inQuote = false;
@@ -526,371 +769,66 @@ public static class WorkbookMerger
         return false;
     }
 
-    private static void CopyWorksheetDependencies(
-        TemplatePackage srcPkg, TemplatePackage basePkg, string srcSheetPart, string destSheetPart,
-        XDocument clonedWs, string prefix, Dictionary<string, string> sheetRenameMap,
-        Dictionary<string, string> tableRenameMap,
-        Dictionary<string, (int Id, string Name)> plannedTablesByPart,
-        ref int maxDrawingPartNum, ref int maxTablePartNum,
-        ref int maxCommentPartNum, ref int maxVmlPartNum, ref int maxThreadedCommentPartNum,
-        ref int maxTableId, HashSet<string> usedTableNames, ref int mediaCounter, ref int chartCounter, ref int extraCounter)
+    private static int FindMaxNumericPartSuffix(TemplatePackage pkg, string prefix, string suffix)
     {
-        string srcRelsPath = TemplatePackage.BuildRelsPath(srcSheetPart);
-        var relById = new Dictionary<string, (string Type, string Target, bool IsExternal)>(StringComparer.Ordinal);
-        if (srcPkg.XmlParts.TryGetValue(srcRelsPath, out XDocument? srcSheetRels))
-        {
-            foreach (XElement rel in srcSheetRels.Descendants().Where(e => e.Name.LocalName == "Relationship"))
-            {
-                string? id = (string?)rel.Attribute("Id");
-                string? type = (string?)rel.Attribute("Type");
-                string? target = (string?)rel.Attribute("Target");
-                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(target))
-                    relById[id] = (type, target, string.Equals((string?)rel.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase));
-            }
-        }
+        int max = 0;
+        ScanKeys(pkg.XmlParts.Keys, prefix, suffix, ref max);
+        ScanKeys(pkg.BinaryParts.Keys, prefix, suffix, ref max);
+        return max;
 
-        foreach (XElement hl in clonedWs.Descendants(S + "hyperlink").ToList())
+        static void ScanKeys(IEnumerable<string> keys, string pfx, string sfx, ref int maxVal)
         {
-            XAttribute? ridAttr = hl.Attribute(R + "id");
-            if (ridAttr is not null)
+            foreach (string key in keys)
             {
-                if (relById.TryGetValue(ridAttr.Value, out var info) && info.IsExternal)
+                if (key.StartsWith(pfx, StringComparison.OrdinalIgnoreCase) &&
+                    key.EndsWith(sfx, StringComparison.OrdinalIgnoreCase) &&
+                    key.Length > pfx.Length + sfx.Length)
                 {
-                    ridAttr.Value = basePkg.AddRelationship(destSheetPart, info.Type, info.Target, isExternal: true);
-                }
-                else
-                {
-                    if (hl.Attribute("location") is null &&
-                        relById.TryGetValue(ridAttr.Value, out var internalInfo) &&
-                        internalInfo.Target.StartsWith('#'))
+                    ReadOnlySpan<char> mid = key.AsSpan(pfx.Length, key.Length - pfx.Length - sfx.Length);
+                    if (int.TryParse(mid, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) && val > maxVal)
                     {
-                        string loc = internalInfo.Target[1..];
-                        if (sheetRenameMap.Count > 0)
-                            loc = A1FormulaReferenceRewriter.RewriteHyperlinkLocation(loc, sheetRenameMap);
-                        hl.SetAttributeValue("location", loc);
-                    }
-                    ridAttr.Remove();
-                }
-            }
-
-            if (hl.Attribute(R + "id") is null && hl.Attribute("location") is null)
-            {
-                hl.Remove();
-            }
-        }
-
-        if (clonedWs.Root?.Element(S + "hyperlinks") is { HasElements: false } emptyHyperlinks)
-        {
-            emptyHyperlinks.Remove();
-        }
-
-        if (relById.Count == 0) return;
-
-        string srcSheetDir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(srcRelsPath);
-
-        foreach (XElement drawingEl in clonedWs.Descendants(S + "drawing"))
-        {
-            XAttribute? ridAttr = drawingEl.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-
-            string srcDrawingPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            if (!srcPkg.XmlParts.TryGetValue(srcDrawingPart, out XDocument? srcDrawingDoc)) continue;
-
-            string destDrawingPart = $"xl/drawings/drawing{++maxDrawingPartNum}.xml";
-            var clonedDrawing = new XDocument(srcDrawingDoc);
-            Dictionary<string, string> drawingRidMap = CopyDrawingRelationships(
-                srcPkg, basePkg, srcDrawingPart, destDrawingPart, prefix, sheetRenameMap, ref mediaCounter, ref chartCounter, ref extraCounter);
-
-            MergePackageHelpers.RemapRelAttributes(clonedDrawing.Root!, drawingRidMap, R);
-            basePkg.XmlParts[destDrawingPart] = clonedDrawing;
-            basePkg.SetOverrideContentType(destDrawingPart, DrawingContentType);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, RelDrawing, $"../drawings/drawing{maxDrawingPartNum}.xml");
-        }
-
-        foreach (XElement picEl in clonedWs.Descendants(S + "picture"))
-        {
-            XAttribute? ridAttr = picEl.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-
-            string srcMediaPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            if (!srcPkg.BinaryParts.ContainsKey(srcMediaPart)) continue;
-            string destMedia = MergePackageHelpers.CopyMediaPart(srcPkg, basePkg, srcMediaPart, "xl/media", prefix, ref mediaCounter);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, info.Type, TemplatePackage.BuildRelativeTarget("xl/worksheets", destMedia));
-        }
-
-        foreach (XElement tp in clonedWs.Descendants(S + "tablePart"))
-        {
-            XAttribute? ridAttr = tp.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-
-            string srcTablePart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            if (!srcPkg.XmlParts.TryGetValue(srcTablePart, out XDocument? srcTableDoc)) continue;
-
-            var clonedTable = new XDocument(srcTableDoc);
-            int newTableId;
-            string uniqueName;
-            if (plannedTablesByPart.TryGetValue(srcTablePart, out (int Id, string Name) plannedTbl))
-            {
-                newTableId = plannedTbl.Id;
-                uniqueName = plannedTbl.Name;
-            }
-            else
-            {
-                newTableId = ++maxTableId;
-                string rawName = (string?)clonedTable.Root?.Attribute("name") ?? $"Table{newTableId}";
-                uniqueName = AllocateUniqueTableName(rawName, usedTableNames);
-            }
-
-            int newTableNum = ++maxTablePartNum;
-            string destTablePart = $"xl/tables/table{newTableNum}.xml";
-
-            if (clonedTable.Root is not null)
-            {
-                clonedTable.Root.SetAttributeValue("id", newTableId.ToString(CultureInfo.InvariantCulture));
-                clonedTable.Root.SetAttributeValue("name", uniqueName);
-                clonedTable.Root.SetAttributeValue("displayName", uniqueName);
-                if (sheetRenameMap.Count > 0 || tableRenameMap.Count > 0)
-                {
-                    foreach (XElement tf in clonedTable.Root.Descendants()
-                        .Where(e => e.Name == S + "calculatedColumnFormula" || e.Name == S + "totalsRowFormula"))
-                    {
-                        if (!string.IsNullOrWhiteSpace(tf.Value))
-                            tf.Value = RewriteMergedFormula(tf.Value, sheetRenameMap, tableRenameMap);
+                        maxVal = val;
                     }
                 }
-            }
-
-            basePkg.XmlParts[destTablePart] = clonedTable;
-            basePkg.SetOverrideContentType(destTablePart, TableContentType);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, RelTable, $"../tables/table{newTableNum}.xml");
-        }
-
-        foreach (var info in relById.Values)
-        {
-            if (info.IsExternal) continue;
-            if (string.Equals(info.Type, RelComments, StringComparison.Ordinal))
-            {
-                string srcCommentsPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-                if (!srcPkg.XmlParts.TryGetValue(srcCommentsPart, out XDocument? srcCommentsDoc)) continue;
-
-                int newCommentNum = ++maxCommentPartNum;
-                string destCommentsPart = $"xl/comments{newCommentNum}.xml";
-                basePkg.XmlParts[destCommentsPart] = new XDocument(srcCommentsDoc);
-                basePkg.SetOverrideContentType(destCommentsPart, CommentsContentType);
-                basePkg.AddRelationship(destSheetPart, RelComments, $"../comments{newCommentNum}.xml");
-            }
-            else if (string.Equals(info.Type, SpreadsheetCommentsXmlWriter.RelThreadedComments, StringComparison.OrdinalIgnoreCase))
-            {
-                string srcTcPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-                if (!srcPkg.XmlParts.TryGetValue(srcTcPart, out XDocument? srcTcDoc)) continue;
-
-                int newTcNum = ++maxThreadedCommentPartNum;
-                string destTcPart = $"xl/threadedComments/threadedComment{newTcNum}.xml";
-                basePkg.XmlParts[destTcPart] = new XDocument(srcTcDoc);
-                basePkg.SetOverrideContentType(destTcPart, SpreadsheetCommentsXmlWriter.CtThreadedComments);
-                basePkg.AddRelationship(destSheetPart, SpreadsheetCommentsXmlWriter.RelThreadedComments, $"../threadedComments/threadedComment{newTcNum}.xml");
-            }
-        }
-
-        foreach (XElement legacyEl in clonedWs.Descendants(S + "legacyDrawing"))
-        {
-            XAttribute? ridAttr = legacyEl.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-
-            string srcVmlPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            int newVmlNum = ++maxVmlPartNum;
-            string destVmlPart = $"xl/drawings/vmlDrawing{newVmlNum}.vml";
-            if (srcPkg.XmlParts.TryGetValue(srcVmlPart, out XDocument? srcVmlDoc))
-            {
-                basePkg.XmlParts[destVmlPart] = new XDocument(srcVmlDoc);
-            }
-            else if (srcPkg.BinaryParts.TryGetValue(srcVmlPart, out byte[]? srcVmlBytes))
-            {
-                basePkg.BinaryParts[destVmlPart] = (byte[])srcVmlBytes.Clone();
-            }
-            else
-            {
-                continue;
-            }
-
-            basePkg.EnsureDefaultContentType("vml", VmlDrawingContentType);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, RelVmlDrawing, $"../drawings/vmlDrawing{newVmlNum}.vml");
-        }
-
-        foreach (XElement psEl in clonedWs.Descendants(S + "pageSetup"))
-        {
-            XAttribute? ridAttr = psEl.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-            string srcPsPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            if (!srcPkg.BinaryParts.ContainsKey(srcPsPart)) { ridAttr.Remove(); continue; }
-            string destPsPart = MergePackageHelpers.CopyGenericPart(srcPkg, basePkg, srcPsPart, prefix, ref extraCounter);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, info.Type, TemplatePackage.BuildRelativeTarget("xl/worksheets", destPsPart));
-        }
-
-        foreach (XElement oleEl in clonedWs.Descendants(S + "oleObject"))
-        {
-            XAttribute? ridAttr = oleEl.Attribute(R + "id");
-            if (ridAttr is null || !relById.TryGetValue(ridAttr.Value, out var info) || info.IsExternal) continue;
-            string srcOlePart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-            if (!srcPkg.BinaryParts.ContainsKey(srcOlePart) && !srcPkg.XmlParts.ContainsKey(srcOlePart)) { ridAttr.Remove(); continue; }
-            string destOlePart = MergePackageHelpers.CopyGenericPart(srcPkg, basePkg, srcOlePart, prefix, ref extraCounter);
-            ridAttr.Value = basePkg.AddRelationship(destSheetPart, info.Type, TemplatePackage.BuildRelativeTarget("xl/worksheets", destOlePart));
-        }
-
-        foreach (var info in relById.Values)
-        {
-            if (info.IsExternal) continue;
-            if (string.Equals(info.Type, SpreadsheetAdvancedPartsXmlWriter.RelSortMap, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(info.Type, SpreadsheetAdvancedPartsXmlWriter.RelNamedSheetView, StringComparison.OrdinalIgnoreCase))
-            {
-                string srcPart = OoxmlPackageValidator.ResolveTargetPath(srcSheetDir, info.Target);
-                if (!srcPkg.XmlParts.ContainsKey(srcPart)) continue;
-                string destPart = MergePackageHelpers.CopyGenericPart(srcPkg, basePkg, srcPart, prefix, ref extraCounter);
-                basePkg.AddRelationship(destSheetPart, info.Type, TemplatePackage.BuildRelativeTarget("xl/worksheets", destPart));
             }
         }
     }
 
-    private static Dictionary<string, string> CopyDrawingRelationships(
-        TemplatePackage srcPkg, TemplatePackage basePkg, string srcDrawingPart, string destDrawingPart,
-        string prefix, Dictionary<string, string> sheetRenameMap, ref int mediaCounter, ref int chartCounter, ref int extraCounter)
-    {
-        var ridMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        string srcRelsPath = TemplatePackage.BuildRelsPath(srcDrawingPart);
-        if (!srcPkg.XmlParts.TryGetValue(srcRelsPath, out XDocument? srcRels)) return ridMap;
-
-        string srcDrawingDir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(srcRelsPath);
-        foreach (XElement rel in srcRels.Descendants().Where(e => e.Name.LocalName == "Relationship"))
-        {
-            string? oldRid = (string?)rel.Attribute("Id");
-            string? type = (string?)rel.Attribute("Type");
-            string? target = (string?)rel.Attribute("Target");
-            if (string.IsNullOrEmpty(oldRid) || string.IsNullOrEmpty(type) || string.IsNullOrEmpty(target)) continue;
-
-            if (string.Equals((string?)rel.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
-            {
-                ridMap[oldRid] = basePkg.AddRelationship(destDrawingPart, type, target, isExternal: true);
-                continue;
-            }
-
-            string resolved = OoxmlPackageValidator.ResolveTargetPath(srcDrawingDir, target);
-            if (string.Equals(type, MergePackageHelpers.RelImage, StringComparison.Ordinal))
-            {
-                string destMedia = MergePackageHelpers.CopyMediaPart(srcPkg, basePkg, resolved, "xl/media", prefix, ref mediaCounter);
-                ridMap[oldRid] = basePkg.AddRelationship(destDrawingPart, type, TemplatePackage.BuildRelativeTarget("xl/drawings", destMedia));
-            }
-            else if (string.Equals(type, MergePackageHelpers.RelChart, StringComparison.Ordinal))
-            {
-                string destChart = MergePackageHelpers.CopyChartPart(srcPkg, basePkg, resolved, "xl/charts", prefix, ref chartCounter, ref extraCounter);
-                if (sheetRenameMap.Count > 0 && basePkg.XmlParts.TryGetValue(destChart, out XDocument? chartDoc))
-                {
-                    foreach (XElement cf in chartDoc.Descendants(C + "f"))
-                    {
-                        if (!string.IsNullOrWhiteSpace(cf.Value))
-                            cf.Value = A1FormulaReferenceRewriter.RenameSheets(cf.Value, sheetRenameMap);
-                    }
-                }
-                ridMap[oldRid] = basePkg.AddRelationship(destDrawingPart, type, TemplatePackage.BuildRelativeTarget("xl/drawings", destChart));
-            }
-            else if (string.Equals(type, ExtendedChartXmlWriter.ChartExRelType, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(type, SmartArtXmlCodec.DataRelType, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(type, SmartArtXmlCodec.LayoutRelType, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(type, SmartArtXmlCodec.ColorsRelType, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(type, SmartArtXmlCodec.QuickStyleRelType, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(type, SmartArtXmlCodec.DrawingRelType, StringComparison.OrdinalIgnoreCase))
-            {
-                if (!srcPkg.XmlParts.ContainsKey(resolved) && !srcPkg.BinaryParts.ContainsKey(resolved)) continue;
-                string destPart = MergePackageHelpers.CopyGenericPart(srcPkg, basePkg, resolved, prefix, ref extraCounter);
-                ridMap[oldRid] = basePkg.AddRelationship(destDrawingPart, type, TemplatePackage.BuildRelativeTarget("xl/drawings", destPart));
-            }
-        }
-
-        return ridMap;
-    }
-
-    private static List<(string Name, string SheetPart)> GetOrderedWorksheets(TemplatePackage pkg)
+    private static List<OrderedSheetInfo> GetOrderedSheets(TemplatePackage pkg)
     {
         XDocument wb = pkg.GetRequiredXml(MainPartPath);
         if (!pkg.XmlParts.TryGetValue(TemplatePackage.BuildRelsPath(MainPartPath), out XDocument? wbRels))
-            return new List<(string, string)>();
+            return new List<OrderedSheetInfo>();
 
-        var relTargets = new Dictionary<string, string>(StringComparer.Ordinal);
+        var relInfo = new Dictionary<string, (string Type, string TargetPart)>(StringComparer.Ordinal);
         foreach (XElement rel in wbRels.Descendants().Where(e => e.Name.LocalName == "Relationship"))
         {
             string? id = (string?)rel.Attribute("Id");
+            string? type = (string?)rel.Attribute("Type");
             string? target = (string?)rel.Attribute("Target");
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(target))
-                relTargets[id] = OoxmlPackageValidator.ResolveTargetPath("xl", target);
+            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(target))
+                relInfo[id] = (type, OoxmlPackageValidator.ResolveTargetPath("xl", target));
         }
 
-        var result = new List<(string, string)>();
+        var result = new List<OrderedSheetInfo>();
         foreach (XElement sheet in wb.Descendants(S + "sheet"))
         {
             string name = (string?)sheet.Attribute("name") ?? "Sheet";
             string? rid = (string?)sheet.Attribute(R + "id");
-            if (!string.IsNullOrEmpty(rid) && relTargets.TryGetValue(rid, out string? partPath))
-                result.Add((name, partPath));
+            string? state = (string?)sheet.Attribute("state");
+            int sheetId = int.TryParse((string?)sheet.Attribute("sheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedId)
+                ? parsedId
+                : 0;
+            if (!string.IsNullOrEmpty(rid) && relInfo.TryGetValue(rid, out (string Type, string TargetPart) info))
+            {
+                bool isChartSheet =
+                    string.Equals(info.Type, SpreadsheetDrawingsXmlWriter.RelChartsheet, StringComparison.OrdinalIgnoreCase) ||
+                    info.Type.EndsWith("/chartsheet", StringComparison.OrdinalIgnoreCase);
+                result.Add(new OrderedSheetInfo(name, info.TargetPart, isChartSheet, state, sheetId));
+            }
         }
 
         return result;
-    }
-
-    private static int FindMaxTableIdAndNames(TemplatePackage basePkg, out HashSet<string> usedTableNames)
-    {
-        usedTableNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int maxId = 0;
-        foreach (KeyValuePair<string, XDocument> kvp in basePkg.XmlParts)
-        {
-            if (!kvp.Key.StartsWith("xl/tables/table", StringComparison.OrdinalIgnoreCase) ||
-                !kvp.Key.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
-                kvp.Value.Root is null)
-                continue;
-
-            if (int.TryParse((string?)kvp.Value.Root.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) && id > maxId)
-                maxId = id;
-            string? name = (string?)kvp.Value.Root.Attribute("name");
-            if (!string.IsNullOrEmpty(name)) usedTableNames.Add(name);
-            string? displayName = (string?)kvp.Value.Root.Attribute("displayName");
-            if (!string.IsNullOrEmpty(displayName)) usedTableNames.Add(displayName);
-        }
-
-        return maxId;
-    }
-
-    private static string AllocateUniqueTableName(string baseName, HashSet<string> usedTableNames)
-    {
-        string candidate = string.IsNullOrWhiteSpace(baseName) ? "Table" : baseName.Trim();
-        string unique = candidate;
-        int suffix = 2;
-        while (!usedTableNames.Add(unique)) unique = $"{candidate}_{suffix++}";
-        return unique;
-    }
-
-    private static void MergeWorkbookPersons(TemplatePackage srcPkg, TemplatePackage basePkg)
-    {
-        const string personPart = "xl/persons/person.xml";
-        if (!srcPkg.XmlParts.TryGetValue(personPart, out XDocument? srcDoc) || srcDoc.Root is null) return;
-
-        XNamespace xltc = SpreadsheetCommentsXmlWriter.Xltc;
-        if (!basePkg.XmlParts.TryGetValue(personPart, out XDocument? dstDoc) || dstDoc.Root is null)
-        {
-            dstDoc = new XDocument(
-                new XDeclaration("1.0", "utf-8", "yes"),
-                new XElement(xltc + "personList", new XAttribute(XNamespace.Xmlns + "xltc", xltc.NamespaceName)));
-            basePkg.XmlParts[personPart] = dstDoc;
-            basePkg.SetOverrideContentType(personPart, SpreadsheetCommentsXmlWriter.CtPersons);
-            MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, SpreadsheetCommentsXmlWriter.RelPersons, "persons/person.xml");
-        }
-
-        foreach (XElement p in srcDoc.Root.Elements().Where(e => e.Name.LocalName == "person"))
-        {
-            string? id = (string?)p.Attribute("id");
-            if (string.IsNullOrEmpty(id)) continue;
-            if (!dstDoc.Root!.Elements().Any(e => e.Name.LocalName == "person" && string.Equals((string?)e.Attribute("id"), id, StringComparison.OrdinalIgnoreCase)))
-            {
-                dstDoc.Root.Add(new XElement(p));
-            }
-        }
     }
 
     private static void SetFullCalcOnLoad(XElement wbRoot)
@@ -902,55 +840,5 @@ public static class WorkbookMerger
             TemplateXmlHelpers.InsertElementInSchemaOrder(wbRoot, calcPr, WorkbookChildOrder);
         }
         else calcPr.SetAttributeValue("fullCalcOnLoad", "1");
-    }
-
-    private sealed class SharedStringsMergeState
-    {
-        private readonly XElement _sstRoot;
-        private readonly Dictionary<string, int> _keyToIndex = new(StringComparer.Ordinal);
-        private int _uniqueCount;
-
-        public SharedStringsMergeState(TemplatePackage basePkg)
-        {
-            if (!basePkg.XmlParts.TryGetValue(SharedStringsPartPath, out XDocument? existing) || existing.Root is null)
-            {
-                _sstRoot = new XElement(S + "sst", new XAttribute("count", "0"), new XAttribute("uniqueCount", "0"));
-                basePkg.XmlParts[SharedStringsPartPath] = new XDocument(new XDeclaration("1.0", "utf-8", "yes"), _sstRoot);
-                basePkg.SetOverrideContentType(SharedStringsPartPath, SharedStringsContentType);
-                MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, RelSharedStrings, "sharedStrings.xml");
-            }
-            else
-            {
-                _sstRoot = existing.Root;
-                foreach (XElement si in _sstRoot.Elements(S + "si"))
-                    _keyToIndex.TryAdd(MergePackageHelpers.CanonicalXmlKey(si), _uniqueCount++);
-            }
-        }
-
-        public Dictionary<int, int> MergeFrom(TemplatePackage srcPkg)
-        {
-            var map = new Dictionary<int, int>();
-            if (!srcPkg.XmlParts.TryGetValue(SharedStringsPartPath, out XDocument? srcDoc) || srcDoc.Root is null) return map;
-
-            int srcIdx = 0;
-            foreach (XElement si in srcDoc.Root.Elements(S + "si"))
-            {
-                string key = MergePackageHelpers.CanonicalXmlKey(si);
-                if (_keyToIndex.TryGetValue(key, out int existingIdx)) map[srcIdx] = existingIdx;
-                else
-                {
-                    _sstRoot.Add(new XElement(si));
-                    _keyToIndex[key] = _uniqueCount;
-                    map[srcIdx] = _uniqueCount++;
-                }
-                srcIdx++;
-            }
-
-            long.TryParse((string?)_sstRoot.Attribute("count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long currentCount);
-            long.TryParse((string?)srcDoc.Root.Attribute("count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long srcCount);
-            _sstRoot.SetAttributeValue("count", Math.Max(currentCount + srcCount, _uniqueCount).ToString(CultureInfo.InvariantCulture));
-            _sstRoot.SetAttributeValue("uniqueCount", _uniqueCount.ToString(CultureInfo.InvariantCulture));
-            return map;
-        }
     }
 }

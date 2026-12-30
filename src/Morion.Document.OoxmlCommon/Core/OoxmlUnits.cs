@@ -32,9 +32,9 @@ public static class OoxmlUnits
     /// <summary>Performs the pixels to emu operation.</summary>
     public static long PixelsToEmu(double pixels, double dpi = 96.0)
     {
-        if (dpi <= 0)
+        if (!double.IsFinite(dpi) || dpi <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(dpi), "DPI must be positive.");
+            throw new ArgumentOutOfRangeException(nameof(dpi), "DPI must be finite and positive.");
         }
 
         return (long)Math.Round(pixels / dpi * EmusPerInch);

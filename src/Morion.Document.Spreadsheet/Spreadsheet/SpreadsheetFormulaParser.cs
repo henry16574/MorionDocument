@@ -172,7 +172,7 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParseConcat()
         {
             FormulaExpression left = ParseAddSub();
-            while (Current.Kind == FormulaTokenKind.Concat)
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Concat)
             {
                 Advance();
                 left = new FormulaBinaryExpression(FormulaBinaryOperator.Concat, left, ParseAddSub());
@@ -183,7 +183,7 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParseAddSub()
         {
             FormulaExpression left = ParseMulDiv();
-            while (Current.Kind is FormulaTokenKind.Plus or FormulaTokenKind.Minus)
+            while (ErrorMessage is null && Current.Kind is FormulaTokenKind.Plus or FormulaTokenKind.Minus)
             {
                 FormulaBinaryOperator op = Advance().Kind == FormulaTokenKind.Plus
                     ? FormulaBinaryOperator.Add
@@ -196,7 +196,7 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParseMulDiv()
         {
             FormulaExpression left = ParsePower();
-            while (Current.Kind is FormulaTokenKind.Multiply or FormulaTokenKind.Divide)
+            while (ErrorMessage is null && Current.Kind is FormulaTokenKind.Multiply or FormulaTokenKind.Divide)
             {
                 FormulaBinaryOperator op = Advance().Kind == FormulaTokenKind.Multiply
                     ? FormulaBinaryOperator.Multiply
@@ -209,7 +209,7 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParsePower()
         {
             FormulaExpression left = ParseUnary();
-            while (Current.Kind == FormulaTokenKind.Power)
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Power)
             {
                 Advance();
                 left = new FormulaBinaryExpression(FormulaBinaryOperator.Power, left, ParseUnary());
@@ -241,8 +241,14 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParsePercent()
         {
             FormulaExpression expr = ParseImplicitIntersection();
-            while (Current.Kind == FormulaTokenKind.Percent)
+            int chain = 0;
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Percent)
             {
+                if (++chain > MaxRecursionDepth)
+                {
+                    SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                    return new FormulaErrorExpression(FormulaValue.ValueError);
+                }
                 Advance();
                 expr = new FormulaUnaryExpression(FormulaUnaryOperator.Percent, expr);
             }
@@ -271,8 +277,14 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParseIntersection()
         {
             FormulaExpression left = ParseRange();
-            while (Current.Kind == FormulaTokenKind.Space)
+            int chain = 0;
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Space)
             {
+                if (++chain > MaxRecursionDepth)
+                {
+                    SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                    return new FormulaErrorExpression(FormulaValue.ValueError);
+                }
                 Advance();
                 FormulaExpression right = ParseRange();
                 left = new FormulaBinaryExpression(FormulaBinaryOperator.Intersection, left, right);
@@ -283,8 +295,14 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParseRange()
         {
             FormulaExpression left = ParsePostfix();
-            while (Current.Kind == FormulaTokenKind.Colon)
+            int chain = 0;
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Colon)
             {
+                if (++chain > MaxRecursionDepth)
+                {
+                    SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                    return new FormulaErrorExpression(FormulaValue.ValueError);
+                }
                 Advance();
                 FormulaExpression right = ParsePostfix();
                 if (left is FormulaCellReferenceExpression lc &&
@@ -312,15 +330,26 @@ public static partial class SpreadsheetFormulaParser
         private FormulaExpression ParsePostfix()
         {
             FormulaExpression expr = ParsePrimary();
-            while (true)
+            int chain = 0;
+            while (ErrorMessage is null)
             {
                 if (Current.Kind == FormulaTokenKind.Hash)
                 {
+                    if (++chain > MaxRecursionDepth)
+                    {
+                        SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                        return new FormulaErrorExpression(FormulaValue.ValueError);
+                    }
                     Advance();
                     expr = new FormulaSpillRangeExpression(expr);
                 }
                 else if (Current.Kind == FormulaTokenKind.LeftParen)
                 {
+                    if (++chain > MaxRecursionDepth)
+                    {
+                        SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                        return new FormulaErrorExpression(FormulaValue.ValueError);
+                    }
                     List<FormulaExpression> args = ParseArgumentList();
                     expr = new FormulaInvokeExpression(expr, args);
                 }
@@ -480,10 +509,18 @@ public static partial class SpreadsheetFormulaParser
         {
             if (Current.Kind is FormulaTokenKind.Plus or FormulaTokenKind.Minus)
             {
-                FormulaUnaryOperator op = Advance().Kind == FormulaTokenKind.Plus
-                    ? FormulaUnaryOperator.Plus
-                    : FormulaUnaryOperator.Minus;
-                return new FormulaUnaryExpression(op, ParseArrayElement());
+                if (!EnterDepth()) return new FormulaErrorExpression(FormulaValue.ValueError);
+                try
+                {
+                    FormulaUnaryOperator op = Advance().Kind == FormulaTokenKind.Plus
+                        ? FormulaUnaryOperator.Plus
+                        : FormulaUnaryOperator.Minus;
+                    return new FormulaUnaryExpression(op, ParseArrayElement());
+                }
+                finally
+                {
+                    ExitDepth();
+                }
             }
 
             FormulaToken tok = Current;
@@ -499,8 +536,14 @@ public static partial class SpreadsheetFormulaParser
                 _ => InvalidArrayElement(tok)
             };
 
-            while (Current.Kind == FormulaTokenKind.Percent)
+            int pctChain = 0;
+            while (ErrorMessage is null && Current.Kind == FormulaTokenKind.Percent)
             {
+                if (++pctChain > MaxRecursionDepth)
+                {
+                    SetError($"Formula nesting depth exceeds maximum allowed limit ({MaxRecursionDepth}).", Current.Start);
+                    return new FormulaErrorExpression(FormulaValue.ValueError);
+                }
                 Advance();
                 elem = new FormulaUnaryExpression(FormulaUnaryOperator.Percent, elem);
             }

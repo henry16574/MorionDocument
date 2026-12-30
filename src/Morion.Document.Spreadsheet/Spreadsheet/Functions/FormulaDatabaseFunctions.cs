@@ -253,11 +253,15 @@ internal static class FormulaDatabaseFunctions
                 !text.StartsWith("<>", StringComparison.Ordinal) &&
                 text[0] is not ('>' or '<' or '='))
             {
+                ReadOnlySpan<char> trimmed = text.Trim();
                 bool hasWildcard = text.Contains('*') || text.Contains('?') || text.Contains('~');
+                bool isFiniteNum = double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double parsedNum) &&
+                                   double.IsFinite(parsedNum);
                 if (!hasWildcard &&
-                    !double.TryParse(text.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _) &&
-                    !text.Trim().Equals("TRUE", StringComparison.OrdinalIgnoreCase) &&
-                    !text.Trim().Equals("FALSE", StringComparison.OrdinalIgnoreCase))
+                    !isFiniteNum &&
+                    !trimmed.Equals("TRUE", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.Equals("FALSE", StringComparison.OrdinalIgnoreCase) &&
+                    !SpreadsheetFormulaEvaluator.PreparedCriteria.IsExcelErrorLiteral(trimmed))
                 {
                     return cellVal.Kind == FormulaValueKind.Text &&
                            cellVal.TextValue.AsSpan().StartsWith(text, StringComparison.OrdinalIgnoreCase);

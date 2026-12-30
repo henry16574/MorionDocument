@@ -194,7 +194,7 @@ internal static class PdfSignatureVerifier
                 try
                 {
                     DateTime? verifiedPoeUtc = outcome.TimestampUtc ?? coveringDocTsUtc;
-                    DateTime validationTimeUtc = verifiedPoeUtc ?? opts.VerificationTimeUtc ?? outcome.SigningTimeUtc ?? DateTime.UtcNow;
+                    DateTime validationTimeUtc = verifiedPoeUtc ?? opts.VerificationTimeUtc ?? DateTime.UtcNow;
                     revStatus = dssLoadError is null
                         ? PdfRevocationValidator.EvaluateRevocation(
                             outcome.SignerSerialNumberHex,
@@ -653,29 +653,35 @@ internal static class PdfSignatureVerifier
     private static void CollectReferencedObjectIds(
         PdfReaderDocument doc,
         PdfObject? obj,
-        HashSet<int> visited,
-        int depth)
+        HashSet<int> collected,
+        int depth,
+        HashSet<int>? seen = null)
     {
         if (obj is null || depth > 6) return;
+        seen ??= [];
         switch (obj)
         {
             case PdfIndirectRef iref when iref.ObjectNumber > 0:
-                if (visited.Add(iref.ObjectNumber))
-                    CollectReferencedObjectIds(doc, doc.ResolveObject(iref.ObjectNumber), visited, depth + 1);
+                if (!seen.Add(iref.ObjectNumber)) return;
+                PdfObject? resolved = doc.ResolveObject(iref.ObjectNumber);
+                if (resolved is PdfDict rd && rd.GetName("Type") is "Page" or "Pages" or "Catalog")
+                    return;
+                collected.Add(iref.ObjectNumber);
+                CollectReferencedObjectIds(doc, resolved, collected, depth + 1, seen);
                 break;
             case PdfArray arr:
                 foreach (PdfObject item in arr.Items)
-                    CollectReferencedObjectIds(doc, item, visited, depth + 1);
+                    CollectReferencedObjectIds(doc, item, collected, depth + 1, seen);
                 break;
             case PdfDict dict:
                 foreach (KeyValuePair<string, PdfObject> kvp in dict.Entries)
                 {
                     if (kvp.Key is "Parent" or "P") continue;
-                    CollectReferencedObjectIds(doc, kvp.Value, visited, depth + 1);
+                    CollectReferencedObjectIds(doc, kvp.Value, collected, depth + 1, seen);
                 }
                 break;
             case PdfStream stm:
-                CollectReferencedObjectIds(doc, stm.Dict, visited, depth + 1);
+                CollectReferencedObjectIds(doc, stm.Dict, collected, depth + 1, seen);
                 break;
         }
     }
@@ -698,7 +704,16 @@ internal static class PdfSignatureVerifier
         byte[] beforeBytes = PdfObjectSerializer.SerializeObjectBytes(beforeAnnot);
         byte[] afterBytes = PdfObjectSerializer.SerializeObjectBytes(afterAnnot);
         if (beforeBytes.AsSpan().SequenceEqual(afterBytes))
+        {
+            var refs = new HashSet<int>();
+            CollectReferencedObjectIds(beforeDoc, beforeAnnot, refs, depth: 0);
+            foreach (int objId in refs)
+            {
+                if (!SerializeResolvedObjectSnapshot(beforeDoc, objId).AsSpan().SequenceEqual(SerializeResolvedObjectSnapshot(afterDoc, objId)))
+                    return false;
+            }
             return true;
+        }
 
         // Allow filling an existing unsigned /Subtype /Widget /FT /Sig signature field in multi-signer workflows,
         // provided its /Rect and /T were not altered.
@@ -759,8 +774,7 @@ internal static class PdfSignatureVerifier
         try
         {
             using PdfReaderDocument doc = PdfReaderDocument.Open(pdfBytes, readOptions);
-            if (!doc.IsEncrypted &&
-                doc.Catalog?.TryGet("DSS", out PdfObject? rawDss) == true &&
+            if (doc.Catalog?.TryGet("DSS", out PdfObject? rawDss) == true &&
                 doc.ResolveDict(rawDss) is { } dss)
             {
                 if (dss.TryGet("Certs", out PdfObject? rawCerts) && doc.ResolveArray(rawCerts) is { } certsArr)

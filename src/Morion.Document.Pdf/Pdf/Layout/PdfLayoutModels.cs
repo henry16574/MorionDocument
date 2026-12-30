@@ -12,47 +12,216 @@ namespace Morion.Document.Pdf.Layout;
 /// </summary>
 public sealed class PdfTextSpanBuilder
 {
+    private const byte FlagHasBold = 1 << 0;
+    private const byte FlagBold = 1 << 1;
+    private const byte FlagHasItalic = 1 << 2;
+    private const byte FlagItalic = 1 << 3;
+    private const byte FlagUnderline = 1 << 4;
+    private const byte FlagMonospace = 1 << 5;
+
+    private double _fontSizePt = double.NaN;
+    private byte _flags;
+
     internal PdfTextSpanBuilder(string text)
     {
         Content = text ?? string.Empty;
     }
 
     internal string Content { get; }
-    internal bool? IsBold { get; private set; }
-    internal bool? IsItalic { get; private set; }
-    internal bool IsUnderline { get; private set; }
-    internal bool IsStrikethrough { get; private set; }
-    internal bool IsOverline { get; private set; }
-    internal bool IsSuperscript { get; private set; }
-    internal bool IsSubscript { get; private set; }
-    internal bool IsMonospace { get; private set; }
-    internal PdfTextDecorationStyle DecorationStyleValue { get; private set; } = PdfTextDecorationStyle.Solid;
-    internal string? DecorationColorHex { get; private set; }
-    internal double? DecorationThicknessPt { get; private set; }
-    internal double LetterSpacingPtValue { get; private set; }
-    internal double WordSpacingPtValue { get; private set; }
     internal string? TextColorHex { get; private set; }
-    internal string? BackgroundColorHex { get; private set; }
-    internal double? FontSizePtValue { get; private set; }
-    internal string? FontFamilyName { get; private set; }
-    internal string? HyperlinkUri { get; private set; }
-    internal int? InternalLinkPage1Based { get; private set; }
-    internal string? SectionLinkName { get; private set; }
-    internal bool? EnableKerningValue { get; private set; }
-    internal bool? EnableLigaturesValue { get; private set; }
-    internal PdfOpenTypeFeatures OpenTypeFeaturesValue { get; private set; } = PdfOpenTypeFeatures.None;
-    internal Dictionary<string, bool>? FontFeatures { get; private set; }
-    internal List<string>? FallbackFontFamilies { get; private set; }
-    internal PdfTextDirection? TextDirectionValue { get; private set; }
-    internal PdfLayoutNode? InlineElementNode { get; private set; }
-    internal double? InlineElementWidthPt { get; private set; }
-    internal double? InlineElementHeightPt { get; private set; }
+    internal PdfTextSpanExtras? Extras { get; private set; }
+
+    private PdfTextSpanExtras EnsureExtras() => Extras ??= new PdfTextSpanExtras();
+
+    internal bool? IsBold
+    {
+        get => (_flags & FlagHasBold) != 0 ? (_flags & FlagBold) != 0 : null;
+        private set
+        {
+            if (value is { } b)
+                _flags = (byte)((_flags & ~FlagBold) | FlagHasBold | (b ? FlagBold : 0));
+            else
+                _flags = (byte)(_flags & ~(FlagHasBold | FlagBold));
+        }
+    }
+
+    internal bool? IsItalic
+    {
+        get => (_flags & FlagHasItalic) != 0 ? (_flags & FlagItalic) != 0 : null;
+        private set
+        {
+            if (value is { } it)
+                _flags = (byte)((_flags & ~FlagItalic) | FlagHasItalic | (it ? FlagItalic : 0));
+            else
+                _flags = (byte)(_flags & ~(FlagHasItalic | FlagItalic));
+        }
+    }
+
+    internal bool IsUnderline
+    {
+        get => (_flags & FlagUnderline) != 0;
+        private set => _flags = value ? (byte)(_flags | FlagUnderline) : (byte)(_flags & ~FlagUnderline);
+    }
+
+    internal bool IsMonospace
+    {
+        get => (_flags & FlagMonospace) != 0;
+        private set => _flags = value ? (byte)(_flags | FlagMonospace) : (byte)(_flags & ~FlagMonospace);
+    }
+
+    internal bool IsStrikethrough
+    {
+        get => Extras?.IsStrikethrough ?? false;
+        private set => EnsureExtras().IsStrikethrough = value;
+    }
+
+    internal bool IsOverline
+    {
+        get => Extras?.IsOverline ?? false;
+        private set => EnsureExtras().IsOverline = value;
+    }
+
+    internal bool IsSuperscript
+    {
+        get => Extras?.IsSuperscript ?? false;
+        private set => EnsureExtras().IsSuperscript = value;
+    }
+
+    internal bool IsSubscript
+    {
+        get => Extras?.IsSubscript ?? false;
+        private set => EnsureExtras().IsSubscript = value;
+    }
+
+    internal PdfTextDecorationStyle DecorationStyleValue
+    {
+        get => Extras?.DecorationStyleValue ?? PdfTextDecorationStyle.Solid;
+        private set => EnsureExtras().DecorationStyleValue = value;
+    }
+
+    internal string? DecorationColorHex
+    {
+        get => Extras?.DecorationColorHex;
+        private set => EnsureExtras().DecorationColorHex = value;
+    }
+
+    internal double? DecorationThicknessPt
+    {
+        get => Extras?.DecorationThicknessPt;
+        private set => EnsureExtras().DecorationThicknessPt = value;
+    }
+
+    internal double LetterSpacingPtValue
+    {
+        get => Extras?.LetterSpacingPtValue ?? 0.0;
+        private set => EnsureExtras().LetterSpacingPtValue = value;
+    }
+
+    internal double WordSpacingPtValue
+    {
+        get => Extras?.WordSpacingPtValue ?? 0.0;
+        private set => EnsureExtras().WordSpacingPtValue = value;
+    }
+
+    internal string? BackgroundColorHex
+    {
+        get => Extras?.BackgroundColorHex;
+        private set => EnsureExtras().BackgroundColorHex = value;
+    }
+
+    internal double? FontSizePtValue
+    {
+        get => double.IsNaN(_fontSizePt) ? null : _fontSizePt;
+        private set => _fontSizePt = value ?? double.NaN;
+    }
+
+    internal string? FontFamilyName
+    {
+        get => Extras?.FontFamilyName;
+        private set => EnsureExtras().FontFamilyName = value;
+    }
+
+    internal string? HyperlinkUri
+    {
+        get => Extras?.HyperlinkUri;
+        private set => EnsureExtras().HyperlinkUri = value;
+    }
+
+    internal int? InternalLinkPage1Based
+    {
+        get => Extras?.InternalLinkPage1Based;
+        private set => EnsureExtras().InternalLinkPage1Based = value;
+    }
+
+    internal string? SectionLinkName
+    {
+        get => Extras?.SectionLinkName;
+        private set => EnsureExtras().SectionLinkName = value;
+    }
+
+    internal bool? EnableKerningValue
+    {
+        get => Extras?.EnableKerningValue;
+        private set => EnsureExtras().EnableKerningValue = value;
+    }
+
+    internal bool? EnableLigaturesValue
+    {
+        get => Extras?.EnableLigaturesValue;
+        private set => EnsureExtras().EnableLigaturesValue = value;
+    }
+
+    internal PdfOpenTypeFeatures OpenTypeFeaturesValue
+    {
+        get => Extras?.OpenTypeFeaturesValue ?? PdfOpenTypeFeatures.None;
+        private set => EnsureExtras().OpenTypeFeaturesValue = value;
+    }
+
+    internal Dictionary<string, bool>? FontFeatures
+    {
+        get => Extras?.FontFeatures;
+        private set => EnsureExtras().FontFeatures = value;
+    }
+
+    internal List<string>? FallbackFontFamilies
+    {
+        get => Extras?.FallbackFontFamilies;
+        private set => EnsureExtras().FallbackFontFamilies = value;
+    }
+
+    internal PdfTextDirection? TextDirectionValue
+    {
+        get => Extras?.TextDirectionValue;
+        private set => EnsureExtras().TextDirectionValue = value;
+    }
+
+    internal PdfLayoutNode? InlineElementNode
+    {
+        get => Extras?.InlineElementNode;
+        private set => EnsureExtras().InlineElementNode = value;
+    }
+
+    internal double? InlineElementWidthPt
+    {
+        get => Extras?.InlineElementWidthPt;
+        private set => EnsureExtras().InlineElementWidthPt = value;
+    }
+
+    internal double? InlineElementHeightPt
+    {
+        get => Extras?.InlineElementHeightPt;
+        private set => EnsureExtras().InlineElementHeightPt = value;
+    }
+
+    internal bool IsPlainSingleLineCandidate =>
+        !IsUnderline && (Extras is null || !Extras.HasNonPlainSingleLineExtras);
 
     internal void SetInlineElement(PdfLayoutNode node, double? widthPt, double? heightPt)
     {
-        InlineElementNode = node;
-        InlineElementWidthPt = widthPt;
-        InlineElementHeightPt = heightPt;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.InlineElementNode = node;
+        ex.InlineElementWidthPt = widthPt;
+        ex.InlineElementHeightPt = heightPt;
     }
 
     /// <summary>Marks this span as bold (or non-bold).</summary>
@@ -73,16 +242,18 @@ public sealed class PdfTextSpanBuilder
     /// <summary>Renders this span as raised superscript text.</summary>
     public PdfTextSpanBuilder Superscript(bool superscript = true)
     {
-        IsSuperscript = superscript;
-        if (superscript) IsSubscript = false;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.IsSuperscript = superscript;
+        if (superscript) ex.IsSubscript = false;
         return this;
     }
 
     /// <summary>Renders this span as lowered subscript text.</summary>
     public PdfTextSpanBuilder Subscript(bool subscript = true)
     {
-        IsSubscript = subscript;
-        if (subscript) IsSuperscript = false;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.IsSubscript = subscript;
+        if (subscript) ex.IsSuperscript = false;
         return this;
     }
 
@@ -95,16 +266,26 @@ public sealed class PdfTextSpanBuilder
     /// <summary>Sets the stroke thickness (in PDF points) for text line decorations.</summary>
     public PdfTextSpanBuilder DecorationThickness(double thicknessPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(thicknessPt);
         DecorationThicknessPt = thicknessPt;
         return this;
     }
 
     /// <summary>Sets extra character spacing (<c>Tc</c> in PDF points) between glyphs in this span.</summary>
-    public PdfTextSpanBuilder LetterSpacing(double pt) { LetterSpacingPtValue = pt; return this; }
+    public PdfTextSpanBuilder LetterSpacing(double pt)
+    {
+        PdfLayoutValidation.ThrowIfNotFinite(pt);
+        LetterSpacingPtValue = pt;
+        return this;
+    }
 
     /// <summary>Sets extra word spacing (<c>Tw</c> in PDF points) applied to ASCII space characters.</summary>
-    public PdfTextSpanBuilder WordSpacing(double pt) { WordSpacingPtValue = pt; return this; }
+    public PdfTextSpanBuilder WordSpacing(double pt)
+    {
+        PdfLayoutValidation.ThrowIfNotFinite(pt);
+        WordSpacingPtValue = pt;
+        return this;
+    }
 
     /// <summary>Renders this span using a monospace typeface.</summary>
     public PdfTextSpanBuilder Monospace(bool mono = true) { IsMonospace = mono; return this; }
@@ -118,7 +299,7 @@ public sealed class PdfTextSpanBuilder
     /// <summary>Sets the font size of this span in PDF points.</summary>
     public PdfTextSpanBuilder FontSize(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(pt);
         FontSizePtValue = pt;
         return this;
     }
@@ -135,8 +316,10 @@ public sealed class PdfTextSpanBuilder
     public PdfTextSpanBuilder Hyperlink(string uri)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(uri);
-        HyperlinkUri = uri.Trim();
-        InternalLinkPage1Based = null;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.HyperlinkUri = uri.Trim();
+        ex.InternalLinkPage1Based = null;
+        ex.SectionLinkName = null;
         if (TextColorHex is null) TextColorHex = DocumentFluentPalette.BrandPrimary;
         IsUnderline = true;
         return this;
@@ -146,9 +329,10 @@ public sealed class PdfTextSpanBuilder
     public PdfTextSpanBuilder InternalLink(int targetPage1Based)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetPage1Based);
-        InternalLinkPage1Based = targetPage1Based;
-        HyperlinkUri = null;
-        SectionLinkName = null;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.InternalLinkPage1Based = targetPage1Based;
+        ex.HyperlinkUri = null;
+        ex.SectionLinkName = null;
         if (TextColorHex is null) TextColorHex = DocumentFluentPalette.BrandPrimary;
         IsUnderline = true;
         return this;
@@ -158,9 +342,10 @@ public sealed class PdfTextSpanBuilder
     public PdfTextSpanBuilder SectionLink(string sectionName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
-        SectionLinkName = sectionName.Trim();
-        HyperlinkUri = null;
-        InternalLinkPage1Based = null;
+        PdfTextSpanExtras ex = EnsureExtras();
+        ex.SectionLinkName = sectionName.Trim();
+        ex.HyperlinkUri = null;
+        ex.InternalLinkPage1Based = null;
         if (TextColorHex is null) TextColorHex = DocumentFluentPalette.BrandPrimary;
         IsUnderline = true;
         return this;
@@ -220,10 +405,36 @@ public sealed class PdfTextSpanBuilder
 /// </summary>
 public sealed class PdfRichTextBuilder
 {
-    internal List<PdfTextSpanBuilder> Spans { get; } = [];
+    internal PdfTextSpanBuilder? FirstSpan;
+    private List<PdfTextSpanBuilder>? _allSpans;
+
+    internal int SpanCount => _allSpans is not null ? _allSpans.Count : (FirstSpan is not null ? 1 : 0);
+
+    internal PdfTextSpanBuilder GetSpan(int index) =>
+        _allSpans is not null ? _allSpans[index] : FirstSpan!;
+
+    internal void AddSpanInternal(PdfTextSpanBuilder span)
+    {
+        if (FirstSpan is null)
+        {
+            FirstSpan = span;
+            return;
+        }
+
+        if (_allSpans is null)
+        {
+            _allSpans = new List<PdfTextSpanBuilder>(2) { FirstSpan, span };
+            return;
+        }
+
+        _allSpans.Add(span);
+    }
+
     internal TextAlignment Alignment { get; private set; } = TextAlignment.Left;
     internal double DefaultFontSizePt { get; private set; } = 10.5;
+    internal bool HasExplicitFontSize { get; private set; }
     internal string DefaultColorHex { get; private set; } = DocumentFluentPalette.TextPrimary;
+    internal bool HasExplicitColor { get; private set; }
     internal string? DefaultFontFamilyName { get; private set; }
     internal double LineHeightMultiplier { get; private set; } = 1.32;
     internal double SpaceAfterPt { get; private set; }
@@ -274,19 +485,21 @@ public sealed class PdfRichTextBuilder
     public PdfTextSpanBuilder Element(Action<PdfLayoutContainer> configure, double? widthPt = null, double? heightPt = null)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        if (widthPt.HasValue) PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt.Value, nameof(widthPt));
+        if (heightPt.HasValue) PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(heightPt.Value, nameof(heightPt));
         var container = new PdfLayoutContainer();
         configure(container);
         var span = new PdfTextSpanBuilder(string.Empty);
         span.SetInlineElement(container.BuildNode(), widthPt, heightPt);
-        Spans.Add(span);
+        AddSpanInternal(span);
         return span;
     }
 
     /// <summary>Embeds an explicitly sized inline composable layout element inside flowing rich text.</summary>
     public PdfTextSpanBuilder Element(double widthPt, double heightPt, Action<PdfLayoutContainer> configure)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(widthPt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(heightPt);
         return Element(configure, widthPt, heightPt);
     }
 
@@ -294,7 +507,7 @@ public sealed class PdfRichTextBuilder
     public PdfTextSpanBuilder Span(string text)
     {
         var span = new PdfTextSpanBuilder(text);
-        Spans.Add(span);
+        AddSpanInternal(span);
         return span;
     }
 
@@ -302,7 +515,7 @@ public sealed class PdfRichTextBuilder
     public PdfTextSpanBuilder Line(string text)
     {
         var span = new PdfTextSpanBuilder((text ?? string.Empty) + "\n");
-        Spans.Add(span);
+        AddSpanInternal(span);
         return span;
     }
 
@@ -353,8 +566,9 @@ public sealed class PdfRichTextBuilder
     /// <summary>Sets the default font size in points for spans that do not specify one.</summary>
     public PdfRichTextBuilder FontSize(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(pt);
         DefaultFontSizePt = pt;
+        HasExplicitFontSize = true;
         return this;
     }
 
@@ -370,13 +584,14 @@ public sealed class PdfRichTextBuilder
     public PdfRichTextBuilder Color(string hex)
     {
         DefaultColorHex = DocumentColor.NormalizeHex(hex);
+        HasExplicitColor = true;
         return this;
     }
 
     /// <summary>Sets the line-height multiplier relative to line font size.</summary>
     public PdfRichTextBuilder LineHeight(double multiplier)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(multiplier);
+        PdfLayoutValidation.ThrowIfNegativeOrZeroOrNonFinite(multiplier);
         LineHeightMultiplier = multiplier;
         return this;
     }
@@ -384,7 +599,7 @@ public sealed class PdfRichTextBuilder
     /// <summary>Sets extra vertical spacing after this rich text block in PDF points.</summary>
     public PdfRichTextBuilder SpaceAfter(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(pt);
+        PdfLayoutValidation.ThrowIfNegativeOrNonFinite(pt);
         SpaceAfterPt = pt;
         return this;
     }
@@ -393,7 +608,7 @@ public sealed class PdfRichTextBuilder
 /// <summary>
 /// Internal horizontal alignment options for container styling wrappers.
 /// </summary>
-internal enum PdfHorizontalAlign
+internal enum PdfHorizontalAlign : byte
 {
     Stretch = 0,
     Left = 1,
@@ -411,55 +626,65 @@ internal sealed class PdfEmptyNode : PdfLayoutNode
 
 internal sealed class PdfDecorationNode : PdfLayoutNode
 {
+    private double _borderBottomPt = double.NaN;
+
     public double PadTopPt { get; set; }
     public double PadRightPt { get; set; }
     public double PadBottomPt { get; set; }
     public double PadLeftPt { get; set; }
     public double BorderThicknessPt { get; set; }
     public string? BorderColorHex { get; set; }
-    public double? BorderTopPt { get; set; }
-    public string? BorderTopHex { get; set; }
-    public double? BorderRightPt { get; set; }
-    public string? BorderRightHex { get; set; }
-    public double? BorderBottomPt { get; set; }
+    public double? BorderBottomPt
+    {
+        get => double.IsNaN(_borderBottomPt) ? null : _borderBottomPt;
+        set => _borderBottomPt = value ?? double.NaN;
+    }
     public string? BorderBottomHex { get; set; }
-    public double? BorderLeftPt { get; set; }
-    public string? BorderLeftHex { get; set; }
-    public double? BorderDashLengthPt { get; set; }
-    public double? BorderGapLengthPt { get; set; }
     public string? BackgroundHex { get; set; }
-    public PdfGradientSpec? BackgroundGradient { get; set; }
-    public PdfBoxShadowSpec? Shadow { get; set; }
     public double CornerRadiusPt { get; set; }
-    public double? CornerTopLeftPt { get; set; }
-    public double? CornerTopRightPt { get; set; }
-    public double? CornerBottomRightPt { get; set; }
-    public double? CornerBottomLeftPt { get; set; }
     public PdfHorizontalAlign HorizontalAlign { get; set; }
     public PdfVerticalAlign VerticalAlign { get; set; }
-    public double? FixedWidthPt { get; set; }
-    public double? FixedHeightPt { get; set; }
-    public double? MinWidthPt { get; set; }
-    public double? MinHeightPt { get; set; }
-    public double? MaxWidthPt { get; set; }
-    public double? MaxHeightPt { get; set; }
-    public double? AspectRatioValue { get; set; }
-    public bool ExtendHorizontalFlag { get; set; }
-    public bool ExtendVerticalFlag { get; set; }
-    public bool ShrinkFlag { get; set; }
-    public bool UnconstrainedFlag { get; set; }
-    public bool ClipToBoundsFlag { get; set; }
-    public double? OpacityValue { get; set; }
-    public PdfTransformSpec? Transform { get; set; }
-    public bool? ConditionalVisible { get; set; }
-    public string? DebugLabel { get; set; }
-    public string? DebugColorHex { get; set; }
-    public bool BackgroundGradientIsRadial { get; set; }
-    public string? DebugPointerLabel { get; set; }
-    public string? DebugPointerColorHex { get; set; }
-    public bool AlignStartFlag { get; set; }
-    public bool AlignEndFlag { get; set; }
     public PdfLayoutNode Child { get; set; } = PdfEmptyNode.Instance;
+    public PdfDecorationExtras? Extras { get; private set; }
+
+    private PdfDecorationExtras EnsureExtras() => Extras ??= new PdfDecorationExtras();
+
+    public double? BorderTopPt { get => Extras?.BorderTopPt; set => EnsureExtras().BorderTopPt = value; }
+    public string? BorderTopHex { get => Extras?.BorderTopHex; set => EnsureExtras().BorderTopHex = value; }
+    public double? BorderRightPt { get => Extras?.BorderRightPt; set => EnsureExtras().BorderRightPt = value; }
+    public string? BorderRightHex { get => Extras?.BorderRightHex; set => EnsureExtras().BorderRightHex = value; }
+    public double? BorderLeftPt { get => Extras?.BorderLeftPt; set => EnsureExtras().BorderLeftPt = value; }
+    public string? BorderLeftHex { get => Extras?.BorderLeftHex; set => EnsureExtras().BorderLeftHex = value; }
+    public double? BorderDashLengthPt { get => Extras?.BorderDashLengthPt; set => EnsureExtras().BorderDashLengthPt = value; }
+    public double? BorderGapLengthPt { get => Extras?.BorderGapLengthPt; set => EnsureExtras().BorderGapLengthPt = value; }
+    public PdfGradientSpec? BackgroundGradient { get => Extras?.BackgroundGradient; set => EnsureExtras().BackgroundGradient = value; }
+    public PdfBoxShadowSpec? Shadow { get => Extras?.Shadow; set => EnsureExtras().Shadow = value; }
+    public double? CornerTopLeftPt { get => Extras?.CornerTopLeftPt; set => EnsureExtras().CornerTopLeftPt = value; }
+    public double? CornerTopRightPt { get => Extras?.CornerTopRightPt; set => EnsureExtras().CornerTopRightPt = value; }
+    public double? CornerBottomRightPt { get => Extras?.CornerBottomRightPt; set => EnsureExtras().CornerBottomRightPt = value; }
+    public double? CornerBottomLeftPt { get => Extras?.CornerBottomLeftPt; set => EnsureExtras().CornerBottomLeftPt = value; }
+    public double? FixedWidthPt { get => Extras?.FixedWidthPt; set => EnsureExtras().FixedWidthPt = value; }
+    public double? FixedHeightPt { get => Extras?.FixedHeightPt; set => EnsureExtras().FixedHeightPt = value; }
+    public double? MinWidthPt { get => Extras?.MinWidthPt; set => EnsureExtras().MinWidthPt = value; }
+    public double? MinHeightPt { get => Extras?.MinHeightPt; set => EnsureExtras().MinHeightPt = value; }
+    public double? MaxWidthPt { get => Extras?.MaxWidthPt; set => EnsureExtras().MaxWidthPt = value; }
+    public double? MaxHeightPt { get => Extras?.MaxHeightPt; set => EnsureExtras().MaxHeightPt = value; }
+    public double? AspectRatioValue { get => Extras?.AspectRatioValue; set => EnsureExtras().AspectRatioValue = value; }
+    public bool ExtendHorizontalFlag { get => Extras?.ExtendHorizontalFlag ?? false; set => EnsureExtras().ExtendHorizontalFlag = value; }
+    public bool ExtendVerticalFlag { get => Extras?.ExtendVerticalFlag ?? false; set => EnsureExtras().ExtendVerticalFlag = value; }
+    public bool ShrinkFlag { get => Extras?.ShrinkFlag ?? false; set => EnsureExtras().ShrinkFlag = value; }
+    public bool UnconstrainedFlag { get => Extras?.UnconstrainedFlag ?? false; set => EnsureExtras().UnconstrainedFlag = value; }
+    public bool ClipToBoundsFlag { get => Extras?.ClipToBoundsFlag ?? false; set => EnsureExtras().ClipToBoundsFlag = value; }
+    public double? OpacityValue { get => Extras?.OpacityValue; set => EnsureExtras().OpacityValue = value; }
+    public PdfTransformSpec? Transform { get => Extras?.Transform; set => EnsureExtras().Transform = value; }
+    public bool? ConditionalVisible { get => Extras?.ConditionalVisible; set => EnsureExtras().ConditionalVisible = value; }
+    public string? DebugLabel { get => Extras?.DebugLabel; set => EnsureExtras().DebugLabel = value; }
+    public string? DebugColorHex { get => Extras?.DebugColorHex; set => EnsureExtras().DebugColorHex = value; }
+    public bool BackgroundGradientIsRadial { get => Extras?.BackgroundGradientIsRadial ?? false; set => EnsureExtras().BackgroundGradientIsRadial = value; }
+    public string? DebugPointerLabel { get => Extras?.DebugPointerLabel; set => EnsureExtras().DebugPointerLabel = value; }
+    public string? DebugPointerColorHex { get => Extras?.DebugPointerColorHex; set => EnsureExtras().DebugPointerColorHex = value; }
+    public bool AlignStartFlag { get => Extras?.AlignStartFlag ?? false; set => EnsureExtras().AlignStartFlag = value; }
+    public bool AlignEndFlag { get => Extras?.AlignEndFlag ?? false; set => EnsureExtras().AlignEndFlag = value; }
 }
 
 internal sealed class PdfColumnNode : PdfLayoutNode
@@ -516,17 +741,126 @@ internal sealed class PdfPageBreakNode : PdfLayoutNode
     public static readonly PdfPageBreakNode Instance = new();
 }
 
-internal sealed class PdfRichTextNode(PdfRichTextBuilder builder) : PdfLayoutNode
+internal sealed class PdfRichTextNode : PdfLayoutNode
 {
-    private readonly bool _canCacheStaticWrap = CanCacheStaticWrap(builder);
+    private readonly bool _canCacheStaticWrap;
+    private readonly bool _hasInlineElements;
+    private readonly bool _hasDynamicTokens;
     private List<PdfLayoutRichTextRenderer.WrappedRichLine>? _cachedLines;
     private PdfFontFamilyRegistry? _cachedRegistry;
     private Action<PdfTextSpanBuilder>? _cachedPrimaryStyleAction;
     private int _cachedStyleStackCount = -1;
     private double _cachedWidthPt = -1.0;
     private bool _cachedRtl;
+    private double _cachedSingleWidthPt = double.NaN;
+    private double _cachedSingleHeightPt = double.NaN;
 
-    public PdfRichTextBuilder Builder { get; } = builder;
+    public PdfRichTextNode(PdfRichTextBuilder builder)
+    {
+        Builder = builder;
+        bool hasInline = false;
+        bool hasTokens = false;
+        for (int i = 0; i < builder.SpanCount; i++)
+        {
+            PdfTextSpanBuilder sp = builder.GetSpan(i);
+            if (sp.InlineElementNode is not null)
+                hasInline = true;
+            if (sp.Content.Contains('{', StringComparison.Ordinal))
+                hasTokens = true;
+        }
+        _canCacheStaticWrap = !hasInline && !hasTokens;
+        _hasInlineElements = hasInline;
+        _hasDynamicTokens = hasTokens;
+    }
+
+    public PdfRichTextBuilder Builder { get; }
+    public bool HasInlineElements => _hasInlineElements;
+    public bool HasDynamicTokens => _hasDynamicTokens;
+
+    public bool HasSectionLinks
+    {
+        get
+        {
+            for (int i = 0; i < Builder.SpanCount; i++)
+            {
+                if (Builder.GetSpan(i).SectionLinkName is not null)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    public bool TryGetCachedSingleLineHeight(
+        double availWidthPt,
+        PdfFontFamilyRegistry registry,
+        bool isRightToLeft,
+        IReadOnlyList<Action<PdfTextSpanBuilder>>? defaultStyleActions,
+        out double heightPt)
+    {
+        int styleCount = defaultStyleActions?.Count ?? 0;
+        if (_canCacheStaticWrap && styleCount <= 1 && !double.IsNaN(_cachedSingleHeightPt))
+        {
+            Action<PdfTextSpanBuilder>? style0 = styleCount == 1 ? defaultStyleActions![0] : null;
+            if (ReferenceEquals(_cachedRegistry, registry) &&
+                _cachedStyleStackCount == styleCount &&
+                ReferenceEquals(_cachedPrimaryStyleAction, style0) &&
+                _cachedRtl == isRightToLeft &&
+                Math.Abs(_cachedWidthPt - availWidthPt) < 1e-6)
+            {
+                heightPt = _cachedSingleHeightPt;
+                return true;
+            }
+        }
+
+        heightPt = 0.0;
+        return false;
+    }
+
+    public void StoreSingleLineCache(
+        double availWidthPt,
+        PdfFontFamilyRegistry registry,
+        bool isRightToLeft,
+        IReadOnlyList<Action<PdfTextSpanBuilder>>? defaultStyleActions,
+        double measuredWidthPt,
+        double measuredHeightPt)
+    {
+        int styleCount = defaultStyleActions?.Count ?? 0;
+        if (!_canCacheStaticWrap || styleCount > 1) return;
+        _cachedRegistry = registry;
+        _cachedStyleStackCount = styleCount;
+        _cachedPrimaryStyleAction = styleCount == 1 ? defaultStyleActions![0] : null;
+        _cachedRtl = isRightToLeft;
+        _cachedWidthPt = availWidthPt;
+        _cachedSingleWidthPt = measuredWidthPt;
+        _cachedSingleHeightPt = measuredHeightPt;
+        _cachedLines = null;
+    }
+
+    public bool TryGetCachedSingleLineWidth(
+        double availWidthPt,
+        PdfFontFamilyRegistry registry,
+        bool isRightToLeft,
+        IReadOnlyList<Action<PdfTextSpanBuilder>>? defaultStyleActions,
+        out double widthPt)
+    {
+        int styleCount = defaultStyleActions?.Count ?? 0;
+        if (_canCacheStaticWrap && styleCount <= 1 && !double.IsNaN(_cachedSingleWidthPt))
+        {
+            Action<PdfTextSpanBuilder>? style0 = styleCount == 1 ? defaultStyleActions![0] : null;
+            if (ReferenceEquals(_cachedRegistry, registry) &&
+                _cachedStyleStackCount == styleCount &&
+                ReferenceEquals(_cachedPrimaryStyleAction, style0) &&
+                _cachedRtl == isRightToLeft &&
+                Math.Abs(_cachedWidthPt - availWidthPt) < 1e-6)
+            {
+                widthPt = _cachedSingleWidthPt;
+                return true;
+            }
+        }
+
+        widthPt = 0.0;
+        return false;
+    }
 
     public List<PdfLayoutRichTextRenderer.WrappedRichLine> GetWrappedLines(
         double availWidthPt,
@@ -534,7 +868,8 @@ internal sealed class PdfRichTextNode(PdfRichTextBuilder builder) : PdfLayoutNod
         Func<string, string>? tokenReplacer,
         bool isRightToLeft,
         IReadOnlyList<Action<PdfTextSpanBuilder>>? defaultStyleActions,
-        Func<PdfLayoutNode, double, (double WidthPt, double HeightPt)>? inlineElementMeasurer)
+        Func<PdfLayoutNode, double, (double WidthPt, double HeightPt)>? inlineElementMeasurer,
+        PdfTextSpanBuilder? cascadedDefaultSpan = null)
     {
         int styleCount = defaultStyleActions?.Count ?? 0;
         if (_canCacheStaticWrap && styleCount <= 1)
@@ -553,7 +888,8 @@ internal sealed class PdfRichTextNode(PdfRichTextBuilder builder) : PdfLayoutNod
             List<PdfLayoutRichTextRenderer.WrappedRichLine> computed =
                 PdfLayoutRichTextRenderer.WrapRichText(
                     Builder, availWidthPt, registry, tokenReplacer: null,
-                    isRightToLeft, defaultStyleActions, inlineElementMeasurer: null);
+                    isRightToLeft, defaultStyleActions, inlineElementMeasurer: null,
+                    cascadedDefaultSpan: cascadedDefaultSpan);
             _cachedRegistry = registry;
             _cachedStyleStackCount = styleCount;
             _cachedPrimaryStyleAction = style0;
@@ -565,18 +901,8 @@ internal sealed class PdfRichTextNode(PdfRichTextBuilder builder) : PdfLayoutNod
 
         return PdfLayoutRichTextRenderer.WrapRichText(
             Builder, availWidthPt, registry, tokenReplacer,
-            isRightToLeft, defaultStyleActions, inlineElementMeasurer);
-    }
-
-    private static bool CanCacheStaticWrap(PdfRichTextBuilder b)
-    {
-        for (int i = 0; i < b.Spans.Count; i++)
-        {
-            PdfTextSpanBuilder sp = b.Spans[i];
-            if (sp.InlineElementNode is not null || sp.Content.Contains('{', StringComparison.Ordinal))
-                return false;
-        }
-        return true;
+            isRightToLeft, defaultStyleActions, inlineElementMeasurer,
+            cascadedDefaultSpan: cascadedDefaultSpan);
     }
 }
 
