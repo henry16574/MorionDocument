@@ -100,6 +100,7 @@ public sealed class WorkbookBuilderTests
         string input,
         string expected)
     {
+        // Arrange
         // Act
         string actual = SpreadsheetStylesRegistry.NormalizeExcelFormatCode(input);
 

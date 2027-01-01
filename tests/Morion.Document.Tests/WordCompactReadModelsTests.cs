@@ -15,7 +15,8 @@ public sealed class WordCompactReadModelsTests
     [TestMethod]
     public void Given_MinimalWordReadRun_When_Inspected_Then_AllOptionalPropertiesAreDefault()
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         var run = new WordReadRun("Hello", bold: true, colorHex: "0F6CBD", fontSizePt: 11.0);
 
         // Assert
@@ -59,7 +60,8 @@ public sealed class WordCompactReadModelsTests
     [TestMethod]
     public void Given_FullyPopulatedWordReadRun_When_Inspected_Then_All34PropertiesRoundTrip()
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         var run = new WordReadRun(
             text: "Full",
             bold: true, italic: true, underline: true, strikethrough: true,

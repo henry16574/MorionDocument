@@ -12,125 +12,149 @@ namespace Morion.Document.Tests;
 [TestClass]
 public sealed class PdfBiDiKerningLigaturesAndFallbackTests
 {
+    /// <summary>
+    /// 測試含 <c>kern</c> 表之 TrueType 字型於啟用字距微調時應縮減量測寬度並輸出 PDF <c>TJ</c> 微調陣列（正面測試）
+    /// </summary>
     [TestMethod]
     public void Given_TrueTypeFontWithKernTable_When_KerningEnabledVsDisabled_Then_EmitsTjArrayAndReducesMeasuredWidth()
     {
-        // Build synthetic TTF mapping 'A'(0x41->GID1), 'V'(0x56->GID2) with advance 600 and kern(A,V)=-120.
+        // Arrange
         byte[] ttf = BuildSyntheticTtfWithKernAndFallback(
             "MorionKernFace",
             [(0x41, 1, 600), (0x56, 2, 600)],
             kernPairs: [(1, 2, -120)],
             gposPairs: null);
-
         var reg = PdfFontFamilyRegistry.Create(null, autoSystemFontEmbedding: false,
             [new PdfRegisteredFontFace("KernFace", ttf, Bold: false, Italic: false)], requireEmbeddedFonts: false);
+        var ops = new StringBuilder();
 
+        // Act
         double widthNoKern = reg.MeasureStyledTextWidthPt("AV", 20.0, "KernFace", false, false, false, enableKerning: false);
         double widthKern = reg.MeasureStyledTextWidthPt("AV", 20.0, "KernFace", false, false, false, enableKerning: true);
-
-        Assert.AreEqual(24.0, widthNoKern, 0.01);
-        Assert.AreEqual(21.6, widthKern, 0.01); // -120/1000 * 20 = -2.4pt
-
-        var ops = new StringBuilder();
         reg.AppendStyledTextOperators(ops, "AV", 20.0, "KernFace", false, false, false, enableKerning: true);
         string opText = ops.ToString();
+
+        // Assert
+        Assert.AreEqual(24.0, widthNoKern, 0.01);
+        Assert.AreEqual(21.6, widthKern, 0.01);
         Assert.IsTrue(opText.Contains("[ <", StringComparison.Ordinal) && opText.Contains("> 120 <", StringComparison.Ordinal) && opText.Contains("] TJ", StringComparison.Ordinal),
             $"Expected kerned TJ array with +120 adjustment, got: {opText}");
     }
 
+    /// <summary>
+    /// 測試 OpenType <c>GPOS</c> PairPos Format 1 字偶間距表能被正確解析並於 PDF 內容串流輸出 <c>TJ</c> 位移（正面測試）
+    /// </summary>
     [TestMethod]
     public void Given_OpenTypeGposPairPos_When_Parsed_Then_ExtractsPairAdjustmentAndRendersInPdf()
     {
+        // Arrange
         byte[] gpos = BuildMinimalGposPairPosFormat1(leftGid: 1, rightGid: 2, xAdvanceDelta: -85);
         byte[] ttf = BuildSyntheticTtfWithKernAndFallback(
             "MorionGposFace",
-            [(0x54, 1, 600), (0x6F, 2, 500)], // 'T', 'o'
+            [(0x54, 1, 600), (0x6F, 2, 500)],
             kernPairs: null,
             gposPairs: gpos);
 
+        // Act
         ParsedTrueTypeFont parsed = TrueTypeFontParser.Parse(ttf);
-        Assert.IsTrue(parsed.HasKerningPairs);
-        Assert.AreEqual(-85, parsed.GetKerningCodePointAdjustment1000('T', 'o'));
-
         byte[] pdf = MorionDocument.CreatePdf()
             .RegisterFont("GposFace", ttf)
-            .Compose(r => r.Text(t =>
-            {
-                t.Span("To").FontFamily("GposFace").FontSize(18).EnableKerning(true);
-            }))
+            .Compose(r => r.Text(t => t.Span("To").FontFamily("GposFace").FontSize(18).EnableKerning(true)))
             .ToBytes();
-
         using PdfReaderDocument reader = PdfReaderDocument.Open(pdf);
         string stream = ReadPageStreamAscii(reader, 1);
+
+        // Assert
+        Assert.IsTrue(parsed.HasKerningPairs);
+        Assert.AreEqual(-85, parsed.GetKerningCodePointAdjustment1000('T', 'o'));
         Assert.IsTrue(stream.Contains("85", StringComparison.Ordinal) && stream.Contains("TJ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 測試字型具備標準拉丁連字字形（fi、fl、ffi）且啟用連字時應自動替換為對應連字碼位（正面測試）
+    /// </summary>
     [TestMethod]
     public void Given_FontWithLigatureGlyphs_When_EnableLigatures_Then_SubstitutesStandardLigatures()
     {
+        // Arrange
         byte[] ttf = BuildSyntheticTtfWithKernAndFallback(
             "MorionLigaFace",
             [
-                (0x0066, 1, 350), // 'f'
-                (0x0069, 2, 300), // 'i'
-                (0x006C, 3, 300), // 'l'
-                (0xFB01, 4, 520), // 'fi'
-                (0xFB02, 5, 520), // 'fl'
-                (0xFB03, 6, 780)  // 'ffi'
+                (0x0066, 1, 350),
+                (0x0069, 2, 300),
+                (0x006C, 3, 300),
+                (0xFB01, 4, 520),
+                (0xFB02, 5, 520),
+                (0xFB03, 6, 780)
             ],
             kernPairs: null,
             gposPairs: null);
-
         var reg = PdfFontFamilyRegistry.Create(null, false, [new PdfRegisteredFontFace("LigaFace", ttf, false, false)], false);
         var sb = new StringBuilder();
-        reg.AppendStyledTextOperators(sb, "office", 12.0, "LigaFace", false, false, false, enableKerning: false, enableLigatures: true);
-        // 'f','f','i' should collapse into single subset GID corresponding to \uFB03, plus non-liga fallback
-        string shaped = PdfBiDiAndShapingEngine.ApplyLatinLigatures("office", cp => reg.TryResolve("LigaFace", false, false, out var slot) && slot!.Manager.CanEncodeChar(cp));
-        Assert.AreEqual("o\uFB03ce", shaped);
 
+        // Act
+        reg.AppendStyledTextOperators(sb, "office", 12.0, "LigaFace", false, false, false, enableKerning: false, enableLigatures: true);
+        string shaped = PdfBiDiAndShapingEngine.ApplyLatinLigatures("office", cp => reg.TryResolve("LigaFace", false, false, out var slot) && slot!.Manager.CanEncodeChar(cp));
         string flOnly = PdfBiDiAndShapingEngine.ApplyLatinLigatures("flow", cp => reg.TryResolve("LigaFace", false, false, out var slot) && slot!.Manager.CanEncodeChar(cp));
+
+        // Assert
+        Assert.AreEqual("o\uFB03ce", shaped);
         Assert.AreEqual("\uFB02ow", flOnly);
     }
 
+    /// <summary>
+    /// 測試阿拉伯文連寫塑形與含數字括號之雙向文字（BiDi）視覺重排應套用正確脈絡字形與鏡像順序（正面測試）
+    /// </summary>
     [TestMethod]
     public void Given_ArabicTextAndMixedBidiDigits_When_ShapedAndReordered_Then_AppliesContextualFormsLamAlefAndMirroring()
     {
-        // "مرحبا لا" -> Mem initial (\uFEE3), Reh final (\uFEAE) right-joins only -> Hah initial (\uFEA3), Beh medial (\uFE92), Alef final (\uFE8E), space, Lam-Alef (\uFEFB)
-        string shaped = PdfBiDiAndShapingEngine.ShapeArabic("\u0645\u0631\u062D\u0628\u0627 \u0644\u0627");
-        Assert.AreEqual("\uFEE3\uFEAE\uFEA3\uFE92\uFE8E \uFEFB", shaped);
+        // Arrange
+        const string arabicSource = "\u0645\u0631\u062D\u0628\u0627 \u0644\u0627";
 
-        // Mixed RTL with embedded LTR numbers and parentheses
+        // Act
+        string shaped = PdfBiDiAndShapingEngine.ShapeArabic(arabicSource);
         string visual = PdfBiDiAndShapingEngine.ReorderVisualLine("\uFEE3\uFEAE (123)", PdfTextDirection.RightToLeft);
-        // Right-to-left run order puts (123) on visual left, mirrored brackets -> ")123(" or "(123)" preserved in visual RTL sequence
+
+        // Assert
+        Assert.AreEqual("\uFEE3\uFEAE\uFEA3\uFE92\uFE8E \uFEFB", shaped);
         Assert.IsTrue(visual.Contains("123", StringComparison.Ordinal), $"Expected LTR number run preserved inside RTL line, got: {visual}");
         Assert.IsTrue(visual.IndexOf("123", StringComparison.Ordinal) < visual.IndexOf('\uFEAE'),
             $"Expected numeric LTR run ordered before RTL suffix in RTL paragraph visual order: {visual}");
     }
 
+    /// <summary>
+    /// 測試主要字型缺少特定字元（如希臘字母 Omega）時應自動切換至後備註冊字型輸出（反面缺字退回測試）
+    /// </summary>
     [TestMethod]
     public void Given_MultiFamilyFontFallbackChain_When_PrimaryLacksGlyph_Then_UsesSecondaryRegisteredFont()
     {
+        // Arrange
         byte[] primaryLatin = BuildSyntheticTtfWithKernAndFallback("PrimaryLatin", [(0x0041, 1, 550)], null, null);
-        byte[] secondaryGreek = BuildSyntheticTtfWithKernAndFallback("SecondaryGreek", [(0x03A9, 1, 750)], null, null); // Omega U+03A9
-
+        byte[] secondaryGreek = BuildSyntheticTtfWithKernAndFallback("SecondaryGreek", [(0x03A9, 1, 750)], null, null);
         var reg = PdfFontFamilyRegistry.Create(null, false,
         [
             new PdfRegisteredFontFace("PrimaryLatin", primaryLatin, false, false),
             new PdfRegisteredFontFace("SecondaryGreek", secondaryGreek, false, false)
         ], requireEmbeddedFonts: false);
-
         var sb = new StringBuilder();
+
+        // Act
         reg.AppendStyledTextOperators(sb, "A\u03A9", 14.0, "PrimaryLatin", false, false, false,
             fallbackFamilies: ["SecondaryGreek"]);
         string pdfOps = sb.ToString();
 
+        // Assert
         Assert.IsTrue(pdfOps.Contains("/FC1 ", StringComparison.Ordinal), "Expected primary /FC1 for 'A'");
         Assert.IsTrue(pdfOps.Contains("/FC2 ", StringComparison.Ordinal), "Expected fallback /FC2 for Omega");
     }
 
+    /// <summary>
+    /// 測試由右至左（RTL）排版容器與預設文字樣式繼承時，水平列項目應依右起順序排列（正面測試）
+    /// </summary>
     [TestMethod]
     public void Given_RtlScopeAndDefaultTextStyle_When_Composed_Then_CascadesStyleAndAlignsFromStart()
     {
+        // Arrange
         byte[] pdf = MorionDocument.CreatePdf()
             .WithDefaultTextStyle(s => s.FontSize(13).Color("#1E3A8A"))
             .Compose(root =>
@@ -139,6 +163,7 @@ public sealed class PdfBiDiKerningLigaturesAndFallbackTests
                     .Column(col =>
                     {
                         col.Item().AlignStart().Text(t => t.Span("\u0645\u0631\u062D\u0628\u0627 2026"));
+        // Act
                         col.Item().Row(row =>
                         {
                             row.Spacing(10);
@@ -148,9 +173,7 @@ public sealed class PdfBiDiKerningLigaturesAndFallbackTests
                     });
             })
             .ToBytes();
-
         using PdfReaderDocument doc = PdfReaderDocument.Open(pdf);
-        Assert.AreEqual(1, doc.PageCount);
         PdfPageLayout layout = PdfPageLayoutExtractor.Extract(doc, doc.GetPage(1));
         PdfLayoutTextRun? first = null, second = null;
         foreach (PdfLayoutTextRun r in layout.TextRuns)
@@ -158,6 +181,9 @@ public sealed class PdfBiDiKerningLigaturesAndFallbackTests
             if (r.Text.Contains("ColFirst", StringComparison.Ordinal)) first = r;
             if (r.Text.Contains("ColSecond", StringComparison.Ordinal)) second = r;
         }
+
+        // Assert
+        Assert.AreEqual(1, doc.PageCount);
         Assert.IsNotNull(first);
         Assert.IsNotNull(second);
         Assert.IsTrue(first!.LeftPt > second!.LeftPt, $"Expected RTL Row to place ColFirst to the right of ColSecond ({first.LeftPt} > {second.LeftPt}).");

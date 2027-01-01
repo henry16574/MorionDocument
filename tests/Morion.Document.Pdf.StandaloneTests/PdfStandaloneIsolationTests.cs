@@ -31,7 +31,7 @@ public sealed class PdfStandaloneIsolationTests
     /// <see cref="PdfTableBuilder"/> 與 <see cref="PdfLayoutContainer.FlowTable(Action{PdfTableBuilder})"/> 可完整產生並回讀 PDF。
     /// </summary>
     [TestMethod]
-    public void GivenStandalonePdfBuilder_WhenGeneratingAndReadingFlowTablePdf_ThenReturnsValidPdfAndExtractsText()
+    public void Given_StandalonePdfBuilder_When_GeneratingAndReadingFlowTablePdf_Then_ReturnsValidPdfAndExtractsText()
     {
         // Arrange
         var builder = MorionPdf.Create()
@@ -69,7 +69,7 @@ public sealed class PdfStandaloneIsolationTests
     /// 驗證 <see cref="MorionPdf.Merge(ReadOnlySpan{byte[]})"/> 可在無 OOXML 參考下合併多份 PDF。
     /// </summary>
     [TestMethod]
-    public void GivenTwoStandalonePdfs_WhenCallingMorionPdfMerge_ThenCombinesPagesAndText()
+    public void Given_TwoStandalonePdfs_When_CallingMorionPdfMerge_Then_CombinesPagesAndText()
     {
         // Arrange
         byte[] first = MorionPdf.Create().AddParagraph("FirstDocumentToken").ToBytes();
@@ -91,7 +91,7 @@ public sealed class PdfStandaloneIsolationTests
     /// 會實體移除遮蔽區域文字，確保機密字串零殘留。
     /// </summary>
     [TestMethod]
-    public void GivenPdfWithSecretText_WhenCallingMorionPdfApplyRedactions_ThenSecretIsAbsentFromExtractedText()
+    public void Given_PdfWithSecretText_When_CallingMorionPdfApplyRedactions_Then_SecretIsAbsentFromExtractedText()
     {
         // Arrange
         const string secret = "TOP_SECRET_TOKEN_98765";
@@ -124,7 +124,7 @@ public sealed class PdfStandaloneIsolationTests
     /// <see cref="MorionPdf.ConvertToCSharp(byte[], DocumentCSharpExportOptions?)"/> 皆可獨立運作。
     /// </summary>
     [TestMethod]
-    public void GivenHtmlInput_WhenCallingMorionPdfHtmlAuditAndCSharp_ThenAllSucceedStandalone()
+    public void Given_HtmlInput_When_CallingMorionPdfHtmlAuditAndCSharp_Then_AllSucceedStandalone()
     {
         // Arrange
         const string html = "<html><body><h1>Standalone HTML</h1><p>Hello Pure PDF</p></body></html>";
@@ -144,7 +144,7 @@ public sealed class PdfStandaloneIsolationTests
     /// 驗證獨立 PDF 套件可透過 JSON 檔案載入 <see cref="OoxmlTheme"/> 並套用至文件。
     /// </summary>
     [TestMethod]
-    public void GivenJsonThemeFile_WhenCallingWithTheme_ThenLoadsThemeWithoutOoxmlCodec()
+    public void Given_JsonThemeFile_When_CallingWithTheme_Then_LoadsThemeWithoutOoxmlCodec()
     {
         // Arrange
         string tempPath = Path.Combine(Path.GetTempPath(), $"morion-pdf-theme-{Guid.NewGuid():N}.json");
@@ -171,7 +171,7 @@ public sealed class PdfStandaloneIsolationTests
     /// 驗證未載入 <c>OoxmlCommon</c> 時，傳入非 JSON 主題檔會拋出具引導訊息的 <see cref="NotSupportedException"/>。
     /// </summary>
     [TestMethod]
-    public void GivenNonJsonThemeFileWithoutOoxmlCommon_WhenCallingWithTheme_ThenThrowsActionableNotSupportedException()
+    public void Given_NonJsonThemeFileWithoutOoxmlCommon_When_CallingWithTheme_Then_ThrowsActionableNotSupportedException()
     {
         // Arrange
         string tempPath = Path.Combine(Path.GetTempPath(), $"morion-pdf-theme-{Guid.NewGuid():N}.thmx");
@@ -196,7 +196,7 @@ public sealed class PdfStandaloneIsolationTests
     /// 驗證 <c>Morion.Document.Pdf</c> 的靜態參考與執行期已載入組件皆不含 umbrella 或 OOXML 套件。
     /// </summary>
     [TestMethod]
-    public void GivenStandalonePdfProcess_WhenInspectingAssemblies_ThenNoOoxmlOrUmbrellaLoadedOrReferenced()
+    public void Given_StandalonePdfProcess_When_InspectingAssemblies_Then_NoOoxmlOrUmbrellaLoadedOrReferenced()
     {
         // Arrange
         Assembly pdfAssembly = typeof(MorionPdf).Assembly;

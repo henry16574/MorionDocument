@@ -345,6 +345,7 @@ public sealed class PdfSecurityAndTrueTypeTests
     [TestMethod]
     public void Given_FallbackUniCnsCMap_When_Built_Then_CoversFullUtf16RangeInValidBlocks()
     {
+        // Arrange
         // Act
         byte[] cmapBytes = PdfEmbeddedFontManager.BuildUniCnsToUnicodeCMap();
         string text = Encoding.ASCII.GetString(cmapBytes);
@@ -362,6 +363,7 @@ public sealed class PdfSecurityAndTrueTypeTests
     [TestMethod]
     public void Given_InvalidFontBytes_When_CreatingEmbeddedFontManager_Then_FallsBackGracefully()
     {
+        // Arrange
         // Act
         PdfEmbeddedFontManager mgr = PdfEmbeddedFontManager.Create([0x00, 0x01, 0x02], autoDiscoverSystemFont: false);
 

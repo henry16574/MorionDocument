@@ -32,7 +32,7 @@ public sealed class MarkdownCoreStandaloneIsolationTests
     /// 可完整解析 CommonMark / GFM 表格與 Mermaid 區塊並輸出 HTML 與 SVG。
     /// </summary>
     [TestMethod]
-    public void GivenCommonMarkGfmAndMermaid_WhenCallingMorionMarkdownToHtml_ThenProducesHtmlAndSvg()
+    public void Given_CommonMarkGfmAndMermaid_When_CallingMorionMarkdownToHtml_Then_ProducesHtmlAndSvg()
     {
         // Arrange
         const string markdown = """
@@ -62,7 +62,7 @@ public sealed class MarkdownCoreStandaloneIsolationTests
     /// 驗證透過 <see cref="MermaidParser.Parse(string?)"/> 可正確辨識全部 13 種 Mermaid 圖表家族。
     /// </summary>
     [TestMethod]
-    public void GivenAllThirteenMermaidFamilies_WhenParsing_ThenRecognizesEveryDiagramKind()
+    public void Given_AllThirteenMermaidFamilies_When_Parsing_Then_RecognizesEveryDiagramKind()
     {
         // Arrange
         (string Source, MermaidDiagramKind Expected)[] samples =
@@ -93,7 +93,7 @@ public sealed class MarkdownCoreStandaloneIsolationTests
     /// 驗證 <c>Morion.Document.Markdown.Core</c> 的靜態參考與執行期已載入組件皆不含任何其他 Morion.Document 套件。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneMarkdownCoreProcess_WhenInspectingAssemblies_ThenNoOtherMorionDocumentAssemblyLoadedOrReferenced()
+    public void Given_StandaloneMarkdownCoreProcess_When_InspectingAssemblies_Then_NoOtherMorionDocumentAssemblyLoadedOrReferenced()
     {
         // Arrange
         Assembly coreAssembly = typeof(MorionMarkdown).Assembly;

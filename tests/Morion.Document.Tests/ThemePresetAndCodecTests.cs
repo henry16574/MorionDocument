@@ -75,7 +75,8 @@ public sealed class ThemePresetAndCodecTests
     [DataRow("royal-plum", "RoyalPlum")]
     public void Given_PresetNameVariants_When_CallingFromPreset_Then_ResolvesExpectedTheme(string query, string expectedName)
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         OoxmlTheme resolved = OoxmlTheme.FromPreset(query);
 
         // Assert
@@ -88,8 +89,9 @@ public sealed class ThemePresetAndCodecTests
     [TestMethod]
     public void Given_UnknownPresetName_When_CallingFromPreset_Then_ThrowsKeyNotFoundWithValidList()
     {
-        // Arrange & Act
+        // Arrange
         KeyNotFoundException? thrown = null;
+        // Act
         try
         {
             _ = OoxmlTheme.FromPreset("DoesNotExist");
@@ -111,7 +113,8 @@ public sealed class ThemePresetAndCodecTests
     [TestMethod]
     public void Given_FluentDarkPreset_When_InspectingTokens_Then_MatchesDarkSurfacePalette()
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         OoxmlTheme dark = OoxmlThemePresets.FluentDark;
 
         // Assert
@@ -133,7 +136,8 @@ public sealed class ThemePresetAndCodecTests
     [TestMethod]
     public void Given_WarmEditorialPreset_When_InspectingTypographyAndStyles_Then_UsesGeorgiaAndStriped()
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         OoxmlTheme editorial = OoxmlThemePresets.WarmEditorial;
 
         // Assert

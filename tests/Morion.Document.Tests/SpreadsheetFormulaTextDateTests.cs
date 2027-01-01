@@ -6,7 +6,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2B Excel 文字、正規表示式、格式引擎、XML XPath 與 25 個日期時間函式之決定性求值。
+/// 驗證 <c>Morion.Document</c> Excel 文字、正規表示式、格式引擎、XML XPath 與 25 個日期時間函式之決定性求值。
 /// </summary>
 [TestClass]
 public sealed class SpreadsheetFormulaTextDateTests
@@ -77,7 +77,7 @@ public sealed class SpreadsheetFormulaTextDateTests
     [TestMethod]
     public void Given_DbcsAndByteTextFormulas_When_Evaluating_Then_HandlesDoubleByteAndWidthConversion()
     {
-        // Arrange & Act & Assert
+        // Act & Assert
         Assert.AreEqual(5.0, Eval("=LENB(\"A中文\")").NumberValue, 1e-12);
         Assert.AreEqual("A中", Eval("=LEFTB(\"A中文\", 3)").TextValue);
         Assert.AreEqual("文", Eval("=RIGHTB(\"A中文\", 2)").TextValue);
@@ -99,7 +99,7 @@ public sealed class SpreadsheetFormulaTextDateTests
     [TestMethod]
     public void Given_FindAndSearchWildcardFormulas_When_Evaluating_Then_RespectsCaseSensitivityAndEscapes()
     {
-        // Arrange & Act & Assert
+        // Act & Assert
         Assert.AreEqual(7.0, Eval("=FIND(\"World\", \"Hello World\")").NumberValue, 1e-12);
         Assert.AreEqual(FormulaValue.ValueError, Eval("=FIND(\"world\", \"Hello World\")").ErrorCode);
         Assert.AreEqual(7.0, Eval("=SEARCH(\"w?r*d\", \"Hello World\")").NumberValue, 1e-12);
@@ -115,8 +115,9 @@ public sealed class SpreadsheetFormulaTextDateTests
     [TestMethod]
     public void Given_TextSplitBeforeAfterFormulas_When_Evaluating_Then_HandlesDelimitersPaddingAndMatchEnd()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue split = Eval("=TEXTSPLIT(\"A,B;C,D,E\", \",\", \";\", FALSE, 0, \"PAD\")");
+        // Act
         FormulaValue[,] mat = split.AsArray();
 
         // Assert
@@ -145,7 +146,7 @@ public sealed class SpreadsheetFormulaTextDateTests
     [TestMethod]
     public void Given_FormatAndConversionTextFormulas_When_Evaluating_Then_ProducesExactExcelFormatting()
     {
-        // Arrange & Act & Assert
+        // Act & Assert
         Assert.AreEqual(1234.56, Eval("=VALUE(\"$1,234.56\")").NumberValue, 1e-9);
         Assert.AreEqual(-42.5, Eval("=VALUE(\"(42.5)\")").NumberValue, 1e-9);
         Assert.AreEqual(0.25, Eval("=VALUE(\"25%\")").NumberValue, 1e-9);
@@ -278,7 +279,7 @@ public sealed class SpreadsheetFormulaTextDateTests
     [TestMethod]
     public void Given_WorkdayNetworkdaysAndYearFracBases_When_Evaluating_Then_MatchesExactExcelValues()
     {
-        // Arrange & Act & Assert — NETWORKDAYS & WORKDAY (2024-01-01 Mon .. 2024-01-14 Sun = 10 Mon-Fri days)
+        // Act & Assert — NETWORKDAYS & WORKDAY (2024-01-01 Mon .. 2024-01-14 Sun = 10 Mon-Fri days)
         Assert.AreEqual(10.0, Eval("=NETWORKDAYS(DATE(2024,1,1), DATE(2024,1,14))").NumberValue, 1e-12);
         Assert.AreEqual(9.0, Eval("=NETWORKDAYS(DATE(2024,1,1), DATE(2024,1,14), DATE(2024,1,1))").NumberValue, 1e-12);
         Assert.AreEqual(10.0, Eval("=NETWORKDAYS.INTL(DATE(2024,1,1), DATE(2024,1,14), 7)").NumberValue, 1e-12);

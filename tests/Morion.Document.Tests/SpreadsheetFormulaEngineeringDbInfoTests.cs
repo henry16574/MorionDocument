@@ -7,7 +7,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2C 資訊函數、離線外部函數存根（永不回傳 <c>#NAME?</c>）、
+/// 驗證 <c>Morion.Document</c> 資訊函數、離線外部函數存根（永不回傳 <c>#NAME?</c>）、
 /// 工程進位／位元／誤差／複數／貝索／單位換算 (<c>CONVERT</c>) 以及 12 個資料庫函數 (<c>DSUM</c>..<c>DVARP</c>)。
 /// </summary>
 [TestClass]

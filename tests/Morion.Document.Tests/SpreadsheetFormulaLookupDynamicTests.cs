@@ -5,7 +5,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2C 邏輯／<c>LAMBDA</c> 高階陣列函數、查閱與參照函數
+/// 驗證 <c>Morion.Document</c> 邏輯／<c>LAMBDA</c> 高階陣列函數、查閱與參照函數
 /// （含 <c>OFFSET</c>/<c>INDIRECT</c>/<c>INDEX</c>/<c>CHOOSE</c> 動態參考解析）以及 Excel 365 動態陣列函數。
 /// </summary>
 [TestClass]

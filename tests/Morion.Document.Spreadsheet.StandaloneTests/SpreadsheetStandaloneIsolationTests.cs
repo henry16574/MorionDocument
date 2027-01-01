@@ -29,7 +29,7 @@ public sealed class SpreadsheetStandaloneIsolationTests
     /// 驗證獨立使用 <see cref="WorkbookBuilder"/> 建立含 SUM/AVERAGE 公式的工作簿時，會自動評估快取值並支援 <see cref="WorkbookReader"/> 回讀。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneWorkbookBuilder_WhenBuildingWithFormulas_ThenEvaluatesCachedValuesAndRoundTrips()
+    public void Given_StandaloneWorkbookBuilder_When_BuildingWithFormulas_Then_EvaluatesCachedValuesAndRoundTrips()
     {
         // Arrange
         var builder = new WorkbookBuilder()
@@ -61,7 +61,7 @@ public sealed class SpreadsheetStandaloneIsolationTests
     /// 驗證獨立 Spreadsheet 套件可直接透過 <see cref="WorkbookTemplateEditor"/> 修改儲存格並透過 <c>OoxmlCommon</c> 讀寫 <c>.thmx</c> 主題。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneWorkbookAndThmx_WhenEditingTemplateAndLoadingTheme_ThenWorksWithoutUmbrella()
+    public void Given_StandaloneWorkbookAndThmx_When_EditingTemplateAndLoadingTheme_Then_WorksWithoutUmbrella()
     {
         // Arrange
         byte[] baseXlsx = new WorkbookBuilder()
@@ -99,7 +99,7 @@ public sealed class SpreadsheetStandaloneIsolationTests
     /// 驗證傳入含巨集的 <c>.xlsm</c> 主題或檔案路徑時會拒絕並拋出 <see cref="NotSupportedException"/>。
     /// </summary>
     [TestMethod]
-    public void GivenMacroEnabledXlsmPath_WhenCallingOoxmlThemeLoad_ThenThrowsNotSupportedException()
+    public void Given_MacroEnabledXlsmPath_When_CallingOoxmlThemeLoad_Then_ThrowsNotSupportedException()
     {
         // Arrange
         string macroPath = Path.Combine(Path.GetTempPath(), $"morion-macro-{Guid.NewGuid():N}.xlsm");
@@ -112,7 +112,7 @@ public sealed class SpreadsheetStandaloneIsolationTests
     /// 驗證 <c>Morion.Document.Spreadsheet</c> 的靜態參考與執行期已載入組件皆不含 PDF、Word、Presentation 或 umbrella。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneSpreadsheetProcess_WhenInspectingAssemblies_ThenNoOtherFormatOrUmbrellaLoadedOrReferenced()
+    public void Given_StandaloneSpreadsheetProcess_When_InspectingAssemblies_Then_NoOtherFormatOrUmbrellaLoadedOrReferenced()
     {
         // Arrange
         Assembly sheetAssembly = typeof(WorkbookBuilder).Assembly;
@@ -137,7 +137,7 @@ public sealed class SpreadsheetStandaloneIsolationTests
     /// 驗證透過 <see cref="MorionSpreadsheet"/> 門面可獨立執行 HTML 轉換、C# 程式碼匯出與記憶體批次公式計算。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneWorkbook_WhenCallingMorionSpreadsheetHtmlCSharpAndEvaluateAll_ThenAllSucceed()
+    public void Given_StandaloneWorkbook_When_CallingMorionSpreadsheetHtmlCSharpAndEvaluateAll_Then_AllSucceed()
     {
         // Arrange
         byte[] xlsxBytes = MorionSpreadsheet.Create()

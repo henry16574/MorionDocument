@@ -38,7 +38,7 @@ public sealed class DocumentEditingTests
 
         // Act
         WordTemplateEditor editor = WordTemplateEditor.Open(baseDocx)
-            .SetMetadata(m => m.Title("Edited Word").Author("Morion Editor").Subject("Phase 2"))
+            .SetMetadata(m => m.Title("Edited Word").Author("Morion Editor").Subject("Editorial Review"))
             .InsertParagraphBefore("MARKER_PARAGRAPH", "Inserted Before")
             .InsertParagraphAfter("MARKER_PARAGRAPH", p => p.AddRun("Inserted After", r => r.Bold()))
             .AppendHeading("Appendix A", 2, bookmarkName: "appendix_a")

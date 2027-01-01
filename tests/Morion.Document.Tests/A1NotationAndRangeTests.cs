@@ -87,8 +87,9 @@ public sealed class A1NotationAndRangeTests
     [TestMethod]
     public void Given_ComplexA1RangeExpressions_When_ParsingAndMeasuring_Then_NormalizesAndPreservesMetadata()
     {
-        // Arrange & Act
+        // Arrange
         A1Range reversed = A1Range.Parse("D10:B3");
+        // Act
         A1Range quotedSheet = A1Range.Parse("'Q1 ''Ops'' Sales'!$B$2:$E$6");
         A1Range threeDim = A1Range.Parse("Sheet1:Sheet3!A1:C5");
         A1Range fullCol = A1Range.Parse("Sheet1!$B:D");
@@ -244,5 +245,26 @@ public sealed class A1NotationAndRangeTests
         Assert.AreEqual("SUM(C2:C4)", q1Total.Formula);
         Assert.AreEqual("230", q1Total.AsString());
         Assert.AreEqual(string.Empty, wb.GetSheet("Budget").GetCell("B3")?.AsString() ?? string.Empty);
+    }
+
+    /// <summary>測試當公式參照不需變動時，<see cref="A1FormulaReferenceRewriter"/> 於暖機後應直接回傳原字串參考且維持 0 bytes 託管堆積配置。</summary>
+    [TestMethod]
+    public void Given_UnchangedFormula_When_RenamingSheetAndShiftingRow_Then_ReturnsOriginalReferenceWithZeroAllocation()
+    {
+        // Arrange
+        string formula = """=SUM(B2:$D$5)+AVERAGE('Q1 Sales'!C3:C8)+1E2+IF(A1>0,"SUM(B2)","OK")""";
+        _ = A1FormulaReferenceRewriter.RenameSheet(formula, "Archive", "Archive2026");
+        _ = A1FormulaReferenceRewriter.ShiftOnRowInsert(formula, insertAtRow1Based: 50, count: 2, targetSheetName: "Main", formulaSheetName: "Main");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        // Act
+        string afterRename = A1FormulaReferenceRewriter.RenameSheet(formula, "Archive", "Archive2026");
+        string afterShift = A1FormulaReferenceRewriter.ShiftOnRowInsert(formula, insertAtRow1Based: 50, count: 2, targetSheetName: "Main", formulaSheetName: "Main");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert
+        Assert.AreSame(formula, afterRename);
+        Assert.AreSame(formula, afterShift);
+        Assert.AreEqual(0L, allocated, "未變動公式掃描於暖機後不得產生任何託管堆積配置（閉包或 StringBuilder）。");
     }
 }

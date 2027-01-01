@@ -25,8 +25,9 @@ public sealed class MathPlaceholderNodeTests
         string expectedLatex,
         string expectedLinear)
     {
-        // Arrange & Act
+        // Arrange
         MathRowNode ast = MorionDocument.ParseLatex(input);
+        // Act
         string latex = MathAstSerializer.ToLatex(ast);
         string linear = MathAstSerializer.ToUnicodeLinear(ast);
 

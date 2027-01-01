@@ -61,13 +61,14 @@ public sealed class PdfMemoryOptimizationTests
     [TestMethod]
     public void Given_ChainedDecorationAndFlowWrappers_When_BuildingPdf_Then_ProducesValidPdfWithAllText()
     {
-        // Arrange & Act
+        // Arrange
         byte[] pdfBytes = MorionDocument.CreatePdf()
             .WithPageSize(PdfPageSize.A4Portrait)
             .WithMargins(36)
             .Compose(static body => body.Column(static col =>
             {
                 col.Item().Background("#F0FDF4").BorderBottom(0.75, "#CBD5E1").Padding(4).AlignRight().Text("Right Aligned");
+        // Act
                 col.Item().Background("#EBF3FC").SkipOnce().Text("Skipped First Page");
                 col.Item().SkipOnce().Background("#FFF4CE").Text("Wrapped After Skip");
                 col.Item().Background("#FFFFFF").Padding(6).Column(static inner =>

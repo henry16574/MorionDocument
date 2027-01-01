@@ -10,7 +10,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 1 Excel 公式詞法分析器、遞迴下降 AST 解析器、
+/// 驗證 <c>Morion.Document</c> Excel 公式詞法分析器、遞迴下降 AST 解析器、
 /// 動態陣列溢位 (<c>#SPILL!</c> / <c>#</c>)、陣列廣播、參考代數（聯集／交集／3D／整欄整列）、
 /// <c>&lt;definedNames&gt;</c>、Excel Table 結構化參照、<c>LET</c>/<c>LAMBDA</c> 與決定性求值選項。
 /// </summary>
@@ -92,7 +92,8 @@ public sealed class SpreadsheetFormulaParserAndCoreTests
     [DataRow("sum", "SUM")]
     public void Given_PrefixedExcelFunctionNames_When_Normalizing_Then_ReturnsCanonicalUppercaseName(string raw, string expected)
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         string actual = SpreadsheetFormulaParser.NormalizeFunctionName(raw);
 
         // Assert

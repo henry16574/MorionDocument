@@ -182,13 +182,13 @@ public sealed class PdfReaderAndParserTests
     }
 
     /// <summary>
-    /// 測試加密 PDF (RC4-128 R=3, AES-128 R=4, AES-256 R=6) 支援正確密碼解密、錯誤密碼拋出 PdfEncryptionException，以及 /EncryptMetadata false。
+    /// 測試加密 PDF（RC4-128 R=3、AES-128 R=4、AES-256 R=6）以正確使用者或擁有者密碼開啟時，應成功解密內容與中繼資料（正面測試）。
     /// </summary>
     [TestMethod]
     [DataRow(2, 3, 128, "V2", "V2", true)]
     [DataRow(4, 4, 128, "AESV2", "AESV2", false)]
     [DataRow(5, 6, 256, "AESV3", "AESV3", true)]
-    public void Given_EncryptedPdf_When_OpenedWithCorrectOrWrongPassword_Then_DecryptsOrThrowsCleanly(
+    public void Given_EncryptedPdf_When_OpenedWithCorrectPassword_Then_DecryptsContentAndMetadata(
         int version, int revision, int keyBits, string stmMethod, string strMethod, bool encryptMetadata)
     {
         // Arrange
@@ -197,10 +197,7 @@ public sealed class PdfReaderAndParserTests
             userPwd: "user-pass", ownerPwd: "owner-pass",
             pageText: "Secret Payload 2026", title: "Confidential Doc");
 
-        // Act & Assert - wrong password throws PdfEncryptionException
-        Assert.ThrowsException<PdfEncryptionException>(() => PdfReaderDocument.Open(encPdf, new PdfReadOptions("wrong-pass")));
-
-        // Act - user password decrypts content & metadata
+        // Act
         using PdfReaderDocument docUser = PdfReaderDocument.Open(encPdf, new PdfReadOptions("user-pass"));
         using PdfReaderDocument docOwner = PdfReaderDocument.Open(encPdf, new PdfReadOptions("owner-pass"));
         PdfInspectionReport lockedReport = PdfPackageInspector.Inspect(encPdf);
@@ -212,6 +209,26 @@ public sealed class PdfReaderAndParserTests
         Assert.AreEqual("Confidential Doc", docUser.Metadata.Title);
         Assert.IsTrue(docOwner.ExtractAllText().Contains("Secret Payload 2026", StringComparison.Ordinal));
         Assert.IsFalse(lockedReport.IsValid);
+    }
+
+    /// <summary>
+    /// 測試加密 PDF（RC4-128 R=3、AES-128 R=4、AES-256 R=6）以錯誤密碼開啟時，應擲出 PdfEncryptionException（反面測試）。
+    /// </summary>
+    [TestMethod]
+    [DataRow(2, 3, 128, "V2", "V2", true)]
+    [DataRow(4, 4, 128, "AESV2", "AESV2", false)]
+    [DataRow(5, 6, 256, "AESV3", "AESV3", true)]
+    public void Given_EncryptedPdf_When_OpenedWithWrongPassword_Then_ThrowsPdfEncryptionException(
+        int version, int revision, int keyBits, string stmMethod, string strMethod, bool encryptMetadata)
+    {
+        // Arrange
+        byte[] encPdf = BuildDeterministicEncryptedPdf(
+            version, revision, keyBits, stmMethod, strMethod, encryptMetadata,
+            userPwd: "user-pass", ownerPwd: "owner-pass",
+            pageText: "Secret Payload 2026", title: "Confidential Doc");
+
+        // Act & Assert
+        Assert.ThrowsException<PdfEncryptionException>(() => PdfReaderDocument.Open(encPdf, new PdfReadOptions("wrong-pass")));
     }
 
     /// <summary>

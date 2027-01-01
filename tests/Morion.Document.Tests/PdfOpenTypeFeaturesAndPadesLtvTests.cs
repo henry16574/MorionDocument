@@ -9,28 +9,22 @@ using Morion.Document.Pdf.Fonts;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 Stage B5 (OpenType GSUB tnum/smcp/onum/zero 與 GPOS Mark-to-Base 變音定位 + 合成小寫大寫) 與 Stage B6 (PAdES LTV DSS/VRI/DocTimeStamp)。
+/// 驗證 OpenType GSUB（tnum/smcp/onum/zero）、GPOS Mark-to-Base 變音定位、合成小型大寫與 PAdES LTV（DSS/VRI/DocTimeStamp）。
 /// </summary>
 [TestClass]
 public sealed class PdfOpenTypeFeaturesAndPadesLtvTests
 {
+    /// <summary>
+    /// 測試含 GSUB 與 GPOS Mark-to-Base 的字型渲染時應正確替換字形並輸出變音位移（正面測試）。
+    /// </summary>
     [TestMethod]
-    public void OpenTypeGsubAndGpos_GivenFontWithGsubAndMarkBase_WhenRendered_ThenSubstitutesGlyphsAndEmitsMarkOffset()
+    public void Given_FontWithGsubAndMarkBase_When_RenderedWithOpenTypeFeatures_Then_SubstitutesGlyphsAndEmitsMarkOffset()
     {
+        // Arrange
         byte[] ttf = BuildSyntheticTtfWithGsubAndGpos();
-        Assert.IsTrue(TryParse(ttf, out ParsedTrueTypeFont? parsed));
-        Assert.IsNotNull(parsed);
+        bool parsedOk = TryParse(ttf, out ParsedTrueTypeFont? parsed);
 
-        ushort zeroGid = parsed.GetGlyphId('0');
-        Assert.IsTrue(parsed.FeatureTable.TrySubstituteGid("zero", zeroGid, out ushort slashedGid));
-        Assert.AreNotEqual(zeroGid, slashedGid);
-
-        ushort aGid = parsed.GetGlyphId('A');
-        ushort acuteGid = parsed.GetGlyphId('\u0301');
-        Assert.IsTrue(parsed.FeatureTable.TryGetMarkOffset(aGid, acuteGid, out short dx, out short dy));
-        Assert.AreEqual((short)100, dx);
-        Assert.AreEqual((short)300, dy);
-
+        // Act
         byte[] pdf = MorionDocument.CreatePdf()
             .RegisterFont("OtPro", ttf)
             .Compose(c => c.Text(t =>
@@ -38,6 +32,18 @@ public sealed class PdfOpenTypeFeaturesAndPadesLtvTests
                  .FontFamily("OtPro")
                  .OpenTypeFeatures(PdfOpenTypeFeatures.SlashedZero | PdfOpenTypeFeatures.MarkPositioning)))
             .ToBytes();
+
+        // Assert
+        Assert.IsTrue(parsedOk);
+        Assert.IsNotNull(parsed);
+        ushort zeroGid = parsed.GetGlyphId('0');
+        Assert.IsTrue(parsed.FeatureTable.TrySubstituteGid("zero", zeroGid, out ushort slashedGid));
+        Assert.AreNotEqual(zeroGid, slashedGid);
+        ushort aGid = parsed.GetGlyphId('A');
+        ushort acuteGid = parsed.GetGlyphId('\u0301');
+        Assert.IsTrue(parsed.FeatureTable.TryGetMarkOffset(aGid, acuteGid, out short dx, out short dy));
+        Assert.AreEqual((short)100, dx);
+        Assert.AreEqual((short)300, dy);
 
         using PdfReaderDocument doc = PdfReaderDocument.Open(pdf);
         Assert.AreEqual(1, doc.PageCount);
@@ -49,17 +55,24 @@ public sealed class PdfOpenTypeFeaturesAndPadesLtvTests
         Assert.IsTrue(ops.Contains("TJ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 測試無內建 smcp 表的字型啟用 SmallCaps 時應以 78% 字級合成小型大寫字母（正面測試）。
+    /// </summary>
     [TestMethod]
-    public void SyntheticSmallCaps_GivenFontWithoutSmcpLookup_WhenSmallCapsEnabled_ThenScalesLowercaseAt78Percent()
+    public void Given_FontWithoutSmcpLookup_When_SmallCapsEnabled_Then_ScalesLowercaseAt78Percent()
     {
-        byte[] pdf = MorionDocument.CreatePdf()
+        // Arrange
+        PdfDocumentBuilder builder = MorionDocument.CreatePdf()
             .WithAutoSystemFontEmbedding(false)
             .Compose(c => c.Text(t =>
                 t.Span("Abc")
                  .FontSize(10.0)
-                 .OpenTypeFeatures(PdfOpenTypeFeatures.SmallCaps)))
-            .ToBytes();
+                 .OpenTypeFeatures(PdfOpenTypeFeatures.SmallCaps)));
 
+        // Act
+        byte[] pdf = builder.ToBytes();
+
+        // Assert
         using PdfReaderDocument doc = PdfReaderDocument.Open(pdf);
         PdfReaderPage page = doc.GetPage(1);
         Assert.IsTrue(page.PageDict.TryGet("Contents", out PdfObject? rawContents));
@@ -69,34 +82,37 @@ public sealed class PdfOpenTypeFeaturesAndPadesLtvTests
         Assert.IsTrue(ops.Contains("7.8 Tf (BC) Tj", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 測試已簽章 PDF 附加 /DSS 驗證資料與文件時間戳記後，InspectPdfLtv 應回報完整 LTV 狀態（正面測試）。
+    /// </summary>
     [TestMethod]
-    public void PadesLtv_GivenSignedPdf_WhenDssAndDocTimeStampAppended_ThenInspectPdfLtvReportsFullLtv()
+    public void Given_SignedPdf_When_DssAndDocTimeStampAppended_Then_InspectPdfLtvReportsFullLtv()
     {
+        // Arrange
         byte[] unsignedPdf = MorionDocument.CreatePdf()
             .WithMetadata(m => m.Title("PAdES LTV Contract"))
             .AddParagraph("Legally binding contract body")
             .ToBytes();
-
         byte[] fakeCmsSig = [0x30, 0x80, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02];
         byte[] signedPdf = MorionDocument.PrepareAndSignPdf(
             unsignedPdf,
             new PdfDigitalSignatureOptions { FieldName = "ApprovalSig", SignerName = "Morion CA" },
             _ => fakeCmsSig);
-
         var ltvData = new PdfLtvValidationData { SignatureBytesForVri = fakeCmsSig };
         ltvData.Certificates.Add([0x30, 0x82, 0x01, 0x01]);
         ltvData.OcspResponses.Add([0x30, 0x82, 0x00, 0x40]);
         ltvData.Crls.Add([0x30, 0x82, 0x00, 0x55]);
-
-        byte[] dssPdf = MorionDocument.AppendPdfLtvValidationData(signedPdf, ltvData);
         byte[] tsaToken = [0x30, 0x82, 0x00, 0x22, 0xAA, 0xBB, 0xCC, 0xDD];
+
+        // Act
+        byte[] dssPdf = MorionDocument.AppendPdfLtvValidationData(signedPdf, ltvData);
         byte[] ltvPdf = MorionDocument.AppendPdfDocumentTimestamp(
             dssPdf,
             new PdfDocumentTimestampOptions { FieldName = "DocTS1", ReserveBytes = 512 },
             _ => tsaToken);
-
         PdfLtvInspectionInfo info = MorionDocument.InspectPdfLtv(ltvPdf);
 
+        // Assert
         Assert.IsTrue(info.HasDss);
         Assert.AreEqual(1, info.CertificateCount);
         Assert.AreEqual(1, info.OcspCount);
@@ -171,7 +187,7 @@ public sealed class PdfOpenTypeFeaturesAndPadesLtvTests
         // GPOS: mark (base gid 2 anchor (300,700), mark gid 3 anchor (200,400) => dx=100, dy=300)
         byte[] gpos = BuildMarkBaseGpos(baseGid: 2, baseX: 300, baseY: 700, markGid: 3, markX: 200, markY: 400);
 
-        return PdfSvgV115WebPAndOtfCffTests.AssembleSfnt(0x00010000u,
+        return PdfSvgWebPAndOtfCffTests.AssembleSfnt(0x00010000u,
         [
             ("GPOS", gpos), ("GSUB", gsub), ("cmap", cmap), ("glyf", glyf),
             ("head", head), ("hhea", hhea), ("hmtx", hmtx), ("loca", loca), ("maxp", maxp)

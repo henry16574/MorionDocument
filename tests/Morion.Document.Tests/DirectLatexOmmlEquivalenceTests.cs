@@ -96,4 +96,22 @@ public sealed class DirectLatexOmmlEquivalenceTests
         // Assert
         Assert.AreEqual(expected, actual);
     }
+
+    /// <summary>驗證傳入非法十六進位色碼選項時，直寫轉換器應擲出 ArgumentException（反面測試）。</summary>
+    [TestMethod]
+    public void Given_InvalidColorHexOption_When_ParseLatexToOmmlDirect_Then_ThrowsArgumentException()
+    {
+        // Arrange
+        var invalidOptions = new MathEquationOptions(
+            DisplayMode: MathDisplayMode.Display,
+            Alignment: TextAlignment.Center,
+            FontSizePt: 14.0,
+            ColorHex: "#ZZZZZZ");
+
+        // Act
+        Action act = () => OmmlXmlCodec.ParseLatexToOmmlDirect("x^2 + 1", MathDisplayMode.Display, invalidOptions);
+
+        // Assert
+        Assert.ThrowsException<ArgumentException>(act);
+    }
 }

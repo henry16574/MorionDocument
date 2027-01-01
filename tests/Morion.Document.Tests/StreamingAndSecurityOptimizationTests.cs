@@ -130,12 +130,13 @@ public sealed class StreamingAndSecurityOptimizationTests
     [TestMethod]
     public void Given_BuiltinThemePresetName_When_AppliedToWordBuilder_Then_ProducesValidDocx()
     {
-        // Arrange & Act
+        // Arrange
         byte[] docx = MorionDocument.CreateWord()
             .WithTheme("FluentLight")
             .AddHeading("Preset Theme Check", 1)
             .AddParagraph("Body text")
             .ToBytes();
+        // Act
         var sdkErrors = OoxmlTestFixtures.ValidateWithOpenXmlSdk(docx, OoxmlDocumentKind.Word);
 
         // Assert

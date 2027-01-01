@@ -26,6 +26,7 @@ public sealed class MarkdownHtmlRendererSecurityTests
         string candidateUrl,
         bool expectedDangerous)
     {
+        // Arrange
         // Act
         bool isDangerous = MarkdownHtmlRenderer.IsDangerousUrl(candidateUrl);
 

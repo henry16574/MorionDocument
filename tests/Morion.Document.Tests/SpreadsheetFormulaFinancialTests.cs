@@ -5,7 +5,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2B 全部 56 個財務函式（TVM、現金流、折舊、歐元轉換、公債定價、殖利率、存續期間、國庫券與畸零期債券）。
+/// 驗證 <c>Morion.Document</c> 全部 56 個財務函式（TVM、現金流、折舊、歐元轉換、公債定價、殖利率、存續期間、國庫券與畸零期債券）。
 /// </summary>
 [TestClass]
 public sealed class SpreadsheetFormulaFinancialTests
@@ -22,8 +22,9 @@ public sealed class SpreadsheetFormulaFinancialTests
     [TestMethod]
     public void Given_TvmAndLoanFormulas_When_Evaluating_Then_MatchesExactExcelFinancialIdentities()
     {
-        // Arrange & Act
+        // Arrange
         double pmt = Eval("=PMT(0.06/12, 360, 200000)").NumberValue;
+        // Act
         double ipmt1 = Eval("=IPMT(0.06/12, 1, 360, 200000)").NumberValue;
         double ppmt1 = Eval("=PPMT(0.06/12, 1, 360, 200000)").NumberValue;
         double pmtDue = Eval("=PMT(0.06/12, 12, 10000, 0, 1)").NumberValue;
@@ -98,7 +99,7 @@ public sealed class SpreadsheetFormulaFinancialTests
     [TestMethod]
     public void Given_DepreciationAndEuroConvertFormulas_When_Evaluating_Then_MatchesExactExcelSpecs()
     {
-        // Arrange & Act & Assert
+        // Act & Assert
         Assert.AreEqual(2250.0, Eval("=SLN(30000, 7500, 10)").NumberValue, 1e-9);
         Assert.AreEqual(4090.9090909, Eval("=SYD(30000, 7500, 10, 1)").NumberValue, 1e-6);
         Assert.AreEqual(409.0909091, Eval("=SYD(30000, 7500, 10, 10)").NumberValue, 1e-6);
@@ -121,7 +122,7 @@ public sealed class SpreadsheetFormulaFinancialTests
     [TestMethod]
     public void Given_CouponScheduleAndDiscountBondFormulas_When_Evaluating_Then_MatchesExactExcelValues()
     {
-        // Arrange & Act & Assert — COUP* (settlement=2007-01-25, maturity=2008-11-15, freq=2, basis=1)
+        // Act & Assert — COUP* (settlement=2007-01-25, maturity=2008-11-15, freq=2, basis=1)
         Assert.AreEqual(Eval("=DATE(2006,11,15)").NumberValue, Eval("=COUPPCD(DATE(2007,1,25), DATE(2008,11,15), 2, 1)").NumberValue, 1e-12);
         Assert.AreEqual(Eval("=DATE(2007,5,15)").NumberValue, Eval("=COUPNCD(DATE(2007,1,25), DATE(2008,11,15), 2, 1)").NumberValue, 1e-12);
         Assert.AreEqual(4.0, Eval("=COUPNUM(DATE(2007,1,25), DATE(2008,11,15), 2, 1)").NumberValue, 1e-12);
@@ -154,7 +155,7 @@ public sealed class SpreadsheetFormulaFinancialTests
     [TestMethod]
     public void Given_RegularBondsTBillsAndOddPeriodBonds_When_Evaluating_Then_RoundTripsToHighPrecision()
     {
-        // Arrange & Act & Assert — PRICE / YIELD (multi-period & single-period)
+        // Act & Assert — PRICE / YIELD (multi-period & single-period)
         double priceMulti = Eval("=PRICE(DATE(2008,2,15), DATE(2017,11,15), 0.0575, 0.065, 100, 2, 0)").NumberValue;
         Assert.AreEqual(94.6343616, priceMulti, 1e-5);
         Assert.AreEqual(0.065, Eval($"=YIELD(DATE(2008,2,15), DATE(2017,11,15), 0.0575, {priceMulti.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}, 100, 2, 0)").NumberValue, 1e-7);

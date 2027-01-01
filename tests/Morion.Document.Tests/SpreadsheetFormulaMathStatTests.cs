@@ -6,7 +6,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2A 數學、三角、矩陣、動態數列、統計、迴歸與指數平滑（ETS）公式函式。
+/// 驗證 <c>Morion.Document</c> 數學、三角、矩陣、動態數列、統計、迴歸與指數平滑（ETS）公式函式。
 /// 全部測試皆為 100% 決定性離線驗證（使用固定 <see cref="FormulaEvaluationOptions.RandomSeed"/>）。
 /// </summary>
 [TestClass]
@@ -93,8 +93,9 @@ public sealed class SpreadsheetFormulaMathStatTests
     [TestMethod]
     public void Given_CombinatoricsSeriesAndNumeralFormulas_When_Evaluating_Then_ReturnsExactValues()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue fact = Eval("=FACT(5)");
+        // Act
         FormulaValue factD = Eval("=FACTDOUBLE(7)");
         FormulaValue combin = Eval("=COMBIN(8, 2)");
         FormulaValue combinA = Eval("=COMBINA(4, 3)");
@@ -187,8 +188,9 @@ public sealed class SpreadsheetFormulaMathStatTests
     [TestMethod]
     public void Given_TrigonometricAndHyperbolicFormulas_When_Evaluating_Then_MatchesExcelIdentities()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue deg = Eval("=DEGREES(PI())");
+        // Act
         FormulaValue rad = Eval("=RADIANS(180)");
         FormulaValue sin = Eval("=SIN(PI()/6)");
         FormulaValue cos = Eval("=COS(PI()/3)");
@@ -396,8 +398,9 @@ public sealed class SpreadsheetFormulaMathStatTests
     [TestMethod]
     public void Given_RegressionFisherAndEtsFormulas_When_Evaluating_Then_ReturnsAccurateFitAndForecasts()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue correl = Eval("=CORREL({1,2,3,4}, {2,4,6,8})");
+        // Act
         FormulaValue covP = Eval("=COVARIANCE.P({1,2,3}, {2,4,6})");
         FormulaValue covS = Eval("=COVARIANCE.S({1,2,3}, {2,4,6})");
         FormulaValue slope = Eval("=SLOPE({5,7,9,11}, {1,2,3,4})");

@@ -341,7 +341,7 @@ public sealed class PdfComplexScriptsAndSvgFiltersTests
         };
         if (gsub is not null) tables.Add(("GSUB", gsub));
         if (gpos is not null) tables.Add(("GPOS", gpos));
-        return PdfSvgV115WebPAndOtfCffTests.AssembleSfnt(0x00010000u, [.. tables]);
+        return PdfSvgWebPAndOtfCffTests.AssembleSfnt(0x00010000u, [.. tables]);
     }
 
     private static byte[] BuildMultipleSubstGsub(string tag, ushort sourceGid, ushort[] replacementGids)

@@ -6,7 +6,7 @@ using Morion.Document.Spreadsheet;
 namespace Morion.Document.Tests;
 
 /// <summary>
-/// 驗證 <c>Morion.Document</c> Wave 2A 機率分佈、高精度特殊數學函式、反累積分佈函式 (Inverse CDF)
+/// 驗證 <c>Morion.Document</c> 機率分佈、高精度特殊數學函式、反累積分佈函式 (Inverse CDF)
 /// 與統計假設檢定 (<c>T.TEST</c>、<c>CHISQ.TEST</c>、<c>F.TEST</c>、<c>Z.TEST</c>、<c>CONFIDENCE*</c>)。
 /// </summary>
 [TestClass]
@@ -26,8 +26,9 @@ public sealed class SpreadsheetFormulaDistributionTests
     [TestMethod]
     public void Given_GammaNormalAndLogNormalDistributions_When_EvaluatingCdfPdfAndInverse_Then_MatchesHighPrecisionTargets()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue gamma5 = Eval("=GAMMA(5)");
+        // Act
         FormulaValue gammaHalf = Eval("=GAMMA(0.5)");
         FormulaValue gammaNegHalf = Eval("=GAMMA(-0.5)");
         FormulaValue gammaNegInt = Eval("=GAMMA(-2)");
@@ -67,8 +68,9 @@ public sealed class SpreadsheetFormulaDistributionTests
     [TestMethod]
     public void Given_StudentTDistributionInverseAndTTest_When_Evaluating_Then_ReturnsAccurateProbabilities()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue tCdf0 = Eval("=T.DIST(0, 10, TRUE)");
+        // Act
         FormulaValue t2t = Eval("=T.DIST.2T(2.2281388519649385, 10)");
         FormulaValue tRt = Eval("=T.DIST.RT(2.2281388519649385, 10)");
         FormulaValue tLegacy = Eval("=TDIST(2.2281388519649385, 10, 2)");
@@ -98,8 +100,9 @@ public sealed class SpreadsheetFormulaDistributionTests
     [TestMethod]
     public void Given_ChiSquareAndFDistributionsAndTests_When_Evaluating_Then_MatchesExactValuesAndRoundTrips()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue chiCdf = Eval("=CHISQ.DIST(3.841458820694124, 1, TRUE)");
+        // Act
         FormulaValue chiRt = Eval("=CHISQ.DIST.RT(3.841458820694124, 1)");
         FormulaValue chiInv = Eval("=CHISQ.INV(0.95, 1)");
         FormulaValue chiInvRt = Eval("=CHISQ.INV.RT(0.05, 1)");
@@ -137,8 +140,9 @@ public sealed class SpreadsheetFormulaDistributionTests
     [TestMethod]
     public void Given_DiscreteProbabilityDistributions_When_Evaluating_Then_MatchesExactCombinatorialProbabilities()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue binPmf = Eval("=BINOM.DIST(2, 5, 0.5, FALSE)");
+        // Act
         FormulaValue binCdf = Eval("=BINOM.DIST(2, 5, 0.5, TRUE)");
         FormulaValue binRange = Eval("=BINOM.DIST.RANGE(5, 0.5, 1, 3)");
         FormulaValue binInv = Eval("=BINOM.INV(5, 0.5, 0.5)");
@@ -170,8 +174,9 @@ public sealed class SpreadsheetFormulaDistributionTests
     [TestMethod]
     public void Given_ContinuousDistributionsConfidenceAndZTest_When_Evaluating_Then_MatchesAnalyticValues()
     {
-        // Arrange & Act
+        // Arrange
         FormulaValue expCdf = Eval("=EXPON.DIST(1, 2, TRUE)");
+        // Act
         FormulaValue expPdf = Eval("=EXPON.DIST(1, 2, FALSE)");
         FormulaValue gamCdf = Eval("=GAMMA.DIST(2, 1, 2, TRUE)");
         FormulaValue gamInv = Eval("=GAMMA.INV(GAMMA.DIST(2, 1, 2, TRUE), 1, 2)");
@@ -216,7 +221,8 @@ public sealed class SpreadsheetFormulaDistributionTests
     [DataRow("=CONFIDENCE.T(0.05, 1, 1)", "#DIV/0!")]
     public void Given_InvalidDistributionDomainArguments_When_Evaluating_Then_ReturnsExpectedExcelError(string formula, string expectedError)
     {
-        // Arrange & Act
+        // Arrange
+        // Act
         FormulaValue actual = Eval(formula);
 
         // Assert

@@ -9,6 +9,9 @@ namespace Morion.Document.Markdown.Core.Tests;
 [TestClass]
 public sealed class ColorCodeEngineAndHtmlRendererTests
 {
+    /// <summary>
+    /// 測試各種合法 Hex、RGB、RGBA、HSL 與 HSLA 色碼字串透過 <see cref="MarkdownColorCodeEngine.TryParseExact"/> 解析時應回傳精確色彩通道與格式列舉（正面測試）
+    /// </summary>
     [DataTestMethod]
     [DataRow("#F0A", 255, 255, 0, 170, ColorCodeFormat.Hex3)]
     [DataRow("#0078D4", 255, 0, 120, 212, ColorCodeFormat.Hex6)]
@@ -25,6 +28,9 @@ public sealed class ColorCodeEngineAndHtmlRendererTests
         int expectedB,
         ColorCodeFormat expectedFormat)
     {
+        // Arrange
+        _ = raw;
+
         // Act
         bool ok = MarkdownColorCodeEngine.TryParseExact(raw.AsSpan(), out ColorCodeMatch match);
 
@@ -38,6 +44,9 @@ public sealed class ColorCodeEngineAndHtmlRendererTests
         Assert.IsTrue(match.IsValidSemanticContract(out string? violation), violation);
     }
 
+    /// <summary>
+    /// 測試掃描含圍欄程式碼區塊與網址錨點之 Markdown 時應略過非色碼片段並僅擷取真實行內色碼（反面過濾測試）
+    /// </summary>
     [TestMethod]
     public void Given_MarkdownWithCodeFencesAndUrls_When_ScanningSkippingCodeFences_Then_ExcludesNonColorTokens()
     {
@@ -60,6 +69,9 @@ public sealed class ColorCodeEngineAndHtmlRendererTests
         Assert.IsTrue(MarkdownColorCodeEngine.ContainsColorCodeSkippingCodeFences(markdown));
     }
 
+    /// <summary>
+    /// 測試 HTML 色碼膠囊後處理器應正確跳脫自訂屬性字元並保留 <c>&lt;pre&gt;</c> 與連結標籤不受污染（正面與安全測試）
+    /// </summary>
     [TestMethod]
     public void Given_HtmlWithProtectedBlocksAndCopyLabels_When_EnhanceCalled_Then_EscapesAttributesAndPreservesCodeBlocks()
     {

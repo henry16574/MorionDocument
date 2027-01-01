@@ -161,8 +161,9 @@ public sealed class SpreadsheetFormulaCatalogParityTests
     [TestMethod]
     public void Given_RankedSearchParameters_When_SearchingCatalog_Then_RanksExactThenPrefixThenSubstringAndAppliesFilters()
     {
-        // Arrange & Act
+        // Arrange
         IReadOnlyList<SpreadsheetFormulaFunctionInfo> rankedSum = SpreadsheetFormulaCatalog.Search("SUM", category: null, maxResults: 0);
+        // Act
         IReadOnlyList<SpreadsheetFormulaFunctionInfo> mathOnly = SpreadsheetFormulaCatalog.Search("ROUND", category: "Math", maxResults: 0);
         IReadOnlyList<SpreadsheetFormulaFunctionInfo> capped = SpreadsheetFormulaCatalog.Search("SUM", category: null, maxResults: 3);
         IReadOnlyList<SpreadsheetFormulaFunctionInfo> lookupOnly = SpreadsheetFormulaCatalog.Search("LOOKUP", category: "Lookup", maxResults: 0);

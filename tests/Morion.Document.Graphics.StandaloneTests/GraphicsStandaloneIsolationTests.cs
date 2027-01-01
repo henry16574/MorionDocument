@@ -31,7 +31,7 @@ public sealed class GraphicsStandaloneIsolationTests
     /// 在執行期自動註冊預設光柵化器、影像編解碼器與 SVG 光柵化器。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneGraphicsHost_WhenInspectingBootstrapProviders_ThenDefaultsAreAutoRegistered()
+    public void Given_StandaloneGraphicsHost_When_InspectingBootstrapProviders_Then_DefaultsAreAutoRegistered()
     {
         // Arrange
         IPdfPageRasterizer? rasterizer = null;
@@ -52,7 +52,7 @@ public sealed class GraphicsStandaloneIsolationTests
     /// 可產生有效 PNG 位元組。
     /// </summary>
     [TestMethod]
-    public async Task GivenStandalonePdfBytes_WhenCallingToPngAsync_ThenProducesValidPng()
+    public async Task Given_StandalonePdfBytes_When_CallingToPngAsync_Then_ProducesValidPng()
     {
         // Arrange
         byte[] pdf = MorionPdf.Create()
@@ -75,7 +75,7 @@ public sealed class GraphicsStandaloneIsolationTests
     /// 驗證兩份相同 PDF 經 <see cref="PdfGraphics.ComparePagesAsync"/> 比對後變更像素為 0，且相異 PDF 可偵測出差異。
     /// </summary>
     [TestMethod]
-    public async Task GivenIdenticalStandalonePdfs_WhenCallingComparePagesAsync_ThenReportsZeroChangedPixels()
+    public async Task Given_IdenticalStandalonePdfs_When_CallingComparePagesAsync_Then_ReportsZeroChangedPixels()
     {
         // Arrange
         byte[] pdf = MorionPdf.Create()
@@ -96,7 +96,7 @@ public sealed class GraphicsStandaloneIsolationTests
     /// 驗證兩份背景色不同的 PDF 經 <see cref="PdfGraphics.ComparePagesAsync"/> 比對後回報非零差異像素。
     /// </summary>
     [TestMethod]
-    public async Task GivenDifferentStandalonePdfs_WhenCallingComparePagesAsync_ThenReportsNonZeroDiff()
+    public async Task Given_DifferentStandalonePdfs_When_CallingComparePagesAsync_Then_ReportsNonZeroDiff()
     {
         // Arrange
         byte[] leftPdf = MorionPdf.Create()
@@ -121,7 +121,7 @@ public sealed class GraphicsStandaloneIsolationTests
     /// 驗證 <c>Morion.Document.Graphics</c> 靜態參考與執行期已載入組件皆不含 umbrella 或任何 OOXML 套件。
     /// </summary>
     [TestMethod]
-    public void GivenStandaloneGraphicsProcess_WhenInspectingAssemblies_ThenNoOoxmlOrUmbrellaLoadedOrReferenced()
+    public void Given_StandaloneGraphicsProcess_When_InspectingAssemblies_Then_NoOoxmlOrUmbrellaLoadedOrReferenced()
     {
         // Arrange
         Assembly graphicsAssembly = typeof(PdfGraphics).Assembly;

@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Xml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Morion.Document.Pdf;
+using Morion.Document.Pdf.Layout;
 
 namespace Morion.Document.Tests;
 
@@ -187,5 +190,107 @@ public sealed class CorePrimitivesTests
 
         // Assert
         Assert.AreEqual("Hello\tWorld\n", cleaned);
+    }
+
+    /// <summary>
+    /// 測試有限浮點數通過 DocumentNumericGuard 各項邊界檢查時，於暖機後維持 0 bytes 託管堆積配置（正面測試）。
+    /// </summary>
+    [TestMethod]
+    public void Given_FiniteNumbersWithinBounds_When_ValidatingWithDocumentNumericGuard_Then_CompletesWithZeroAllocation()
+    {
+        // Arrange
+        DocumentNumericGuard.ThrowIfNotFinite(12.5);
+        DocumentNumericGuard.ThrowIfNotFinite(12.5f);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(1.0);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(1.0f);
+        DocumentNumericGuard.ThrowIfNegative(0.0);
+        DocumentNumericGuard.ThrowIfNegative(0.0f);
+        DocumentNumericGuard.ThrowIfLessThan(5.0, 2.0);
+        DocumentNumericGuard.ThrowIfLessThanOrEqual(5.0, 2.0);
+        DocumentNumericGuard.ThrowIfGreaterThan(2.0, 5.0);
+        DocumentNumericGuard.ThrowIfGreaterThanOrEqual(2.0, 5.0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        // Act
+        DocumentNumericGuard.ThrowIfNotFinite(42.0);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(10.5);
+        DocumentNumericGuard.ThrowIfNegative(0.0);
+        DocumentNumericGuard.ThrowIfLessThan(3.0, 3.0);
+        DocumentNumericGuard.ThrowIfGreaterThan(3.0, 3.0);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert
+        Assert.AreEqual(0L, allocated);
+    }
+
+    /// <summary>
+    /// 測試傳入 NaN 或正負無限大至 DocumentNumericGuard、DocumentWatermarkOptions 與 PdfPageSize 時，應一律擲出 ArgumentOutOfRangeException（反面測試）。
+    /// </summary>
+    [TestMethod]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    [DataRow(double.NegativeInfinity)]
+    public void Given_NonFiniteDouble_When_ValidatingNumericGuardsAndVisualModels_Then_ThrowsArgumentOutOfRangeException(double nonFinite)
+    {
+        // Arrange
+        var watermark = new DocumentWatermarkOptions();
+
+        // Act
+        Action guardPositive = () => DocumentNumericGuard.ThrowIfNegativeOrZero(nonFinite);
+        Action guardNonNeg = () => DocumentNumericGuard.ThrowIfNegative(nonFinite);
+        Action watermarkOpacity = () => watermark.Opacity(nonFinite);
+        Action watermarkRotation = () => watermark.Rotation(nonFinite);
+        Action pageSizeCtor = () => _ = new PdfPageSize(nonFinite, 842.0);
+
+        // Assert
+        Assert.ThrowsException<ArgumentOutOfRangeException>(guardPositive);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(guardNonNeg);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(watermarkOpacity);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(watermarkRotation);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(pageSizeCtor);
+    }
+
+    /// <summary>
+    /// 測試當渲染尺寸或 SVG viewBox 含非法 NaN 時，PdfSvgVectorRenderer 應拒絕非有限座標且不得將 NaN 寫入 PDF 串流（反面測試）。
+    /// </summary>
+    [TestMethod]
+    public void Given_NanDimensionsOrViewBox_When_RenderSvgCalled_Then_PreventsNanTokensInPdfStream()
+    {
+        // Arrange
+        var nanDimStream = new StringBuilder();
+        var nanViewBoxStream = new StringBuilder();
+        const string brokenSvg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 NaN 100'><rect width='40' height='40' fill='red'/></svg>";
+
+        // Act
+        PdfSvgVectorRenderer.RenderSvg(nanDimStream, pageHeightPt: 842.0, xPt: 20.0, yTopPt: 20.0, widthPt: double.NaN, heightPt: 100.0, svgXml: brokenSvg);
+        PdfSvgVectorRenderer.RenderSvg(nanViewBoxStream, pageHeightPt: 842.0, xPt: 20.0, yTopPt: 20.0, widthPt: 100.0, heightPt: 100.0, svgXml: brokenSvg);
+        string rendered = nanViewBoxStream.ToString();
+
+        // Assert
+        Assert.AreEqual(0, nanDimStream.Length);
+        Assert.IsFalse(rendered.Contains("NaN", StringComparison.OrdinalIgnoreCase));
+        Assert.IsFalse(rendered.Contains("Infinity", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 測試直接建構 ExcelGradientStop 或設定 ExcelGradientFillOptions 屬性為 NaN、超出區間或非法色碼時，應擲出驗證例外（反面測試）。
+    /// </summary>
+    [TestMethod]
+    public void Given_InvalidExcelGradientStopOrFillCoordinates_When_ConstructedOrAssigned_Then_ThrowsValidationException()
+    {
+        // Arrange
+        var fill = new Morion.Document.Spreadsheet.ExcelGradientFillOptions();
+
+        // Act
+        Action nanStopPos = () => _ = new Morion.Document.Spreadsheet.ExcelGradientStop(double.NaN, "FF0000");
+        Action badStopHex = () => _ = new Morion.Document.Spreadsheet.ExcelGradientStop(0.5, "#ZZZZZZ");
+        Action nanDegree = () => fill.Degree = double.NaN;
+        Action outOfBoundsLeft = () => fill.Left = 1.5;
+
+        // Assert
+        Assert.ThrowsException<ArgumentOutOfRangeException>(nanStopPos);
+        Assert.ThrowsException<ArgumentException>(badStopHex);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(nanDegree);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(outOfBoundsLeft);
     }
 }

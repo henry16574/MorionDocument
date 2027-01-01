@@ -72,8 +72,9 @@ public sealed class MathOmmlAndPdfEquationTests
     [DataRow(@"\unknowncmd{abc}_")]
     public void Given_MalformedOrPartialLatex_When_Parsed_Then_DoesNotThrow(string rawLatex)
     {
-        // Arrange & Act
+        // Arrange
         MathRowNode node = MorionDocument.ParseLatex(rawLatex);
+        // Act
         XElement omml = MorionDocument.LatexToOmml(rawLatex, MathDisplayMode.Display);
         string linear = MorionDocument.LatexToUnicodeLinear(rawLatex);
 
