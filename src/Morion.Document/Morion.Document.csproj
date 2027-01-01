@@ -17,6 +17,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Morion.Document.EnableWord" Value="$(MorionEnableWord)" Trim="true" Condition="'$(MorionEnableWord)' != ''" />
+    <RuntimeHostConfigurationOption Include="Morion.Document.EnableSpreadsheet" Value="$(MorionEnableSpreadsheet)" Trim="true" Condition="'$(MorionEnableSpreadsheet)' != ''" />
+    <RuntimeHostConfigurationOption Include="Morion.Document.EnablePresentation" Value="$(MorionEnablePresentation)" Trim="true" Condition="'$(MorionEnablePresentation)' != ''" />
+    <RuntimeHostConfigurationOption Include="Morion.Document.EnablePdfCSharpExport" Value="$(MorionEnablePdfCSharpExport)" Trim="true" Condition="'$(MorionEnablePdfCSharpExport)' != ''" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\..\README.nuget.md" Pack="true" PackagePath="README.md" Visible="false" />
     <InternalsVisibleTo Include="Morion.Document.Tests" />
   </ItemGroup>
