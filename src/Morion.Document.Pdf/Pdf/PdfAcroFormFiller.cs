@@ -498,7 +498,7 @@ public static partial class PdfAcroFormFiller
         if (infoId <= 0 || !objects.ContainsKey(infoId))
         {
             infoId = nextId++;
-            objects[infoId] = PdfWriterEngine.AsciiBytes("<< /Producer (Morion.Document 1.1.0) /Creator (Morion.Document) >>");
+            objects[infoId] = PdfWriterEngine.AsciiBytes("<< /Producer (Morion.Document 1.2.0) /Creator (Morion.Document) >>");
         }
 
         PdfVersion targetVersion = opts.TargetVersion ?? (doc.PdfVersion == "2.0" ? PdfVersion.Pdf20 : PdfVersion.Pdf17);

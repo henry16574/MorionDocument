@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Wordprocessing</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible WordprocessingML (.docx, .dotx, Flat OPC XML) standalone package in the 10-package modular Morion.Document architecture (v1.1.0): exposes the MorionWord facade for building, reading, template editing, Track Changes, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible WordprocessingML (.docx, .dotx, Flat OPC XML) standalone package in the 10-package modular Morion.Document architecture (v1.2.0): exposes the MorionWord facade for building, reading, template editing, Track Changes, merging, theme application, and HTML/C# export without PDF or other format packages.</Description>
     <PackageTags>word;docx;dotx;ooxml;wordprocessingml;track-changes;templates;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

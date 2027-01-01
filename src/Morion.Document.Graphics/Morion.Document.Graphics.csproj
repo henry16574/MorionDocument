@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Graphics</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible zero-Skia graphics bridge (v1.1.0) connecting Morion.Document.Pdf (zero OOXML dependencies) with pure managed Morion.Graphics: provides swappable default IDocumentImageCodecProvider, IDocumentImageEffectProvider, and IPdfPageRasterizer implementations (PNG/JPEG/BMP/GIF/WebP codecs, resizing, raster effects, PDF page rasterization, atomic PNG writes, and visual pixel-diff comparison).</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible zero-Skia graphics bridge (v1.2.0) connecting Morion.Document.Pdf (zero OOXML dependencies) with pure managed Morion.Graphics: provides swappable default IDocumentImageCodecProvider, IDocumentImageEffectProvider, and IPdfPageRasterizer implementations (PNG/JPEG/BMP/GIF/WebP codecs, resizing, raster effects, PDF page rasterization, atomic PNG writes, and visual pixel-diff comparison).</Description>
     <PackageTags>pdf;rasterize;png;jpeg;webp;graphics;rgba;diff;zero-skia;morion;aot;nativeaot;net10</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

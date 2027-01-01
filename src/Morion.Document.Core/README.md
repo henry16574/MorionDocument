@@ -5,7 +5,7 @@ Pure **.NET 10 NativeAOT** foundation package for the `Morion.Document` ecosyste
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Core --version 1.1.0
+dotnet add package Morion.Document.Core --version 1.2.0
 ```
 
 - **Dependencies**: None (`0` external NuGet packages, `0` project references)

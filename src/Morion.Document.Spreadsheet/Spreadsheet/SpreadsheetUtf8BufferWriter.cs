@@ -370,7 +370,7 @@ internal static partial class SpreadsheetXmlWriter
         ZipArchiveEntry entry = archive.CreateEntry("docProps/app.xml", CompressionLevel.Fastest);
         entry.LastWriteTime = timestamp;
         using Stream s = entry.Open();
-        s.Write("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Morion.Document</Application><AppVersion>1.1.0</AppVersion></Properties>"u8);
+        s.Write("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Morion.Document</Application><AppVersion>1.2.0</AppVersion></Properties>"u8);
     }
 
     private static void WriteCorePropsEntry(ZipArchive archive, DateTimeOffset timestamp, DocumentMetadata meta)

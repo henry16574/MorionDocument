@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible umbrella package (v1.1.0) unifying the 10-package modular Morion.Document architecture with zero external NuGet dependencies: OOXML (.docx, .dotx, .xml, .xlsx, .xltx, .pptx, .potx, .ppsx, .sldx, .thmx) and PDF 1.7/2.0 creation, editing, reading, merging, conversion, Track Changes, OMML/LaTeX Math, 525-function Excel formula engine, PAdES signatures, true redaction, and standalone MorionWord / MorionPresentation / MorionSpreadsheet / MorionPdf facades (install Morion.Document.Graphics for default Morion.Graphics backend).</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible umbrella package (v1.2.0) unifying the 10-package modular Morion.Document architecture with zero external NuGet dependencies: OOXML (.docx, .dotx, .xml, .xlsx, .xltx, .pptx, .potx, .ppsx, .sldx, .thmx) and PDF 1.7/2.0 creation, editing, reading, merging, conversion, Track Changes, OMML/LaTeX Math, 525-function Excel formula engine, PAdES signatures, true redaction, and standalone MorionWord / MorionPresentation / MorionSpreadsheet / MorionPdf facades (install Morion.Document.Graphics for default Morion.Graphics backend).</Description>
     <PackageTags>document;ooxml;pdf;redaction;annotations;acroform;docx;track-changes;pptx;xlsx;a1-notation;office;openxml;aot;nativeaot;net10;fluent;streaming;templates;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

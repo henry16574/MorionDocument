@@ -4,6 +4,15 @@
 
 All notable package additions, architectural upgrades, and release changes across the **Morion Document** ecosystem are documented in this file.
 
+## `v1.2.0` (2027-01-02) — Strict NativeAOT/Analyzer Guardrails, Semantic Refactoring, OOXML Performance & 100% Public-Type Test Coverage
+
+`v1.2.0` strengthens compile-time safety, runtime guardrails, OOXML performance, and automated test coverage across all **10 modular pure-managed `.NET 10` NativeAOT packages**:
+
+- **Build & Analyzer Guardrails**: Enforced NativeAOT trimming feature switches, sealed-type (`CA1852`), and `ConfigureAwait` analyzer rules across `.editorconfig`, `Directory.Build.props`, `Directory.Build.targets`, and `Morion.Document.csproj`.
+- **Core, PDF, Graphics & Markdown Hardening**: Added `DocumentNumericGuard` finite-numeric guards, strengthened XML security limits, optimized `PdfPixelDiffEngine` with SIMD diffing, improved PDF tokenizer and revocation validation, and renamed legacy phase/step files to semantic module names.
+- **OOXML Performance & Semantic Modules**: Optimized Word merge, template binding, C# export, and the spreadsheet formula engine; reorganized companion-part and typography modules under semantic names.
+- **Test Coverage**: Expanded sealed MSTest suites to 100% public-type coverage with dual-side and zero-allocation assertions.
+
 ## `v1.1.0` (2026-12-31) — Memory Optimization, `Morion.Graphics 1.1.1` Sync & 3-Cycle Deep Audit
 
 `v1.1.0` is a backward-compatible maintenance, memory-efficiency, security, and correctness release across the **10-package modular pure-managed `.NET 10` NativeAOT architecture** (**7.58 MB** / `7,767.0 KB` / `7,953,408 bytes` total pure-managed Release DLLs across `566` `.cs` files, `34` namespaces, `988` public types, and `9,444` public members), keeping `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`, `<IsAotCompatible>true</IsAotCompatible>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, and **`0` external NuGet dependencies across `9 / 10` packages**.

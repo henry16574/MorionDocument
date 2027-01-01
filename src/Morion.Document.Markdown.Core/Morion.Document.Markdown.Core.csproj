@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Markdown.Core</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible CommonMark + GFM + extension Markdown parser, AST, HTML/PlainText renderer, 13-family Mermaid diagram parser/auto-layout/SVG renderer, and inline color code pill engine in the 10-package modular Morion.Document architecture (v1.1.0) with zero external dependencies.</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible CommonMark + GFM + extension Markdown parser, AST, HTML/PlainText renderer, 13-family Mermaid diagram parser/auto-layout/SVG renderer, and inline color code pill engine in the 10-package modular Morion.Document architecture (v1.2.0) with zero external dependencies.</Description>
     <PackageTags>markdown;commonmark;gfm;mermaid;svg;ast;html;color;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

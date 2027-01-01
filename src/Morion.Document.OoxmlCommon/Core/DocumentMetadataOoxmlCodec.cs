@@ -59,7 +59,7 @@ internal static class DocumentMetadataOoxmlCodec
 
     internal static void WritePresentationAppPropertiesUtf8(ref PooledUtf8XmlWriter w, int slideCount)
     {
-        w.WriteRaw("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><Properties xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\" xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>Morion.Document</Application><AppVersion>1.1.0</AppVersion><Slides>"u8);
+        w.WriteRaw("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><Properties xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\" xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>Morion.Document</Application><AppVersion>1.2.0</AppVersion><Slides>"u8);
         w.WriteInt(slideCount);
         w.WriteRaw("</Slides></Properties>"u8);
     }

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.OoxmlCommon</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Shared .NET 10 NativeAOT-compatible Open XML (OPC, XML writer, validation, Flat OPC, DrawingML charts/SmartArt/effects, OMML math codec, theme XML codec, template data binding, and merge helpers) for Morion.Document (v1.1.0) with zero external dependencies.</Description>
+    <Description>Shared .NET 10 NativeAOT-compatible Open XML (OPC, XML writer, validation, Flat OPC, DrawingML charts/SmartArt/effects, OMML math codec, theme XML codec, template data binding, and merge helpers) for Morion.Document (v1.2.0) with zero external dependencies.</Description>
     <PackageTags>ooxml;opc;drawingml;omml;smartart;charts;theme;templates;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

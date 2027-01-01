@@ -5,7 +5,7 @@ Standalone pure **.NET 10 NativeAOT** SpreadsheetML (`.xlsx`, `.xltx`) engine fe
 ## Install
 
 ```powershell
-dotnet add package Morion.Document.Spreadsheet --version 1.1.0
+dotnet add package Morion.Document.Spreadsheet --version 1.2.0
 ```
 
 - **Dependencies**: `Morion.Document.Core`, `Morion.Document.OoxmlCommon` (`0` external NuGet packages; standalone DLL total **`~2.63 MB`** / `2,692.5 KB`)

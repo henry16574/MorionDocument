@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Morion.Document.Core</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Pure .NET 10 NativeAOT-compatible core primitives, enums, metadata, XML security, image contracts, chart/theme/math AST models, and C# export helpers for Morion.Document (v1.1.0) with zero external dependencies.</Description>
+    <Description>Pure .NET 10 NativeAOT-compatible core primitives, enums, metadata, XML security, image contracts, chart/theme/math AST models, and C# export helpers for Morion.Document (v1.2.0) with zero external dependencies.</Description>
     <PackageTags>document;core;ooxml;pdf;theme;math;latex;charts;aot;nativeaot;net10;morion</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

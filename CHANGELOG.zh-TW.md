@@ -4,6 +4,15 @@
 
 本文件記錄 **Morion Document** 各正式發行版本的新增套件、核心架構升級與相容性變更。
 
+## `v1.2.0`（2027-01-02）— NativeAOT 與分析器護欄加固、語意化模組重構、OOXML 效能最佳化與 100% 公開型別測試覆蓋
+
+`v1.2.0` 強化全部 **10 個模組化純託管 `.NET 10` NativeAOT 套件** 之編譯期護欄、執行期安全邊界、OOXML 效能與自動化測試覆蓋：
+
+- **建置與分析器護欄**：於 `.editorconfig`、`Directory.Build.props`、`Directory.Build.targets` 與 `Morion.Document.csproj` 強制啟用 NativeAOT 裁切切換開關、`sealed` 型別（`CA1852`）與 `ConfigureAwait` 分析器規則。
+- **Core、PDF、Graphics 與 Markdown 加固**：新增 `DocumentNumericGuard` 有限數值守衛、強化 XML 安全限制、導入 `PdfPixelDiffEngine` SIMD 差異比較、改善 PDF tokenizer 與憑證撤銷驗證，並將舊有階段命名檔案整理為語意化模組名稱。
+- **OOXML 效能與語意化模組**：最佳化 Word 合併、模板繫結、C# 匯出與試算表公式引擎，並將附屬組件與排版模組重命名為語意化結構。
+- **測試覆蓋**：擴充 `sealed` MSTest 測試套件至 100% 公開型別覆蓋，補齊雙側驗證與熱路徑零配置斷言。
+
 ## `v1.1.0`（2026-12-31）— 記憶體大幅最佳化、`Morion.Graphics 1.1.1` 同步與三輪深度稽核
 
 `v1.1.0` 為向後相容之維護、記憶體效率、安全加固與正確性發行版本，涵蓋全部 **10 個模組化純託管 `.NET 10` NativeAOT 套件**（純託管 Release DLL 總計 **7.58 MB** / `7,767.0 KB` / `7,953,408 bytes`，`566` 個 `.cs` 檔、`34` 個命名空間、`988` 個公開型別、`9,444` 個公開成員），維持 `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`、`<IsAotCompatible>true</IsAotCompatible>`、`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，以及 **`9 / 10` 個套件嚴格 `0` 外部 NuGet 相依**。

@@ -92,7 +92,7 @@ public static class OoxmlCustomPropertiesCodec
     public const string CustomPropertyFormatId = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
 
     private const string DefaultApplicationName = "Morion.Document";
-    private const string DefaultApplicationVersion = "1.1.0";
+    private const string DefaultApplicationVersion = "1.2.0";
 
     private static readonly XNamespace CustomNs =
         "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
