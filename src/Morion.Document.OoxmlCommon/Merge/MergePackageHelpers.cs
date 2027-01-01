@@ -23,7 +23,7 @@ internal static class MergePackageHelpers
         foreach (string path in paths)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path, paramName);
-            list.Add(TemplatePackage.Open(path, requiredMainPart));
+            list.Add(TemplatePackage.Open(path, requiredMainPart, trackOriginalBytes: list.Count == 0));
         }
 
         return list.Count > 0
@@ -38,7 +38,7 @@ internal static class MergePackageHelpers
         foreach (byte[] docBytes in documents)
         {
             ArgumentNullException.ThrowIfNull(docBytes, paramName);
-            list.Add(TemplatePackage.Open(docBytes, requiredMainPart));
+            list.Add(TemplatePackage.Open(docBytes, requiredMainPart, trackOriginalBytes: list.Count == 0));
         }
 
         return list.Count > 0
@@ -53,7 +53,7 @@ internal static class MergePackageHelpers
         foreach (Stream stream in streams)
         {
             ArgumentNullException.ThrowIfNull(stream, paramName);
-            list.Add(TemplatePackage.Open(stream, requiredMainPart));
+            list.Add(TemplatePackage.Open(stream, requiredMainPart, trackOriginalBytes: list.Count == 0));
         }
 
         return list.Count > 0

@@ -342,7 +342,7 @@ public static partial class WorkbookReader
 
     #endregion
 
-    #region Worksheet-Linked Wave 3 Parts, OLE, PrinterSettings, SmartArt, Chart UserShapes
+    #region Worksheet-Linked Companion Parts, OLE, PrinterSettings, SmartArt, Chart UserShapes
 
     internal sealed class WorksheetAdvancedPartsReadResult
     {

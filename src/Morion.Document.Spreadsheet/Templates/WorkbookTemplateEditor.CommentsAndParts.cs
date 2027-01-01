@@ -273,7 +273,7 @@ public sealed partial class WorkbookTemplateEditor
                 vmlDoc = OoxmlXmlSecurity.LoadSecureXDocument(ms);
                 return vmlDoc.Root is not null;
             }
-            catch
+            catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
             {
                 return false;
             }

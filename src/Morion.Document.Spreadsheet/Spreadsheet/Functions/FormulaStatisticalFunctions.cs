@@ -10,7 +10,7 @@ internal static class FormulaStatisticalFunctions
 {
     public static void Register(Dictionary<string, SpreadsheetFormulaEvaluator.FormulaFunction> map)
     {
-        // Note: AVERAGE, COUNT, COUNTA, MAX, MIN are registered in Wave 1 core table; COUNTIF is enhanced below.
+        // Note: AVERAGE, COUNT, COUNTA, MAX, MIN are registered in core dispatch table; COUNTIF is enhanced below.
         map["AVERAGEA"] = static (c, s, a) => EvalNumAgg(c, s, a, includeTextAndBool: true, ComputeMean);
         map["AVERAGEIF"] = FnAverageIf;
         map["AVERAGEIFS"] = FnAverageIfs;

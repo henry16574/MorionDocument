@@ -194,7 +194,7 @@ internal static class WordAdvancedXmlWriter
         ctx.ChartCounter++;
         int chartIdx = ctx.ChartCounter;
         string chartPart = $"word/charts/chart{chartIdx}.xml";
-        OoxmlChartModel resolvedModel = WordWaveThreeXmlWriter.PrepareChartWithCompanionParts(cb, chartPart, chartIdx, ctx);
+        OoxmlChartModel resolvedModel = WordCompanionPartsXmlWriter.PrepareChartWithCompanionParts(cb, chartPart, chartIdx, ctx);
         ctx.AddChartPart(chartPart, ChartXmlWriter.BuildChartSpaceXml(resolvedModel));
         string currentPart = string.IsNullOrEmpty(ctx.CurrentPartPath) ? "word/document.xml" : ctx.CurrentPartPath;
         string sourceDir = OoxmlPackageValidator.ResolveSourceDirectoryForRels(Templates.TemplatePackage.BuildRelsPath(currentPart));
@@ -463,7 +463,7 @@ internal static class WordAdvancedXmlWriter
                 break;
 
             case WordRunKind.SmartTag:
-                WordWaveThreeXmlWriter.AppendSmartTagRun(pElem, run, defaultBold, defaultColorHex, defaultFontSizePt);
+                WordCompanionPartsXmlWriter.AppendSmartTagRun(pElem, run, defaultBold, defaultColorHex, defaultFontSizePt);
                 break;
 
             case WordRunKind.Equation:
@@ -507,11 +507,11 @@ internal static class WordAdvancedXmlWriter
             ctx.Package.AddRelationship("word/document.xml", RelComments, "comments.xml");
         }
 
-        if (WordWaveThreeXmlWriter.NeedsSettingsPart(ctx))
+        if (WordCompanionPartsXmlWriter.NeedsSettingsPart(ctx))
         {
             ctx.Package.AddXmlPart(
                 "word/settings.xml",
-                WordWaveThreeXmlWriter.BuildFullSettingsXml(ctx),
+                WordCompanionPartsXmlWriter.BuildFullSettingsXml(ctx),
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
             ctx.Package.AddRelationship("word/document.xml", RelSettings, "settings.xml");
         }
@@ -526,7 +526,7 @@ internal static class WordAdvancedXmlWriter
             WordOoxmlParityXmlWriter.EmitCustomXmlParts(ctx);
         }
 
-        WordWaveThreeXmlWriter.EmitWaveThreeOptionalParts(ctx);
+        WordCompanionPartsXmlWriter.EmitCompanionOptionalParts(ctx);
     }
 
     public static void FlushToTemplatePackage(WordBuildContext ctx)

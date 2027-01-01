@@ -47,6 +47,10 @@ public static partial class WordDocumentMerger
     private const string FooterContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
     private const string CustomXmlPropsContentType = "application/vnd.openxmlformats-officedocument.customXmlProperties+xml";
 
+    private static readonly Dictionary<int, int> EmptyIntMap = new();
+    private static readonly Dictionary<string, string> EmptyOrdinalStringMap = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> EmptyIgnoreCaseStringMap = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly string[] SectPrChildOrder =
     [
         "headerReference", "footerReference", "footnotePr", "endnotePr", "type", "pgSz", "pgMar", "paperSrc",
@@ -87,10 +91,14 @@ public static partial class WordDocumentMerger
         public int NextHeaderNum;
         public int NextFooterNum;
         public int NextCustomXmlNum;
-        public HashSet<string> UsedBookmarkNames { get; }
-        public HashSet<string> ExistingCustomXmlItemIds { get; }
-        public HashSet<string> UsedParaIds { get; }
-        public HashSet<string> UsedDurableIds { get; }
+        public HashSet<string> UsedBookmarkNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> ExistingCustomXmlItemIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> UsedParaIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> UsedDurableIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, XElement>? BaseStylesById;
+        public Dictionary<string, string>? BaseStyleCanonicalKeys;
+        public HashSet<string>? ExistingStyleNames;
+        public HashSet<string>? DefaultStyleTypes;
         private uint _nextParaIdSeed = 0x2A3B4C50u;
         private uint _nextDurableIdSeed = 0x31425360u;
 
@@ -101,20 +109,47 @@ public static partial class WordDocumentMerger
                 out MaxDocPrId,
                 out MaxBookmarkId,
                 out MaxRevisionId,
-                out List<string> bookmarks,
-                out List<string> itemIds,
-                out List<string> paraIds,
-                out List<string> durableIds);
+                UsedBookmarkNames,
+                ExistingCustomXmlItemIds,
+                UsedParaIds,
+                UsedDurableIds);
             MaxFootnoteId = FindMaxWordAnnotationId(basePkg, FootnotesPartPath, "footnote");
             MaxEndnoteId = FindMaxWordAnnotationId(basePkg, EndnotesPartPath, "endnote");
             MaxCommentId = FindMaxWordAnnotationId(basePkg, CommentsPartPath, "comment");
             NextHeaderNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "word/header", ".xml");
             NextFooterNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "word/footer", ".xml");
             NextCustomXmlNum = MergePackageHelpers.FindMaxNumericPartSuffix(basePkg, "customXml/item", ".xml");
-            UsedBookmarkNames = new HashSet<string>(bookmarks, StringComparer.OrdinalIgnoreCase);
-            ExistingCustomXmlItemIds = new HashSet<string>(itemIds, StringComparer.OrdinalIgnoreCase);
-            UsedParaIds = new HashSet<string>(paraIds, StringComparer.OrdinalIgnoreCase);
-            UsedDurableIds = new HashSet<string>(durableIds, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public void EnsureBaseStylesIndexed(XElement baseStylesRoot)
+        {
+            if (BaseStylesById is not null) return;
+            BaseStylesById = new Dictionary<string, XElement>(StringComparer.Ordinal);
+            BaseStyleCanonicalKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+            ExistingStyleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            DefaultStyleTypes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (XElement style in baseStylesRoot.Elements(W + "style"))
+            {
+                string? id = (string?)style.Attribute(W + "styleId");
+                if (!string.IsNullOrEmpty(id)) BaseStylesById[id] = style;
+                string? sName = (string?)style.Element(W + "name")?.Attribute(W + "val");
+                if (!string.IsNullOrEmpty(sName)) ExistingStyleNames.Add(sName);
+                if (string.Equals((string?)style.Attribute(W + "default"), "1", StringComparison.Ordinal))
+                {
+                    string? type = (string?)style.Attribute(W + "type");
+                    if (!string.IsNullOrEmpty(type)) DefaultStyleTypes.Add(type);
+                }
+            }
+        }
+
+        public string GetOrComputeCanonicalStyleKey(string id, XElement styleEl)
+        {
+            if (!BaseStyleCanonicalKeys!.TryGetValue(id, out string? key))
+            {
+                key = CanonicalStyleKey(styleEl);
+                BaseStyleCanonicalKeys[id] = key;
+            }
+            return key;
         }
 
         public string AllocateUniqueParaId()
@@ -165,7 +200,8 @@ public static partial class WordDocumentMerger
             ?? throw new InvalidDataException("Base word/document.xml is missing <w:body>.");
         XElement? trailingSectPr = baseBody.Elements(W + "sectPr").LastOrDefault();
         var state = new MergeState(basePkg);
-        var emptyIntMap = new Dictionary<int, int>();
+        var bookmarkIdMap = new Dictionary<int, int>();
+        var revisionIdMap = new Dictionary<int, int>();
 
         for (int docIdx = 1; docIdx < packages.Count; docIdx++)
         {
@@ -177,11 +213,11 @@ public static partial class WordDocumentMerger
             PropagateRootNamespacesAndIgnorable(srcDoc.Root, baseDoc.Root);
 
             Dictionary<int, int> numIdMap = MergeNumbering(srcPkg, basePkg, docIdx, state);
-            Dictionary<string, string> styleIdMap = MergeStyles(srcPkg, basePkg, numIdMap, docIdx);
+            Dictionary<string, string> styleIdMap = MergeStyles(srcPkg, basePkg, numIdMap, docIdx, state);
             MergeSettings(srcPkg, basePkg);
 
-            var bookmarkIdMap = new Dictionary<int, int>();
-            var revisionIdMap = new Dictionary<int, int>();
+            bookmarkIdMap.Clear();
+            revisionIdMap.Clear();
             Dictionary<string, string> bookmarkNameMap = BuildBookmarkNameRemap(srcDoc, state.UsedBookmarkNames, docIdx);
 
             Dictionary<string, string> ridMap = CopyMainPartRelationships(
@@ -214,40 +250,45 @@ public static partial class WordDocumentMerger
                 InsertBeforeTrailingSectPr(baseBody, trailingSectPr, pageBreak);
             }
 
-            foreach (XElement child in srcBody.Elements())
+            XNode? curNode = srcBody.FirstNode;
+            while (curNode is not null)
             {
-                if (child.Name == W + "sectPr") continue;
-                var cloned = new XElement(child);
-                RemapClonedElement(
-                    cloned, ridMap, styleIdMap, numIdMap, footnoteIdMap, endnoteIdMap, commentIdMap,
-                    bookmarkIdMap, bookmarkNameMap, revisionIdMap, state);
-                InsertBeforeTrailingSectPr(baseBody, trailingSectPr, cloned);
+                XNode? nextNode = curNode.NextNode;
+                if (curNode is XElement child && child.Name != W + "sectPr")
+                {
+                    child.Remove();
+                    RemapClonedElement(
+                        child, ridMap, styleIdMap, numIdMap, footnoteIdMap, endnoteIdMap, commentIdMap,
+                        bookmarkIdMap, bookmarkNameMap, revisionIdMap, state);
+                    InsertBeforeTrailingSectPr(baseBody, trailingSectPr, child);
+                }
+                curNode = nextNode;
             }
 
             if (srcTrailingSectPr is not null)
             {
-                var clonedSectPr = new XElement(srcTrailingSectPr);
+                srcTrailingSectPr.Remove();
                 RemapClonedElement(
-                    clonedSectPr, ridMap, styleIdMap, numIdMap, emptyIntMap, emptyIntMap, emptyIntMap,
+                    srcTrailingSectPr, ridMap, styleIdMap, numIdMap, EmptyIntMap, EmptyIntMap, EmptyIntMap,
                     bookmarkIdMap, bookmarkNameMap, revisionIdMap, state);
 
-                if (!options.InsertPageBreakBetweenDocuments && clonedSectPr.Element(W + "type") is null)
+                if (!options.InsertPageBreakBetweenDocuments && srcTrailingSectPr.Element(W + "type") is null)
                 {
                     TemplateXmlHelpers.InsertElementInSchemaOrder(
-                        clonedSectPr,
+                        srcTrailingSectPr,
                         new XElement(W + "type", new XAttribute(W + "val", "continuous")),
                         SectPrChildOrder);
                 }
 
                 if (trailingSectPr is not null)
                 {
-                    trailingSectPr.ReplaceWith(clonedSectPr);
-                    trailingSectPr = clonedSectPr;
+                    trailingSectPr.ReplaceWith(srcTrailingSectPr);
+                    trailingSectPr = srcTrailingSectPr;
                 }
                 else
                 {
-                    baseBody.Add(clonedSectPr);
-                    trailingSectPr = clonedSectPr;
+                    baseBody.Add(srcTrailingSectPr);
+                    trailingSectPr = srcTrailingSectPr;
                 }
             }
         }
@@ -454,84 +495,97 @@ public static partial class WordDocumentMerger
         relType.EndsWith("/customXml", StringComparison.OrdinalIgnoreCase);
 
     private static Dictionary<string, string> MergeStyles(
-        TemplatePackage srcPkg, TemplatePackage basePkg, Dictionary<int, int> numIdMap, int docIdx)
+        TemplatePackage srcPkg, TemplatePackage basePkg, Dictionary<int, int> numIdMap, int docIdx, MergeState state)
     {
-        var styleIdMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (!srcPkg.XmlParts.TryGetValue(StylesPartPath, out XDocument? srcStyles) || srcStyles.Root is null) return styleIdMap;
+        if (!srcPkg.XmlParts.TryGetValue(StylesPartPath, out XDocument? srcStyles) || srcStyles.Root is null) return EmptyOrdinalStringMap;
         if (!basePkg.XmlParts.TryGetValue(StylesPartPath, out XDocument? baseStyles) || baseStyles.Root is null)
         {
-            var clonedStylesDoc = new XDocument(srcStyles);
-            if (numIdMap.Count > 0 && clonedStylesDoc.Root is not null) RemapStyleNumberingIds(clonedStylesDoc.Root, numIdMap);
-            basePkg.XmlParts[StylesPartPath] = clonedStylesDoc;
+            if (numIdMap.Count > 0) RemapStyleNumberingIds(srcStyles.Root, numIdMap);
+            basePkg.XmlParts[StylesPartPath] = srcStyles;
             basePkg.SetOverrideContentType(StylesPartPath, StylesContentType);
             MergePackageHelpers.EnsureRelationship(basePkg, MainPartPath, RelStyles, "styles.xml");
-            return styleIdMap;
+            return EmptyOrdinalStringMap;
         }
 
-        var existingStyles = new Dictionary<string, string>(StringComparer.Ordinal);
-        var existingStyleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var defaultTypes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (XElement style in baseStyles.Root.Elements(W + "style"))
+        state.EnsureBaseStylesIndexed(baseStyles.Root);
+        Dictionary<string, XElement> existingStylesById = state.BaseStylesById!;
+        HashSet<string> existingStyleNames = state.ExistingStyleNames!;
+        HashSet<string> defaultTypes = state.DefaultStyleTypes!;
+
+        Dictionary<string, string>? styleIdMap = null;
+        List<XElement>? addedStyles = null;
+        XNode? curNode = srcStyles.Root.FirstNode;
+        while (curNode is not null)
         {
-            string? id = (string?)style.Attribute(W + "styleId");
-            if (!string.IsNullOrEmpty(id)) existingStyles[id] = CanonicalStyleKey(style);
-            string? sName = (string?)style.Element(W + "name")?.Attribute(W + "val");
-            if (!string.IsNullOrEmpty(sName)) existingStyleNames.Add(sName);
-            if (string.Equals((string?)style.Attribute(W + "default"), "1", StringComparison.Ordinal))
+            XNode? nextNode = curNode.NextNode;
+            if (curNode is not XElement srcStyle || srcStyle.Name != W + "style")
             {
-                string? type = (string?)style.Attribute(W + "type");
-                if (!string.IsNullOrEmpty(type)) defaultTypes.Add(type);
+                curNode = nextNode;
+                continue;
             }
-        }
 
-        var addedStyles = new List<XElement>();
-        foreach (XElement srcStyle in srcStyles.Root.Elements(W + "style"))
-        {
             string? id = (string?)srcStyle.Attribute(W + "styleId");
-            if (string.IsNullOrEmpty(id)) continue;
-
-            var cloned = new XElement(srcStyle);
-            if (numIdMap.Count > 0) RemapStyleNumberingIds(cloned, numIdMap);
-
-            string srcKey = CanonicalStyleKey(cloned);
-            if (existingStyles.TryGetValue(id, out string? existingKey))
+            if (string.IsNullOrEmpty(id))
             {
+                curNode = nextNode;
+                continue;
+            }
+
+            if (numIdMap.Count == 0 &&
+                existingStylesById.TryGetValue(id, out XElement? existingStyleEl) &&
+                XNode.DeepEquals(existingStyleEl, srcStyle))
+            {
+                curNode = nextNode;
+                continue;
+            }
+
+            srcStyle.Remove();
+            if (numIdMap.Count > 0) RemapStyleNumberingIds(srcStyle, numIdMap);
+
+            string? srcKey = null;
+            if (existingStylesById.TryGetValue(id, out XElement? baseStyleForKey))
+            {
+                string existingKey = state.GetOrComputeCanonicalStyleKey(id, baseStyleForKey);
+                srcKey = CanonicalStyleKey(srcStyle);
                 if (string.Equals(existingKey, srcKey, StringComparison.Ordinal))
                 {
+                    curNode = nextNode;
                     continue;
                 }
 
-                string newId = AllocateUniqueStyleId(id, docIdx, existingStyles);
-                styleIdMap[id] = newId;
-                cloned.SetAttributeValue(W + "styleId", newId);
-                cloned.Attribute(W + "default")?.Remove();
+                string newId = AllocateUniqueStyleId(id, docIdx, existingStylesById);
+                (styleIdMap ??= new Dictionary<string, string>(StringComparer.Ordinal))[id] = newId;
+                srcStyle.SetAttributeValue(W + "styleId", newId);
+                srcStyle.Attribute(W + "default")?.Remove();
 
-                XElement? nameEl = cloned.Element(W + "name");
+                XElement? nameEl = srcStyle.Element(W + "name");
                 string origName = (string?)nameEl?.Attribute(W + "val") ?? id;
                 if (!existingStyleNames.Add(origName))
                 {
                     string uniqueName = $"{origName} (m{docIdx})";
                     int k = 2;
                     while (!existingStyleNames.Add(uniqueName)) uniqueName = $"{origName} (m{docIdx}_{k++})";
-                    if (nameEl is not null) nameEl.SetAttributeValue(W + "val", uniqueName);
+                    nameEl?.SetAttributeValue(W + "val", uniqueName);
                 }
 
-                existingStyles[newId] = srcKey;
+                existingStylesById[newId] = srcStyle;
+                state.BaseStyleCanonicalKeys![newId] = srcKey;
             }
             else
             {
-                string? type = (string?)cloned.Attribute(W + "type");
-                if (!string.IsNullOrEmpty(type) && defaultTypes.Contains(type)) cloned.Attribute(W + "default")?.Remove();
-                existingStyles[id] = srcKey;
-                string? sName = (string?)cloned.Element(W + "name")?.Attribute(W + "val");
+                string? type = (string?)srcStyle.Attribute(W + "type");
+                if (!string.IsNullOrEmpty(type) && defaultTypes.Contains(type)) srcStyle.Attribute(W + "default")?.Remove();
+                existingStylesById[id] = srcStyle;
+                string? sName = (string?)srcStyle.Element(W + "name")?.Attribute(W + "val");
                 if (!string.IsNullOrEmpty(sName)) existingStyleNames.Add(sName);
             }
 
-            addedStyles.Add(cloned);
-            baseStyles.Root.Add(cloned);
+            (addedStyles ??= new List<XElement>()).Add(srcStyle);
+            baseStyles.Root.Add(srcStyle);
+            curNode = nextNode;
         }
 
-        if (styleIdMap.Count > 0)
+        if (styleIdMap is { Count: > 0 } && addedStyles is not null)
         {
             foreach (XElement added in addedStyles)
             {
@@ -541,7 +595,7 @@ public static partial class WordDocumentMerger
             }
         }
 
-        return styleIdMap;
+        return styleIdMap ?? EmptyOrdinalStringMap;
     }
 
     private static string CanonicalStyleKey(XElement styleEl)
@@ -553,7 +607,7 @@ public static partial class WordDocumentMerger
         return MergePackageHelpers.CanonicalXmlKey(copy);
     }
 
-    private static string AllocateUniqueStyleId(string origId, int docIdx, Dictionary<string, string> existingStyles)
+    private static string AllocateUniqueStyleId(string origId, int docIdx, Dictionary<string, XElement> existingStyles)
     {
         string candidate = string.Create(CultureInfo.InvariantCulture, $"{origId}_m{docIdx}");
         int suffix = 2;
@@ -615,7 +669,7 @@ public static partial class WordDocumentMerger
         MergePackageHelpers.RemapRelAttributes(root, ridMap, R);
         foreach (XElement el in root.DescendantsAndSelf())
         {
-            if (remapParaIds)
+            if (remapParaIds && el.HasAttributes)
             {
                 XAttribute? paraIdAttr = FindLocalAttr(el, "paraId");
                 if (paraIdAttr is not null && !string.IsNullOrWhiteSpace(paraIdAttr.Value) &&
@@ -745,18 +799,14 @@ public static partial class WordDocumentMerger
         out uint maxDocPrId,
         out int maxBookmarkId,
         out int maxRevisionId,
-        out List<string> bookmarkNames,
-        out List<string> customXmlItemIds,
-        out List<string> paraIds,
-        out List<string> durableIds)
+        HashSet<string> bookmarkNames,
+        HashSet<string> customXmlItemIds,
+        HashSet<string> paraIds,
+        HashSet<string> durableIds)
     {
         maxDocPrId = 0;
         maxBookmarkId = 0;
         maxRevisionId = 0;
-        bookmarkNames = new List<string>();
-        customXmlItemIds = new List<string>();
-        paraIds = new List<string>();
-        durableIds = new List<string>();
 
         foreach (KeyValuePair<string, XDocument> kvp in pkg.XmlParts)
         {
@@ -772,19 +822,32 @@ public static partial class WordDocumentMerger
                 continue;
             }
 
-            if (!kvp.Key.StartsWith("word/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!kvp.Key.StartsWith("word/", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, StylesPartPath, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, "word/stylesWithEffects.xml", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, "word/fontTable.xml", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, SettingsPartPath, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(kvp.Key, "word/webSettings.xml", StringComparison.OrdinalIgnoreCase) ||
+                kvp.Key.StartsWith("word/theme/", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             foreach (XElement el in kvp.Value.Root.Descendants())
             {
-                foreach (XAttribute attr in el.Attributes())
+                if (el.HasAttributes)
                 {
-                    string attrLocal = attr.Name.LocalName;
-                    if (attrLocal is "paraId" or "paraIdParent")
+                    foreach (XAttribute attr in el.Attributes())
                     {
-                        if (!string.IsNullOrWhiteSpace(attr.Value)) paraIds.Add(attr.Value);
-                    }
-                    else if (attrLocal == "durableId")
-                    {
-                        if (!string.IsNullOrWhiteSpace(attr.Value)) durableIds.Add(attr.Value);
+                        string attrLocal = attr.Name.LocalName;
+                        if (attrLocal is "paraId" or "paraIdParent")
+                        {
+                            if (!string.IsNullOrWhiteSpace(attr.Value)) paraIds.Add(attr.Value);
+                        }
+                        else if (attrLocal == "durableId")
+                        {
+                            if (!string.IsNullOrWhiteSpace(attr.Value)) durableIds.Add(attr.Value);
+                        }
                     }
                 }
 
@@ -824,13 +887,13 @@ public static partial class WordDocumentMerger
 
     private static Dictionary<string, string> BuildBookmarkNameRemap(XDocument srcDoc, HashSet<string> usedNames, int docIdx)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (srcDoc.Root is null) return map;
+        if (srcDoc.Root is null) return EmptyIgnoreCaseStringMap;
+        Dictionary<string, string>? map = null;
 
         foreach (XElement bm in srcDoc.Root.Descendants(W + "bookmarkStart"))
         {
             string? name = (string?)bm.Attribute(W + "name");
-            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('_') || map.ContainsKey(name)) continue;
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('_') || (map is not null && map.ContainsKey(name))) continue;
             if (!usedNames.Add(name))
             {
                 int suffix = docIdx + 1;
@@ -842,11 +905,11 @@ public static partial class WordDocumentMerger
                     candidate = (name.Length > maxBase ? name[..maxBase] : name) + suf;
                     suffix++;
                 } while (!usedNames.Add(candidate));
-                map[name] = candidate;
+                (map ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase))[name] = candidate;
             }
         }
 
-        return map;
+        return map ?? EmptyIgnoreCaseStringMap;
     }
 
     private static int FindMaxWordAnnotationId(TemplatePackage pkg, string partPath, string elemLocalName) =>

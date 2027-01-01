@@ -11,7 +11,7 @@ using Morion.Document.Styling;
 
 namespace Morion.Document.Word;
 
-internal static partial class WordWaveThreeXmlWriter
+internal static partial class WordCompanionPartsXmlWriter
 {
     private static readonly XNamespace W = WordStylesWriter.W;
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -70,7 +70,7 @@ internal static partial class WordWaveThreeXmlWriter
     private static readonly string[] CoverPageSchemaUris = [CoverPagePropsNamespace];
     private static readonly string[] FontEmbedSlotNames = ["embedRegular", "embedBold", "embedItalic", "embedBoldItalic"];
 
-    public static void EmitWaveThreeOptionalParts(WordBuildContext ctx)
+    public static void EmitCompanionOptionalParts(WordBuildContext ctx)
     {
         WordDocumentBuilder doc = ctx.Document;
         OpcPackageWriter pkg = ctx.Package;
@@ -505,7 +505,7 @@ internal static partial class WordWaveThreeXmlWriter
         return model;
     }
 
-    public static bool DocumentNeedsWaveThreeRootNamespaces(WordDocumentBuilder doc)
+    public static bool DocumentNeedsCompanionRootNamespaces(WordDocumentBuilder doc)
     {
         List<WordBlock> blocks = doc.Blocks;
         for (int i = 0; i < blocks.Count; i++)

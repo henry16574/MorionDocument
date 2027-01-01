@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -7,6 +9,9 @@ namespace Morion.Document.Spreadsheet;
 
 internal static partial class FormulaExcelFormatEngine
 {
+    private const int MaxDynamicLocaleCacheEntries = 256;
+    private static readonly FrozenDictionary<string, CultureInfo> s_knownLocaleMap = BuildKnownLocaleMap();
+    private static readonly ConcurrentDictionary<string, CultureInfo?> s_dynamicLocaleCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string[] ShortMonths =
         ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -45,21 +50,22 @@ internal static partial class FormulaExcelFormatEngine
         }
 
         string section = SelectNumericSection(sections, num, out bool prependMinus);
-        string cleaned = StripConditionsAndExtractCurrency(section, out string? bracketCurrency);
+        string cleaned = StripConditionsAndExtractCurrency(section, out _, out string? bracketLocale);
 
         if (string.Equals(cleaned.Trim(), "General", StringComparison.OrdinalIgnoreCase))
         {
             double gVal = prependMinus ? num : Math.Abs(num);
-            return FormulaValue.FromText(gVal.ToString("G15", CultureInfo.InvariantCulture));
+            CultureInfo genCulture = TryResolveExcelLocale(bracketLocale) ?? CultureInfo.InvariantCulture;
+            return FormulaValue.FromText(gVal.ToString("G15", genCulture));
         }
 
         if (IsDateTimeFormat(cleaned))
         {
             if (num < 0.0) return FormulaValue.FromError(FormulaValue.ValueError);
-            return FormatDateTime(num, cleaned, bracketCurrency, isDate1904);
+            return FormatDateTime(num, cleaned, bracketLocale, isDate1904);
         }
 
-        return FormulaValue.FromText(FormatNumber(num, cleaned, bracketCurrency, prependMinus));
+        return FormulaValue.FromText(FormatNumber(num, cleaned, bracketLocale, prependMinus));
     }
 
     private static List<string> SplitSections(string fmt)
@@ -178,9 +184,10 @@ internal static partial class FormulaExcelFormatEngine
         return false;
     }
 
-    private static string StripConditionsAndExtractCurrency(string section, out string? currencySymbol)
+    private static string StripConditionsAndExtractCurrency(string section, out string? currencySymbol, out string? localeCode)
     {
         currencySymbol = null;
+        localeCode = null;
         var sb = new StringBuilder(section.Length);
         bool inQuotes = false;
         for (int i = 0; i < section.Length; i++)
@@ -211,6 +218,12 @@ internal static partial class FormulaExcelFormatEngine
                             currencySymbol = sym.ToString();
                             sb.Append('"').Append(currencySymbol).Append('"');
                         }
+
+                        ReadOnlySpan<char> loc = dash >= 1 && dash + 1 < inner.Length ? inner[(dash + 1)..].Trim() : ReadOnlySpan<char>.Empty;
+                        if (!loc.IsEmpty)
+                        {
+                            localeCode = loc.ToString();
+                        }
                     }
                     i = close;
                     continue;
@@ -219,6 +232,104 @@ internal static partial class FormulaExcelFormatEngine
             sb.Append(c);
         }
         return sb.ToString();
+    }
+
+    private static FrozenDictionary<string, CultureInfo> BuildKnownLocaleMap()
+    {
+        var map = new Dictionary<string, CultureInfo>(64, StringComparer.OrdinalIgnoreCase);
+        ReadOnlySpan<(uint Lcid, string Tag)> pairs =
+        [
+            (0x0409, "en-US"), (0x0809, "en-GB"), (0x0C09, "en-AU"), (0x1009, "en-CA"),
+            (0x0407, "de-DE"), (0x0807, "de-DE"), (0x0C07, "de-DE"),
+            (0x040C, "fr-FR"), (0x080C, "fr-FR"), (0x0C0C, "fr-FR"),
+            (0x040A, "es-ES"), (0x080A, "es-ES"), (0x0C0A, "es-ES"),
+            (0x0410, "it-IT"), (0x0413, "nl-NL"), (0x0416, "pt-BR"), (0x0816, "pt-PT"),
+            (0x0419, "ru-RU"), (0x0411, "ja-JP"), (0x0412, "ko-KR"),
+            (0x0404, "zh-TW"), (0x0C04, "zh-TW"), (0x0804, "zh-CN"), (0x1004, "zh-CN"),
+            (0x041D, "sv-SE"), (0x0415, "pl-PL"), (0x041F, "tr-TR")
+        ];
+
+        foreach ((uint lcid, string tag) in pairs)
+        {
+            try
+            {
+                CultureInfo ci = CultureInfo.GetCultureInfo(tag);
+                map[tag] = ci;
+                map[lcid.ToString("X", CultureInfo.InvariantCulture)] = ci;
+                map[lcid.ToString("X4", CultureInfo.InvariantCulture)] = ci;
+            }
+            catch (CultureNotFoundException)
+            {
+            }
+        }
+
+        return map.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static CultureInfo? TryResolveExcelLocale(string? localeCode)
+    {
+        if (string.IsNullOrEmpty(localeCode))
+        {
+            return null;
+        }
+
+        ReadOnlySpan<char> span = localeCode.AsSpan().Trim();
+        if (span.IsEmpty)
+        {
+            return null;
+        }
+
+        FrozenDictionary<string, CultureInfo>.AlternateLookup<ReadOnlySpan<char>> fastLookup = s_knownLocaleMap.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (fastLookup.TryGetValue(span, out CultureInfo? cachedKnown))
+        {
+            return cachedKnown;
+        }
+
+        if (!span.Contains('-') && uint.TryParse(span, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rawLcid))
+        {
+            uint langId = rawLcid & 0xFFFFu;
+            Span<char> hexBuf = stackalloc char[4];
+            if (langId.TryFormat(hexBuf, out int written, "X4", CultureInfo.InvariantCulture) &&
+                fastLookup.TryGetValue(hexBuf[..written], out CultureInfo? lcidCulture))
+            {
+                return lcidCulture;
+            }
+
+            return null;
+        }
+
+        string key = span.Length == localeCode.Length ? localeCode : span.ToString();
+        if (s_dynamicLocaleCache.TryGetValue(key, out CultureInfo? dynamicCached))
+        {
+            return dynamicCached;
+        }
+
+        CultureInfo? resolved = ResolveDynamicBcp47Slow(key);
+        if (s_dynamicLocaleCache.Count < MaxDynamicLocaleCacheEntries)
+        {
+            s_dynamicLocaleCache.TryAdd(key, resolved);
+        }
+
+        return resolved;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static CultureInfo? ResolveDynamicBcp47Slow(string tag)
+    {
+        try
+        {
+            CultureInfo ci = CultureInfo.GetCultureInfo(tag);
+            if (ci.LCID == 0x1000 && !tag.Contains('-', StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return ci;
+        }
+        catch (CultureNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static bool IsElapsedTimeToken(ReadOnlySpan<char> inner)
@@ -247,7 +358,7 @@ internal static partial class FormulaExcelFormatEngine
 
     private static string FormatTextSection(string text, string section)
     {
-        string cleaned = StripConditionsAndExtractCurrency(section, out _);
+        string cleaned = StripConditionsAndExtractCurrency(section, out _, out _);
         var sb = new StringBuilder();
         bool inQuotes = false;
         for (int i = 0; i < cleaned.Length; i++)
@@ -284,11 +395,12 @@ internal static partial class FormulaExcelFormatEngine
         return false;
     }
 
-    private static FormulaValue FormatDateTime(double serial, string fmt, string? _, bool isDate1904)
+    private static FormulaValue FormatDateTime(double serial, string fmt, string? locale, bool isDate1904)
     {
         if (!SpreadsheetFormulaEvaluator.TryDecomposeExcelDate(serial, isDate1904, out int year, out int month, out int day))
             return FormulaValue.FromError(FormulaValue.ValueError);
 
+        DateTimeFormatInfo? localeDtf = TryResolveExcelLocale(locale)?.DateTimeFormat;
         int sun0Dow = FormulaDateTimeFunctions.GetExcelDayOfWeekSun0(serial, isDate1904);
 
         double wholeDays = Math.Floor(serial);
@@ -342,7 +454,15 @@ internal static partial class FormulaExcelFormatEngine
             if (tok.Equals("AM/PM", StringComparison.OrdinalIgnoreCase))
             {
                 bool lower = char.IsLower(tok[0]);
-                sb.Append(hour24 < 12 ? (lower ? "am" : "AM") : (lower ? "pm" : "PM"));
+                if (localeDtf is not null && !string.IsNullOrEmpty(localeDtf.AMDesignator) && !string.IsNullOrEmpty(localeDtf.PMDesignator))
+                {
+                    string desig = hour24 < 12 ? localeDtf.AMDesignator : localeDtf.PMDesignator;
+                    sb.Append(lower ? desig.ToLowerInvariant() : desig);
+                }
+                else
+                {
+                    sb.Append(hour24 < 12 ? (lower ? "am" : "AM") : (lower ? "pm" : "PM"));
+                }
                 continue;
             }
             if (tok.Equals("A/P", StringComparison.OrdinalIgnoreCase))
@@ -372,8 +492,8 @@ internal static partial class FormulaExcelFormatEngine
                 case 'd':
                     if (len == 1) sb.Append(day.ToString(CultureInfo.InvariantCulture));
                     else if (len == 2) sb.Append(day.ToString("D2", CultureInfo.InvariantCulture));
-                    else if (len == 3) sb.Append(ShortDays[sun0Dow]);
-                    else sb.Append(LongDays[sun0Dow]);
+                    else if (len == 3) sb.Append(localeDtf is not null ? localeDtf.GetAbbreviatedDayName((DayOfWeek)sun0Dow) : ShortDays[sun0Dow]);
+                    else sb.Append(localeDtf is not null ? localeDtf.GetDayName((DayOfWeek)sun0Dow) : LongDays[sun0Dow]);
                     break;
                 case 'h':
                     sb.Append(len == 1
@@ -395,9 +515,14 @@ internal static partial class FormulaExcelFormatEngine
                     }
                     else if (len == 1) sb.Append(month.ToString(CultureInfo.InvariantCulture));
                     else if (len == 2) sb.Append(month.ToString("D2", CultureInfo.InvariantCulture));
-                    else if (len == 3) sb.Append(ShortMonths[month]);
-                    else if (len == 4) sb.Append(LongMonths[month]);
-                    else sb.Append(LongMonths[month][0]);
+                    else if (len == 3) sb.Append(localeDtf is not null ? localeDtf.GetAbbreviatedMonthName(month) : ShortMonths[month]);
+                    else if (len == 4) sb.Append(localeDtf is not null ? localeDtf.GetMonthName(month) : LongMonths[month]);
+                    else
+                    {
+                        string? localizedMonth = localeDtf?.GetMonthName(month);
+                        string fullM = !string.IsNullOrEmpty(localizedMonth) ? localizedMonth : LongMonths[month];
+                        sb.Append(fullM[0]);
+                    }
                     break;
             }
         }

@@ -295,6 +295,11 @@ internal sealed class TemplatePackage
     internal static readonly XNamespace CtNs = "http://schemas.openxmlformats.org/package/2006/content-types";
     internal static readonly XNamespace RelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 
+    private const int MaxThreadLocalSaveBufferCapacity = 512 * 1024;
+
+    [ThreadStatic]
+    private static MemoryStream? t_reusableSaveStream;
+
     public Dictionary<string, XDocument> XmlParts { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, byte[]> BinaryParts { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -302,30 +307,39 @@ internal sealed class TemplatePackage
     private readonly Dictionary<string, OriginalBinaryPart> _originalBinaryParts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _dirtyXmlParts = new(StringComparer.OrdinalIgnoreCase);
 
-    public static TemplatePackage Open(string path, string requiredMainPart)
+    public static TemplatePackage Open(string path, string requiredMainPart) =>
+        Open(path, requiredMainPart, trackOriginalBytes: true);
+
+    public static TemplatePackage Open(string path, string requiredMainPart, bool trackOriginalBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         OoxmlFormatCatalog.ThrowIfMacroEnabled(path);
-        return Open(File.ReadAllBytes(path), requiredMainPart);
+        return Open(File.ReadAllBytes(path), requiredMainPart, trackOriginalBytes);
     }
 
-    public static TemplatePackage Open(byte[] bytes, string requiredMainPart)
+    public static TemplatePackage Open(byte[] bytes, string requiredMainPart) =>
+        Open(bytes, requiredMainPart, trackOriginalBytes: true);
+
+    public static TemplatePackage Open(byte[] bytes, string requiredMainPart, bool trackOriginalBytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         byte[] packageBytes = FlatOpcXmlConverter.IsFlatOpcXml(bytes)
             ? FlatOpcXmlConverter.FromFlatOpcXml(bytes)
             : bytes;
         using var ms = new MemoryStream(packageBytes, writable: false);
-        return OpenArchive(ms, requiredMainPart);
+        return OpenArchive(ms, requiredMainPart, trackOriginalBytes);
     }
 
-    public static TemplatePackage Open(Stream stream, string requiredMainPart)
+    public static TemplatePackage Open(Stream stream, string requiredMainPart) =>
+        Open(stream, requiredMainPart, trackOriginalBytes: true);
+
+    public static TemplatePackage Open(Stream stream, string requiredMainPart, bool trackOriginalBytes)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return Open(FlatOpcXmlConverter.ReadStreamBytes(stream), requiredMainPart);
+        return Open(FlatOpcXmlConverter.ReadStreamBytes(stream), requiredMainPart, trackOriginalBytes);
     }
 
-    private static TemplatePackage OpenArchive(Stream stream, string requiredMainPart)
+    private static TemplatePackage OpenArchive(Stream stream, string requiredMainPart, bool trackOriginalBytes)
     {
         var pkg = new TemplatePackage();
 
@@ -344,23 +358,35 @@ internal sealed class TemplatePackage
                 if (norm.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
                     norm.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
                 {
-                    byte[] rawBytes = OoxmlXmlSecurity.ReadBoundedBytes(entryStream, ref totalUncompressed, norm);
-                    using var xmlMs = new MemoryStream(rawBytes, writable: false);
-                    XDocument doc = OoxmlXmlSecurity.LoadSecureXDocument(xmlMs);
-                    pkg.XmlParts[norm] = doc;
-                    pkg.TrackOriginalXmlPart(norm, doc, rawBytes, entry.LastWriteTime);
+                    if (trackOriginalBytes)
+                    {
+                        byte[] rawBytes = OoxmlXmlSecurity.ReadBoundedBytes(entryStream, ref totalUncompressed, norm);
+                        using var xmlMs = new MemoryStream(rawBytes, writable: false);
+                        XDocument doc = OoxmlXmlSecurity.LoadSecureXDocument(xmlMs);
+                        pkg.XmlParts[norm] = doc;
+                        pkg.TrackOriginalXmlPart(norm, doc, rawBytes, entry.LastWriteTime);
+                    }
+                    else
+                    {
+                        XDocument doc = OoxmlXmlSecurity.LoadSecureXDocumentBounded(entryStream, ref totalUncompressed, norm);
+                        pkg.XmlParts[norm] = doc;
+                    }
                 }
                 else
                 {
                     byte[] rawBytes = OoxmlXmlSecurity.ReadBoundedBytes(entryStream, ref totalUncompressed, norm);
                     pkg.BinaryParts[norm] = rawBytes;
-                    pkg._originalBinaryParts[norm] = new OriginalBinaryPart(rawBytes, entry.LastWriteTime);
+                    if (trackOriginalBytes)
+                    {
+                        pkg._originalBinaryParts[norm] = new OriginalBinaryPart(rawBytes, entry.LastWriteTime);
+                    }
                 }
             }
         }
 
         pkg.XmlParts.TryGetValue("[Content_Types].xml", out XDocument? ctDoc);
-        if (OoxmlFormatCatalog.HasMacroParts(pkg.BinaryParts.Keys.Concat(pkg.XmlParts.Keys), ctDoc))
+        if (OoxmlFormatCatalog.HasMacroParts(pkg.BinaryParts.Keys, ctDoc) ||
+            OoxmlFormatCatalog.HasMacroParts(pkg.XmlParts.Keys, null))
         {
             throw new NotSupportedException("Macro-enabled Open XML packages are not supported.");
         }
@@ -676,20 +702,49 @@ internal sealed class TemplatePackage
 
     public byte[] ToBytes()
     {
-        int estimated = 4096;
-        foreach (OriginalXmlPart orig in _originalXmlParts.Values)
+        MemoryStream? ms = t_reusableSaveStream;
+        if (ms is not null)
         {
-            estimated += orig.RawBytes.Length / 2 + 128;
+            t_reusableSaveStream = null;
+            ms.SetLength(0);
+        }
+        else
+        {
+            int estimated = 4096;
+            foreach (OriginalXmlPart orig in _originalXmlParts.Values)
+            {
+                estimated += orig.RawBytes.Length / 2 + 128;
+            }
+
+            foreach (byte[] bin in BinaryParts.Values)
+            {
+                estimated += bin.Length + 128;
+            }
+
+            ms = new MemoryStream(Math.Clamp(estimated, 16384, MaxThreadLocalSaveBufferCapacity));
         }
 
-        foreach (byte[] bin in BinaryParts.Values)
+        try
         {
-            estimated += bin.Length + 128;
-        }
+            Save(ms);
+            int len = checked((int)ms.Length);
+            if (len == 0)
+            {
+                return [];
+            }
 
-        using var ms = new MemoryStream(Math.Clamp(estimated, 16384, 512 * 1024));
-        Save(ms);
-        return ms.ToArray();
+            byte[] result = GC.AllocateUninitializedArray<byte>(len);
+            ms.GetBuffer().AsSpan(0, len).CopyTo(result);
+            return result;
+        }
+        finally
+        {
+            if (ms.Capacity <= MaxThreadLocalSaveBufferCapacity)
+            {
+                ms.SetLength(0);
+                t_reusableSaveStream = ms;
+            }
+        }
     }
 
     public void Save(string path)

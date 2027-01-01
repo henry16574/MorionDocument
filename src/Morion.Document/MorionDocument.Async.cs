@@ -147,9 +147,7 @@ public static partial class MorionDocument
         IEnumerable<byte[]> documents, WordMergeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(documents);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WordDocumentMerger.Merge(documents, options));
+        return RunCpuWorkAsync(static s => WordDocumentMerger.Merge(s.documents, s.options), (documents, options), cancellationToken);
     }
 
     /// <summary>Asynchronously merges multiple Word document streams into a single <c>.docx</c> package.</summary>
@@ -177,9 +175,7 @@ public static partial class MorionDocument
         IEnumerable<byte[]> presentations, PresentationMergeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(presentations);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PresentationMerger.Merge(presentations, options));
+        return RunCpuWorkAsync(static s => PresentationMerger.Merge(s.presentations, s.options), (presentations, options), cancellationToken);
     }
 
     /// <summary>Asynchronously merges multiple PowerPoint presentation streams into a single <c>.pptx</c> package.</summary>
@@ -207,9 +203,7 @@ public static partial class MorionDocument
         IEnumerable<byte[]> workbooks, WorkbookMergeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(workbooks);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WorkbookMerger.Merge(workbooks, options));
+        return RunCpuWorkAsync(static s => WorkbookMerger.Merge(s.workbooks, s.options), (workbooks, options), cancellationToken);
     }
 
     /// <summary>Asynchronously merges multiple Excel workbook streams into a single <c>.xlsx</c> package.</summary>
@@ -268,9 +262,7 @@ public static partial class MorionDocument
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(fieldValues);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfAcroFormFiller.Fill(bytes, fieldValues, options));
+        return RunCpuWorkAsync(static s => PdfAcroFormFiller.Fill(s.bytes, s.fieldValues, s.options), (bytes, fieldValues, options), cancellationToken);
     }
 
     /// <summary>Asynchronously fills AcroForm fields in a PDF stream and returns the resulting PDF bytes.</summary>
@@ -304,9 +296,7 @@ public static partial class MorionDocument
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(patches);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfTextPatcher.Apply(pdfBytes, patches, options));
+        return RunCpuWorkAsync(static s => PdfTextPatcher.Apply(s.pdfBytes, s.patches, s.options), (pdfBytes, patches, options), cancellationToken);
     }
 
     /// <summary>Asynchronously applies normalized-coordinate text override patches from <paramref name="inputPath"/> and writes the patched PDF to <paramref name="outputPath"/>.</summary>
@@ -365,10 +355,33 @@ public static partial class MorionDocument
         byte[] bytes, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<TResult>(cancellationToken)
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(static s => s.work(s.bytes, s.state), (bytes, work, state), cancellationToken)
             : Task.FromResult(work(bytes, state));
     }
+
+    internal static Task<TResult> RunCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(work, state, cancellationToken)
+            : Task.FromResult(work(state));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task<TResult> OffloadCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken) =>
+        Task.Run(() => work(state), cancellationToken);
 
     private static async Task<TResult> ReadOfficeFileAndRunAsync<TState, TResult>(
         string path, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)

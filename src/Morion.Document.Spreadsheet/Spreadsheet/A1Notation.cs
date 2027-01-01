@@ -280,14 +280,102 @@ public static class A1Notation
             : $"{combined}!";
     }
 
-    internal static bool NeedsSheetQuoting(string name)
+    internal static bool TryWriteSheetPrefix(string sheetName, string? endSheetName, Span<char> destination, out int written)
     {
-        if (name.Length == 0) return false;
+        written = 0;
+        if (string.IsNullOrEmpty(sheetName))
+        {
+            return true;
+        }
+
+        bool hasEnd = !string.IsNullOrWhiteSpace(endSheetName);
+        bool quote = NeedsSheetQuoting(sheetName.AsSpan()) || (hasEnd && NeedsSheetQuoting(endSheetName.AsSpan()));
+        int pos = 0;
+
+        if (quote)
+        {
+            if (pos >= destination.Length) return false;
+            destination[pos++] = '\'';
+        }
+
+        if (!TryWriteSheetSpan(sheetName.AsSpan(), quote, destination, ref pos))
+        {
+            return false;
+        }
+
+        if (hasEnd)
+        {
+            if (pos >= destination.Length) return false;
+            destination[pos++] = ':';
+            if (!TryWriteSheetSpan(endSheetName.AsSpan(), quote, destination, ref pos))
+            {
+                return false;
+            }
+        }
+
+        if (quote)
+        {
+            if (pos >= destination.Length) return false;
+            destination[pos++] = '\'';
+        }
+
+        if (pos >= destination.Length) return false;
+        destination[pos++] = '!';
+        written = pos;
+        return true;
+    }
+
+    private static bool TryWriteSheetSpan(ReadOnlySpan<char> source, bool escapeSingleQuotes, Span<char> destination, ref int pos)
+    {
+        if (!escapeSingleQuotes)
+        {
+            if (source.Length > destination.Length - pos)
+            {
+                return false;
+            }
+
+            source.CopyTo(destination[pos..]);
+            pos += source.Length;
+            return true;
+        }
+
+        for (int i = 0; i < source.Length; i++)
+        {
+            char c = source[i];
+            if (c == '\'')
+            {
+                if (2 > destination.Length - pos)
+                {
+                    return false;
+                }
+
+                destination[pos++] = '\'';
+                destination[pos++] = '\'';
+            }
+            else
+            {
+                if (pos >= destination.Length)
+                {
+                    return false;
+                }
+
+                destination[pos++] = c;
+            }
+        }
+
+        return true;
+    }
+
+    internal static bool NeedsSheetQuoting(string name) => NeedsSheetQuoting(name.AsSpan());
+
+    internal static bool NeedsSheetQuoting(ReadOnlySpan<char> name)
+    {
+        if (name.IsEmpty) return false;
         if (A1CellAddress.TryParse(name, out _)) return true;
-        if (string.Equals(name, "R", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name, "C", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name, "TRUE", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(name, "FALSE", StringComparison.OrdinalIgnoreCase) ||
+        if (name.Equals("R", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("C", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("TRUE", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("FALSE", StringComparison.OrdinalIgnoreCase) ||
             A1CellAddress.TryFromR1C1(name, null, out _))
         {
             return true;

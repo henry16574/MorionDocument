@@ -576,6 +576,38 @@ public static partial class WordDocumentReader
         return null;
     }
 
+    private const int MaxThreadLocalTextBuilderCapacity = 64 * 1024;
+
+    [ThreadStatic]
+    private static StringBuilder? t_reusableTextBuilder;
+
+    private static StringBuilder RentTextBuilder(int minCapacity = 256)
+    {
+        StringBuilder? sb = t_reusableTextBuilder;
+        if (sb is not null)
+        {
+            t_reusableTextBuilder = null;
+            sb.Clear();
+            if (sb.Capacity < minCapacity)
+            {
+                sb.EnsureCapacity(minCapacity);
+            }
+
+            return sb;
+        }
+
+        return new StringBuilder(minCapacity);
+    }
+
+    private static void ReturnTextBuilder(StringBuilder sb)
+    {
+        if (sb.Capacity <= MaxThreadLocalTextBuilderCapacity)
+        {
+            sb.Clear();
+            t_reusableTextBuilder = sb;
+        }
+    }
+
     private static string BuildAllText(
         string fullText,
         List<WordReadTable> tables,
@@ -586,31 +618,49 @@ public static partial class WordDocumentReader
         List<WordReadComment> comments,
         List<WordReadTextBox> textBoxes)
     {
-        var sb = new StringBuilder();
-        AppendNonEmptyLine(sb, fullText);
-        AppendTableTexts(sb, tables);
-        foreach (WordReadHeaderFooter h in headers)
+        if (tables.Count == 0 &&
+            headers.Count == 0 &&
+            footers.Count == 0 &&
+            footnotes.Count == 0 &&
+            endnotes.Count == 0 &&
+            comments.Count == 0 &&
+            textBoxes.Count == 0)
         {
-            AppendNonEmptyLine(sb, h.Text);
-            AppendTableTexts(sb, h.Tables);
+            return fullText;
         }
 
-        foreach (WordReadHeaderFooter f in footers)
+        StringBuilder sb = RentTextBuilder(fullText.Length + 256);
+        try
         {
-            AppendNonEmptyLine(sb, f.Text);
-            AppendTableTexts(sb, f.Tables);
-        }
+            AppendNonEmptyLine(sb, fullText);
+            AppendTableTexts(sb, tables);
+            foreach (WordReadHeaderFooter h in headers)
+            {
+                AppendNonEmptyLine(sb, h.Text);
+                AppendTableTexts(sb, h.Tables);
+            }
 
-        foreach (WordReadFootnote fn in footnotes) AppendNonEmptyLine(sb, fn.Text);
-        foreach (WordReadEndnote en in endnotes) AppendNonEmptyLine(sb, en.Text);
-        foreach (WordReadComment cm in comments) AppendNonEmptyLine(sb, cm.Text);
-        foreach (WordReadTextBox tb in textBoxes)
+            foreach (WordReadHeaderFooter f in footers)
+            {
+                AppendNonEmptyLine(sb, f.Text);
+                AppendTableTexts(sb, f.Tables);
+            }
+
+            foreach (WordReadFootnote fn in footnotes) AppendNonEmptyLine(sb, fn.Text);
+            foreach (WordReadEndnote en in endnotes) AppendNonEmptyLine(sb, en.Text);
+            foreach (WordReadComment cm in comments) AppendNonEmptyLine(sb, cm.Text);
+            foreach (WordReadTextBox tb in textBoxes)
+            {
+                AppendNonEmptyLine(sb, tb.Text);
+                AppendTableTexts(sb, tb.Tables);
+            }
+
+            return sb.ToString();
+        }
+        finally
         {
-            AppendNonEmptyLine(sb, tb.Text);
-            AppendTableTexts(sb, tb.Tables);
+            ReturnTextBuilder(sb);
         }
-
-        return sb.ToString();
     }
 
     private static void AppendTableTexts(StringBuilder sb, IReadOnlyList<WordReadTable> tables)
@@ -642,15 +692,54 @@ public static partial class WordDocumentReader
 
     private static string JoinParagraphTexts(List<WordReadParagraph> paragraphs)
     {
-        var sb = new StringBuilder();
-        for (int i = 0; i < paragraphs.Count; i++)
+        if (paragraphs.Count == 0)
         {
-            if (paragraphs[i].Text.Length == 0) continue;
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append(paragraphs[i].Text);
+            return string.Empty;
         }
 
-        return sb.ToString();
+        if (paragraphs.Count == 1)
+        {
+            return paragraphs[0].Text;
+        }
+
+        string? singleNonEmpty = null;
+        int nonEmptyCount = 0;
+        for (int i = 0; i < paragraphs.Count; i++)
+        {
+            string t = paragraphs[i].Text;
+            if (t.Length > 0)
+            {
+                singleNonEmpty = t;
+                nonEmptyCount++;
+            }
+        }
+
+        if (nonEmptyCount == 0)
+        {
+            return string.Empty;
+        }
+
+        if (nonEmptyCount == 1)
+        {
+            return singleNonEmpty!;
+        }
+
+        StringBuilder sb = RentTextBuilder();
+        try
+        {
+            for (int i = 0; i < paragraphs.Count; i++)
+            {
+                if (paragraphs[i].Text.Length == 0) continue;
+                if (sb.Length > 0) sb.AppendLine();
+                sb.Append(paragraphs[i].Text);
+            }
+
+            return sb.ToString();
+        }
+        finally
+        {
+            ReturnTextBuilder(sb);
+        }
     }
 
     private static int? TryParseInt(string? raw) =>

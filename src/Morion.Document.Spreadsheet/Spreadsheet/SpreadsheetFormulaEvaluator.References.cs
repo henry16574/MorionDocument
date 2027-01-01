@@ -772,7 +772,7 @@ internal sealed partial class EvalContext
     }
 
     /// <summary>
-    /// Wave 2 partial hook enabling reference-returning functions (<c>OFFSET</c>, <c>INDIRECT</c>, <c>CHOOSE</c>, <c>IF</c>, <c>XLOOKUP</c>, etc.)
+    /// Reference-evaluation partial hook enabling reference-returning functions (<c>OFFSET</c>, <c>INDIRECT</c>, <c>CHOOSE</c>, <c>IF</c>, <c>XLOOKUP</c>, etc.)
     /// to resolve directly into <see cref="FormulaReference"/> areas for range algebra.
     /// </summary>
     partial void TryResolveCustomFunctionReference(

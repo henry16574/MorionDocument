@@ -73,7 +73,7 @@ internal static partial class OoxmlSpreadsheetPdfHelper
             int maxRowBound = orderedRows.Count > 0 ? orderedRows[^1] : 0;
             Dictionary<(int Row, int Col), CellStyleOverride> cfStyles = EvaluateConditionalFormatting(wsDoc, cellMap, dxfs, maxRowBound, maxCols);
             Dictionary<(int Row, int Col), (int RowSpan, int ColSpan)> mergeOrigins = ParseMergedCells(wsDoc, orderedRows, maxCols, out HashSet<(int Row, int Col)> mergeCovered);
-            double[] colWidthPercents = ComputeColumnWidthPercents(wsDoc, cellMap, maxCols);
+            double[] colWidthPercents = ComputeColumnWidthPercents(wsDoc, cellMap, cellXfs, maxCols);
             PdfPageSize sheetPageSize = ResolveSheetPageSize(wsDoc, maxCols, options, out bool fitToWidth);
 
             pdf.AddPage(sheetPageSize, page =>
@@ -131,8 +131,23 @@ internal static partial class OoxmlSpreadsheetPdfHelper
                                 string? fontHex = cf?.FontColorHex ?? xf?.FontColorHex;
                                 bool isBold = (cf?.Bold ?? false) || (xf?.Bold ?? false) || isHeader;
 
-                                row.AddCell(text, cell =>
+                                int nlIdx = text.IndexOf('\n');
+                                bool wrapMultiLine = nlIdx >= 0 && xf?.WrapText == true;
+                                string initialCellText = nlIdx < 0
+                                    ? text
+                                    : (wrapMultiLine
+                                        ? string.Empty
+                                        : (xf?.WrapText == false
+                                            ? text.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ')
+                                            : text));
+
+                                row.AddCell(initialCellText, cell =>
                                 {
+                                    if (wrapMultiLine)
+                                    {
+                                        AppendWrappedParagraphLines(cell, text);
+                                    }
+
                                     if (span.ColSpan > 1) cell.ColSpan(span.ColSpan);
                                     if (span.RowSpan > 1) cell.RowSpan(span.RowSpan);
                                     cell.FontSize(isHeader ? Math.Max(cellFontPt, 8.2) : cellFontPt)
@@ -184,10 +199,50 @@ internal static partial class OoxmlSpreadsheetPdfHelper
         }
     }
 
-    private static double[] ComputeColumnWidthPercents(XDocument wsDoc, Dictionary<(int Row, int Col), CellData> cells, int maxCols)
+    private static void AppendWrappedParagraphLines(PdfTableCellBuilder cell, string multiLineText)
+    {
+        ReadOnlySpan<char> rem = multiLineText.AsSpan();
+        bool first = true;
+        while (true)
+        {
+            int idx = rem.IndexOf('\n');
+            ReadOnlySpan<char> line = idx >= 0 ? rem[..idx] : rem;
+            if (!line.IsEmpty && line[^1] == '\r')
+            {
+                line = line[..^1];
+            }
+
+            string lineStr = line.ToString();
+            if (first)
+            {
+                cell.Text(lineStr);
+                first = false;
+            }
+            else
+            {
+                cell.AddParagraph(lineStr);
+            }
+
+            if (idx < 0)
+            {
+                break;
+            }
+
+            rem = rem[(idx + 1)..];
+        }
+    }
+
+    private static double[] ComputeColumnWidthPercents(
+        XDocument wsDoc,
+        Dictionary<(int Row, int Col), CellData> cells,
+        List<CellXfStyle> cellXfs,
+        int maxCols)
     {
         var widths = new double[maxCols];
-        Array.Fill(widths, -1.0);
+        Array.Fill(widths, 8.43);
+        Span<bool> hasExplicitWidth = maxCols <= 256 ? stackalloc bool[maxCols] : new bool[maxCols];
+        hasExplicitWidth.Clear();
+        int explicitCount = 0;
 
         XElement? colsEl = El(wsDoc.Root, "cols");
         if (colsEl is not null)
@@ -201,24 +256,50 @@ internal static partial class OoxmlSpreadsheetPdfHelper
 
                 int lo = Math.Clamp(minC, 1, maxCols);
                 int hi = Math.Clamp(maxC, lo, maxCols);
+                double clampedW = Math.Clamp(w, 4.0, 64.0);
                 for (int c = lo; c <= hi; c++)
-                    widths[c - 1] = Math.Clamp(w, 4.0, 64.0);
+                {
+                    if (!hasExplicitWidth[c - 1])
+                    {
+                        hasExplicitWidth[c - 1] = true;
+                        explicitCount++;
+                    }
+                    widths[c - 1] = clampedW;
+                }
             }
         }
 
-        // Fill any columns without explicit <col width> using observed content length (matching Excel auto-width)
-        for (int c = 1; c <= maxCols; c++)
+        if (explicitCount < maxCols)
         {
-            if (widths[c - 1] > 0.0) continue;
-            double estChars = 8.43;
+            int xfCount = cellXfs.Count;
             foreach (KeyValuePair<(int Row, int Col), CellData> kvp in cells)
             {
-                if (kvp.Key.Col != c || string.IsNullOrEmpty(kvp.Value.Text)) continue;
-                double visualLen = 0.0;
-                foreach (char ch in kvp.Value.Text) visualLen += ch >= 0x80 ? 1.8 : 1.0;
-                if (visualLen + 2.5 > estChars) estChars = Math.Min(42.0, visualLen + 2.5);
+                int colIdx = kvp.Key.Col - 1;
+                if ((uint)colIdx >= (uint)maxCols || hasExplicitWidth[colIdx]) continue;
+                string? cellText = kvp.Value.Text;
+                if (string.IsNullOrEmpty(cellText)) continue;
+
+                int sIdx = kvp.Value.StyleIndex;
+                bool isWrapped = (uint)sIdx < (uint)xfCount && cellXfs[sIdx].WrapText;
+                double maxLineLen = 0.0;
+                double curLineLen = 0.0;
+                for (int ti = 0; ti < cellText.Length; ti++)
+                {
+                    char ch = cellText[ti];
+                    if (ch == '\r') continue;
+                    if (ch == '\n' && isWrapped)
+                    {
+                        if (curLineLen > maxLineLen) maxLineLen = curLineLen;
+                        curLineLen = 0.0;
+                        continue;
+                    }
+                    curLineLen += ch >= 0x80 ? 1.8 : 1.0;
+                }
+                if (curLineLen > maxLineLen) maxLineLen = curLineLen;
+                double cap = isWrapped ? 24.0 : 42.0;
+                double candidate = Math.Min(cap, maxLineLen + 2.5);
+                if (candidate > widths[colIdx]) widths[colIdx] = candidate;
             }
-            widths[c - 1] = estChars;
         }
 
         double sum = 0.0;

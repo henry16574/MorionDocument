@@ -230,7 +230,7 @@ public static class TemplateDataBinder
 
     internal static bool TryFindUnclosedSectionOpen(string text, out TagToken openToken)
     {
-        if (text.IndexOf("{{", StringComparison.Ordinal) < 0)
+        if (!HasAnySectionOpenPrefix(text.AsSpan()))
         {
             openToken = default;
             return false;
@@ -336,6 +336,84 @@ public static class TemplateDataBinder
         return [parentScope];
     }
 
+    private static bool HasAnySectionOpenPrefix(ReadOnlySpan<char> span)
+    {
+        int pos = 0;
+        while (pos < span.Length)
+        {
+            int rel = span[pos..].IndexOf("{{", StringComparison.Ordinal);
+            if (rel < 0)
+            {
+                return false;
+            }
+
+            int i = pos + rel + 2;
+            while (i < span.Length && char.IsWhiteSpace(span[i]))
+            {
+                i++;
+            }
+
+            if (i < span.Length && span[i] is '#' or '^')
+            {
+                return true;
+            }
+
+            pos += rel + 2;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetSoleDirectTextElement(
+        XElement paragraph,
+        XName runName,
+        XName textName,
+        out XElement? soleText)
+    {
+        soleText = null;
+        XElement? soleRun = null;
+        foreach (XElement child in paragraph.Elements())
+        {
+            if (child.Name == runName)
+            {
+                if (soleRun is not null)
+                {
+                    return false;
+                }
+
+                soleRun = child;
+            }
+            else if (child.Name.LocalName is not ("pPr" or "endParaRPr"))
+            {
+                return false;
+            }
+        }
+
+        if (soleRun is null)
+        {
+            return false;
+        }
+
+        foreach (XElement rc in soleRun.Elements())
+        {
+            if (rc.Name == textName)
+            {
+                if (soleText is not null)
+                {
+                    return false;
+                }
+
+                soleText = rc;
+            }
+            else if (rc.Name.LocalName != "rPr")
+            {
+                return false;
+            }
+        }
+
+        return soleText is not null;
+    }
+
     internal static void BindParagraphInline(
         XElement paragraph,
         XName runName,
@@ -344,6 +422,39 @@ public static class TemplateDataBinder
         TemplateBindOptions options,
         bool preserveImageTags)
     {
+        if (!preserveImageTags &&
+            TryGetSoleDirectTextElement(paragraph, runName, textName, out XElement? soleText) &&
+            soleText is not null)
+        {
+            string raw = soleText.Value;
+            if (raw.Length >= 5 &&
+                raw[0] == '{' && raw[1] == '{' &&
+                raw[^2] == '}' && raw[^1] == '}')
+            {
+                ReadOnlySpan<char> inner = raw.AsSpan(2, raw.Length - 4);
+                if (inner.IndexOf("{{", StringComparison.Ordinal) < 0 &&
+                    inner.IndexOf("}}", StringComparison.Ordinal) < 0)
+                {
+                    ReadOnlySpan<char> expr = inner.Trim();
+                    if (!expr.IsEmpty &&
+                        expr[0] is not ('#' or '^' or '/') &&
+                        !expr.StartsWith("image:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (scope.TryResolve(expr, out TemplateDataValue resolved))
+                        {
+                            TemplateXmlHelpers.SetTextPreservingWhitespace(soleText, resolved.ToDisplayString());
+                        }
+                        else if (options.RemoveUnmatchedTags)
+                        {
+                            TemplateXmlHelpers.SetTextPreservingWhitespace(soleText, string.Empty);
+                        }
+
+                        return;
+                    }
+                }
+            }
+        }
+
         List<XElement> textElements = CollectDirectTextElements(paragraph, runName, textName);
         if (textElements.Count == 0)
         {
@@ -409,13 +520,28 @@ public static class TemplateDataBinder
 
     internal static string ReadParagraphText(XElement paragraph, XName textName)
     {
-        var sb = new StringBuilder();
+        string? first = null;
+        StringBuilder? sb = null;
         foreach (XElement t in paragraph.Descendants(textName))
         {
-            sb.Append(t.Value);
+            string val = t.Value;
+            if (val.Length == 0)
+            {
+                continue;
+            }
+
+            if (first is null)
+            {
+                first = val;
+            }
+            else
+            {
+                sb ??= new StringBuilder(first.Length + val.Length + 16).Append(first);
+                sb.Append(val);
+            }
         }
 
-        return sb.ToString();
+        return sb is not null ? sb.ToString() : (first ?? string.Empty);
     }
 
     internal static List<XElement> CollectDirectTextElements(XElement container, XName runName, XName textName)
@@ -765,6 +891,12 @@ public static class TemplateDataBinder
     internal static (string FullText, int[] Starts, string[] Values) BuildTextMap(List<XElement> textElements)
     {
         int count = textElements.Count;
+        if (count == 1)
+        {
+            string single = textElements[0].Value;
+            return (single, [0], [single]);
+        }
+
         var starts = new int[count];
         var values = new string[count];
         var sb = new StringBuilder();

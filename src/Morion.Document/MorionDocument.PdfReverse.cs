@@ -81,12 +81,7 @@ public static partial class MorionDocument
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<byte[]>(cancellationToken);
-        }
-
-        return Task.FromResult(PdfToWordConverter.Convert(pdfBytes, options));
+        return RunCpuWorkAsync(static s => PdfToWordConverter.Convert(s.pdfBytes, s.options), (pdfBytes, options), cancellationToken);
     }
 
     /// <summary>
@@ -205,12 +200,7 @@ public static partial class MorionDocument
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<byte[]>(cancellationToken);
-        }
-
-        return Task.FromResult(PdfToPresentationConverter.Convert(pdfBytes, options));
+        return RunCpuWorkAsync(static s => PdfToPresentationConverter.Convert(s.pdfBytes, s.options), (pdfBytes, options), cancellationToken);
     }
 
     /// <summary>
@@ -330,12 +320,7 @@ public static partial class MorionDocument
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<byte[]>(cancellationToken);
-        }
-
-        return Task.FromResult(PdfToWorkbookConverter.Convert(pdfBytes, options));
+        return RunCpuWorkAsync(static s => PdfToWorkbookConverter.Convert(s.pdfBytes, s.options), (pdfBytes, options), cancellationToken);
     }
 
     /// <summary>

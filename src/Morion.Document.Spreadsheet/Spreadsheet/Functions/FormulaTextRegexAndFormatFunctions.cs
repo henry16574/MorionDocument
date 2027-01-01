@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,7 +14,31 @@ namespace Morion.Document.Spreadsheet;
 
 internal static class FormulaTextRegexAndFormatFunctions
 {
+    private const int MaxCachedUserRegexCount = 128;
+    private const int MaxCachedUserRegexPatternLength = 2048;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly ConcurrentDictionary<(string Pattern, RegexOptions Options), Regex> s_userRegexCache = new();
+
+    internal static Regex GetOrCreateUserRegex(string pattern, RegexOptions options)
+    {
+        if (pattern.Length <= MaxCachedUserRegexPatternLength && s_userRegexCache.TryGetValue((pattern, options), out Regex? cached))
+        {
+            return cached;
+        }
+
+        var compiled = new Regex(pattern, options, RegexTimeout);
+        if (pattern.Length <= MaxCachedUserRegexPatternLength)
+        {
+            if (s_userRegexCache.Count >= MaxCachedUserRegexCount)
+            {
+                s_userRegexCache.Clear();
+            }
+
+            s_userRegexCache.TryAdd((pattern, options), compiled);
+        }
+
+        return compiled;
+    }
 
     private static readonly string[] ThaiDigits =
         ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
@@ -500,7 +525,7 @@ internal static class FormulaTextRegexAndFormatFunctions
 
             try
             {
-                bool matched = Regex.IsMatch(t.AsString(), p.AsString(), opts, RegexTimeout);
+                bool matched = GetOrCreateUserRegex(p.AsString(), opts).IsMatch(t.AsString());
                 return FormulaValue.FromBoolean(matched);
             }
             catch (ArgumentException) { return FormulaValue.FromError(FormulaValue.ValueError); }
@@ -536,7 +561,7 @@ internal static class FormulaTextRegexAndFormatFunctions
 
         try
         {
-            var regex = new Regex(pv.AsString(), opts, RegexTimeout);
+            Regex regex = GetOrCreateUserRegex(pv.AsString(), opts);
             string text = tv.AsString();
 
             if (returnMode == 0)
@@ -603,7 +628,7 @@ internal static class FormulaTextRegexAndFormatFunctions
 
         try
         {
-            var regex = new Regex(pv.AsString(), opts, RegexTimeout);
+            Regex regex = GetOrCreateUserRegex(pv.AsString(), opts);
             string text = tv.AsString();
             string replacement = rv.AsString();
 

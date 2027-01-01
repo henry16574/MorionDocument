@@ -317,10 +317,9 @@ public static partial class MorionWord
 
     private static TemplatePackage OpenValidatedWordPackage(byte[] packageBytes, string targetLabel)
     {
-        TemplatePackage pkg = TemplatePackage.Open(packageBytes, "[Content_Types].xml");
-        if (OoxmlFormatCatalog.HasMacroParts(
-                pkg.XmlParts.Keys.Concat(pkg.BinaryParts.Keys),
-                pkg.XmlParts.GetValueOrDefault("[Content_Types].xml")))
+        TemplatePackage pkg = TemplatePackage.Open(packageBytes, "[Content_Types].xml", trackOriginalBytes: false);
+        if (OoxmlFormatCatalog.HasMacroParts(pkg.BinaryParts.Keys, pkg.XmlParts.GetValueOrDefault("[Content_Types].xml")) ||
+            OoxmlFormatCatalog.HasMacroParts(pkg.XmlParts.Keys, null))
         {
             throw new NotSupportedException($"Macro-enabled OOXML packages cannot be exported to {targetLabel}.");
         }

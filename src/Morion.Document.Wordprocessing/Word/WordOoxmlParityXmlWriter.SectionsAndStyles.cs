@@ -119,7 +119,7 @@ internal static partial class WordOoxmlParityXmlWriter
                 }
             }
 
-            string? printerRid = WordWaveThreeXmlWriter.EmitSectionPrinterSettings(ps, ctx);
+            string? printerRid = WordCompanionPartsXmlWriter.EmitSectionPrinterSettings(ps, ctx);
             resolved.Add(new WordResolvedSectionRefs(defHdrRid, firstHdrRid, evenHdrRid, defFtrRid, firstFtrRid, evenFtrRid, printerRid));
         }
 
@@ -186,7 +186,7 @@ internal static partial class WordOoxmlParityXmlWriter
             }
 
             w.WriteRaw("\" w:restart=\""u8);
-            w.WriteTrustedUtf8String(WordWaveThreeXmlWriter.FormatLineNumberRestart(ln.Restart));
+            w.WriteTrustedUtf8String(WordCompanionPartsXmlWriter.FormatLineNumberRestart(ln.Restart));
             w.WriteRaw("\"/>"u8);
         }
 
@@ -249,7 +249,7 @@ internal static partial class WordOoxmlParityXmlWriter
             }
         }
 
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "formProt"u8, ps.FormProtectionEnabled);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "formProt"u8, ps.FormProtectionEnabled);
 
         if (ps.VerticalAlignment.HasValue)
         {

@@ -20,9 +20,7 @@ public static partial class MorionWord
         IEnumerable<byte[]> documents, WordMergeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(documents);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WordDocumentMerger.Merge(documents, options));
+        return RunCpuWorkAsync(static s => WordDocumentMerger.Merge(s.documents, s.options), (documents, options), cancellationToken);
     }
 
     /// <summary>Asynchronously merges multiple Word document streams into a single <c>.docx</c> package.</summary>
@@ -58,9 +56,10 @@ public static partial class MorionWord
         ArgumentNullException.ThrowIfNull(docxBytes);
         ArgumentNullException.ThrowIfNull(newText);
         ArgumentException.ThrowIfNullOrWhiteSpace(author);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WordTrackChangesService.RecordTrackedParagraphChange(docxBytes, paragraphIndex, newText, author, timestampUtc));
+        return RunCpuWorkAsync(
+            static s => WordTrackChangesService.RecordTrackedParagraphChange(s.docxBytes, s.paragraphIndex, s.newText, s.author, s.timestampUtc),
+            (docxBytes, paragraphIndex, newText, author, timestampUtc),
+            cancellationToken);
     }
 
     /// <summary>Asynchronously applies granular accept/reject decisions to tracked Word revisions.</summary>
@@ -71,9 +70,7 @@ public static partial class MorionWord
     {
         ArgumentNullException.ThrowIfNull(docxBytes);
         ArgumentNullException.ThrowIfNull(decisions);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WordTrackChangesService.ApplyDecisions(docxBytes, decisions));
+        return RunCpuWorkAsync(static s => WordTrackChangesService.ApplyDecisions(s.docxBytes, s.decisions), (docxBytes, decisions), cancellationToken);
     }
 
     /// <summary>Asynchronously accepts all tracked revisions in a Word document.</summary>
@@ -170,10 +167,33 @@ public static partial class MorionWord
         byte[] bytes, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<TResult>(cancellationToken)
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(static s => s.work(s.bytes, s.state), (bytes, work, state), cancellationToken)
             : Task.FromResult(work(bytes, state));
     }
+
+    private static Task<TResult> RunCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(work, state, cancellationToken)
+            : Task.FromResult(work(state));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task<TResult> OffloadCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken) =>
+        Task.Run(() => work(state), cancellationToken);
 
     private static async Task<TResult> ReadOfficeFileAndRunAsync<TState, TResult>(
         string path, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)

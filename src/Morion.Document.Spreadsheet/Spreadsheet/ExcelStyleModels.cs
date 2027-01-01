@@ -468,9 +468,33 @@ public enum ExcelGradientType
 /// <summary>
 /// Represents a single color stop inside a SpreadsheetML <c>&lt;gradientFill&gt;</c>.
 /// </summary>
-/// <param name="Position">Stop position between <c>0.0</c> and <c>1.0</c>.</param>
-/// <param name="ColorHex">RGB or ARGB hex color for this stop.</param>
-public readonly record struct ExcelGradientStop(double Position, string ColorHex);
+public readonly record struct ExcelGradientStop
+{
+    /// <summary>Gets the stop position between <c>0.0</c> and <c>1.0</c>.</summary>
+    public double Position { get; init; }
+
+    /// <summary>Gets the normalized ARGB hex color for this stop.</summary>
+    public string ColorHex { get; init; }
+
+    /// <summary>Initializes a new <see cref="ExcelGradientStop"/> at <paramref name="Position"/> (<c>0.0..1.0</c>) with RGB/ARGB <paramref name="ColorHex"/>.</summary>
+    public ExcelGradientStop(double Position, string ColorHex)
+    {
+        if (!double.IsFinite(Position) || !(Position >= 0.0) || !(Position <= 1.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(Position), Position, "Gradient stop position must be a finite value between 0.0 and 1.0.");
+        }
+
+        this.Position = Position;
+        this.ColorHex = SpreadsheetCellBuilder.NormalizeArgbHexFast(ColorHex);
+    }
+
+    /// <summary>Deconstructs this gradient stop.</summary>
+    public void Deconstruct(out double Position, out string ColorHex)
+    {
+        Position = this.Position;
+        ColorHex = this.ColorHex;
+    }
+}
 
 /// <summary>
 /// Configures a SpreadsheetML cell <c>&lt;gradientFill&gt;</c> (linear or path gradient with stops).
@@ -481,19 +505,59 @@ public sealed class ExcelGradientFillOptions
     public ExcelGradientType Type { get; set; } = ExcelGradientType.Linear;
 
     /// <summary>Gets or sets the linear gradient angle in degrees (used when <see cref="Type"/> is <see cref="ExcelGradientType.Linear"/>).</summary>
-    public double Degree { get; set; } = 90.0;
+    public double Degree
+    {
+        get => field;
+        set
+        {
+            DocumentNumericGuard.ThrowIfNotFinite(value);
+            field = value;
+        }
+    } = 90.0;
 
     /// <summary>Gets or sets the left convergence coordinate (<c>0.0..1.0</c>) for <see cref="ExcelGradientType.Path"/> gradients.</summary>
-    public double? Left { get; set; }
+    public double? Left
+    {
+        get => field;
+        set
+        {
+            if (value.HasValue) ValidateUnitInterval(value.Value);
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the right convergence coordinate (<c>0.0..1.0</c>) for <see cref="ExcelGradientType.Path"/> gradients.</summary>
-    public double? Right { get; set; }
+    public double? Right
+    {
+        get => field;
+        set
+        {
+            if (value.HasValue) ValidateUnitInterval(value.Value);
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the top convergence coordinate (<c>0.0..1.0</c>) for <see cref="ExcelGradientType.Path"/> gradients.</summary>
-    public double? Top { get; set; }
+    public double? Top
+    {
+        get => field;
+        set
+        {
+            if (value.HasValue) ValidateUnitInterval(value.Value);
+            field = value;
+        }
+    }
 
     /// <summary>Gets or sets the bottom convergence coordinate (<c>0.0..1.0</c>) for <see cref="ExcelGradientType.Path"/> gradients.</summary>
-    public double? Bottom { get; set; }
+    public double? Bottom
+    {
+        get => field;
+        set
+        {
+            if (value.HasValue) ValidateUnitInterval(value.Value);
+            field = value;
+        }
+    }
 
     /// <summary>Gets the ordered gradient color stops.</summary>
     public List<ExcelGradientStop> Stops { get; } = new();
@@ -501,10 +565,16 @@ public sealed class ExcelGradientFillOptions
     /// <summary>Adds a gradient stop at <paramref name="position"/> (<c>0.0..1.0</c>) with RGB/ARGB <paramref name="colorHex"/>.</summary>
     public ExcelGradientFillOptions AddStop(double position, string colorHex)
     {
-        if (!double.IsFinite(position) || position < 0.0 || position > 1.0)
-            throw new ArgumentOutOfRangeException(nameof(position), "Gradient stop position must be between 0.0 and 1.0.");
-        Stops.Add(new ExcelGradientStop(position, SpreadsheetCellBuilder.NormalizeArgbHexFast(colorHex)));
+        Stops.Add(new ExcelGradientStop(position, colorHex));
         return this;
+    }
+
+    private static void ValidateUnitInterval(double value, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string? paramName = null)
+    {
+        if (!double.IsFinite(value) || !(value >= 0.0) || !(value <= 1.0))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Convergence coordinate must be a finite value between 0.0 and 1.0.");
+        }
     }
 
     /// <summary>Creates a two-stop linear gradient between <paramref name="startHex"/> and <paramref name="endHex"/>.</summary>

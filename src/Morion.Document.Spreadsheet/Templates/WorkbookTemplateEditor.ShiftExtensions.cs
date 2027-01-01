@@ -510,7 +510,7 @@ public sealed partial class WorkbookTemplateEditor
             using var ms = new System.IO.MemoryStream(vmlBytes, writable: false);
             vmlDoc = OoxmlXmlSecurity.LoadSecureXDocument(ms);
         }
-        catch
+        catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
         {
             return;
         }

@@ -54,10 +54,9 @@ public static class DocumentCSharpExporter
         }
 
         byte[] packageBytes = FlatOpcXmlConverter.UnwrapIfFlatOpc(bytes);
-        TemplatePackage pkg = TemplatePackage.Open(packageBytes, "[Content_Types].xml");
-        if (OoxmlFormatCatalog.HasMacroParts(
-                pkg.XmlParts.Keys.Concat(pkg.BinaryParts.Keys),
-                pkg.XmlParts.GetValueOrDefault("[Content_Types].xml")))
+        TemplatePackage pkg = TemplatePackage.Open(packageBytes, "[Content_Types].xml", trackOriginalBytes: false);
+        if (OoxmlFormatCatalog.HasMacroParts(pkg.BinaryParts.Keys, pkg.XmlParts.GetValueOrDefault("[Content_Types].xml")) ||
+            OoxmlFormatCatalog.HasMacroParts(pkg.XmlParts.Keys, null))
         {
             throw new NotSupportedException("Macro-enabled OOXML packages cannot be converted to C# code.");
         }
@@ -71,7 +70,7 @@ public static class DocumentCSharpExporter
             }
 
             byte[] wrappedPptx = SingleSlidePackageCodec.ConvertSldxToPptx(packageBytes);
-            pkg = TemplatePackage.Open(wrappedPptx, "[Content_Types].xml");
+            pkg = TemplatePackage.Open(wrappedPptx, "[Content_Types].xml", trackOriginalBytes: false);
             kind = OoxmlDocumentKind.Presentation;
         }
 

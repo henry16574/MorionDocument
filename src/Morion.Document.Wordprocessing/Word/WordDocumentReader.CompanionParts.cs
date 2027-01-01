@@ -25,7 +25,7 @@ public static partial class WordDocumentReader
     private const string RelChartSuffix = "/chart";
     private const string RelChartExSuffix = "/chartEx";
 
-    private static WordReadWaveThreeBundle ParseWaveThreeParts(
+    private static WordReadCompanionBundle ParseCompanionParts(
         ZipArchive archive,
         Dictionary<string, XDocument> xmlMap,
         XDocument docXml,
@@ -55,7 +55,7 @@ public static partial class WordDocumentReader
         string? bgHex = ParseDocumentBackgroundColor(docXml);
         List<WordReadEditableRange> editableRanges = readCtx.EditableRanges;
 
-        return new WordReadWaveThreeBundle
+        return new WordReadCompanionBundle
         {
             GlossaryEntries = glossaryEntries,
             Tasks = tasks,
@@ -439,7 +439,7 @@ public static partial class WordDocumentReader
             XElement? root = doc.Root;
             if (root is null ||
                 !string.Equals(root.Name.LocalName, "CoverPageProperties", StringComparison.Ordinal) ||
-                !string.Equals(root.Name.NamespaceName, WordWaveThreeXmlWriter.CoverPagePropsNamespace, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(root.Name.NamespaceName, WordCompanionPartsXmlWriter.CoverPagePropsNamespace, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

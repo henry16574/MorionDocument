@@ -319,7 +319,7 @@ internal static partial class WordOoxmlParityXmlWriter
 
         if (ctx.Document.CoverPagePropertiesValue is { HasAnyValue: true } coverProps)
         {
-            allParts.Add(WordWaveThreeXmlWriter.BuildCoverPagePropertiesCustomXmlPart(coverProps));
+            allParts.Add(WordCompanionPartsXmlWriter.BuildCoverPagePropertiesCustomXmlPart(coverProps));
         }
 
         for (int i = 0; i < allParts.Count; i++)

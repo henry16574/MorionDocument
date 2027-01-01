@@ -445,7 +445,7 @@ public sealed class WordReadHeaderFooter
 /// </summary>
 public sealed partial class WordReadDocument
 {
-    private readonly WordReadWaveThreeBundle? _waveThree;
+    private readonly WordReadCompanionBundle? _companionParts;
 
     /// <summary>Initializes a new instance of <see cref="WordReadDocument"/>.</summary>
     internal WordReadDocument(
@@ -481,9 +481,9 @@ public sealed partial class WordReadDocument
         IReadOnlyList<WordReadAltChunk>? altChunks = null,
         WordReadNoteProperties? footnoteProperties = null,
         WordReadNoteProperties? endnoteProperties = null,
-        WordReadWaveThreeBundle? waveThree = null)
+        WordReadCompanionBundle? companionParts = null)
     {
-        _waveThree = waveThree;
+        _companionParts = companionParts;
         Metadata = metadata;
         Paragraphs = paragraphs;
         Tables = tables;

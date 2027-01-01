@@ -299,7 +299,7 @@ internal static class OoxmlSvgFallbackRenderer
             pngBytes = PureManagedImageCodec.EncodePngOrManagedFallback(new DecodedRgbaImage(w, h, rgba, HasNonOpaqueAlpha: false));
             return true;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             return false;
         }

@@ -95,6 +95,14 @@ internal static partial class PresentationLayoutEngine
         {
             s.BackgroundGradient(bgStart, bgEnd, 135.0);
             ApplyCommonChrome(s, spec, includeFooterAndNum: false);
+            if (spec.ShowSlideNumber.HasValue)
+            {
+                s.WithSlideNumber(spec.ShowSlideNumber.Value);
+            }
+            if (!string.IsNullOrWhiteSpace(spec.MetaText) && !string.IsNullOrWhiteSpace(spec.Footer))
+            {
+                s.WithFooter(spec.Footer!);
+            }
 
             // Left vertical brand accent strip
             s.AddShape(ShapeKind.Rectangle, 0.0, 0.0, 0.22, slideH, sh => sh.Fill(accentBar));
@@ -235,7 +243,7 @@ internal static partial class PresentationLayoutEngine
         pres.AddSlide(s =>
         {
             s.BackgroundGradient(bgStart, bgEnd, 135.0);
-            ApplyCommonChrome(s, spec, includeFooterAndNum: false);
+            ApplyCommonChrome(s, spec, includeFooterAndNum: !string.IsNullOrWhiteSpace(spec.Footer) || spec.ShowSlideNumber.HasValue);
 
             s.AddShape(ShapeKind.Rectangle, 0.0, 0.0, 0.22, slideH, sh => sh.Fill(colors.Accent));
 

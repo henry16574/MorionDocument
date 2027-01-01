@@ -442,7 +442,7 @@ internal static class WordTableXmlWriter
         if (cell.TextDirectionValue.HasValue)
         {
             tcPr.Add(new XElement(W + "textDirection",
-                new XAttribute(W + "val", WordWaveThreeXmlWriter.FormatCellTextDirection(cell.TextDirectionValue.Value))));
+                new XAttribute(W + "val", WordCompanionPartsXmlWriter.FormatCellTextDirection(cell.TextDirectionValue.Value))));
         }
 
         if (cell.FitTextValue)

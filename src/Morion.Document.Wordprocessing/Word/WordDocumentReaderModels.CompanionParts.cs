@@ -483,7 +483,7 @@ public sealed record WordReadEditableRange(
     string? EditorGroup,
     string? Editor);
 
-internal sealed class WordReadWaveThreeBundle
+internal sealed class WordReadCompanionBundle
 {
     public IReadOnlyList<WordReadGlossaryEntry> GlossaryEntries { get; init; } = Array.Empty<WordReadGlossaryEntry>();
     public IReadOnlyList<WordReadDocumentTask> Tasks { get; init; } = Array.Empty<WordReadDocumentTask>();
@@ -512,67 +512,67 @@ public sealed partial class WordReadDocument
 
     /// <summary>Gets Building Block / AutoText entries parsed from <c>word/glossary/document.xml</c>.</summary>
     public IReadOnlyList<WordReadGlossaryEntry> GlossaryEntries =>
-        _waveThree?.GlossaryEntries ?? Array.Empty<WordReadGlossaryEntry>();
+        _companionParts?.GlossaryEntries ?? Array.Empty<WordReadGlossaryEntry>();
 
     /// <summary>Gets offline Office 2021+ tasks parsed from <c>word/tasks.xml</c>.</summary>
     public IReadOnlyList<WordReadDocumentTask> Tasks =>
-        _waveThree?.Tasks ?? Array.Empty<WordReadDocumentTask>();
+        _companionParts?.Tasks ?? Array.Empty<WordReadDocumentTask>();
 
     /// <summary>Gets web layout settings parsed from <c>word/webSettings.xml</c>, if present.</summary>
-    public WordReadWebSettings? WebSettings => _waveThree?.WebSettings;
+    public WordReadWebSettings? WebSettings => _companionParts?.WebSettings;
 
     /// <summary>Gets whether the package contains a <c>word/stylesWithEffects.xml</c> (<c>StylesWithEffectsPart</c>).</summary>
-    public bool HasStylesWithEffects => _waveThree?.HasStylesWithEffects == true;
+    public bool HasStylesWithEffects => _companionParts?.HasStylesWithEffects == true;
 
     /// <summary>Gets binary printer settings parts (<c>word/printerSettings/printerSettingsN.bin</c>).</summary>
     public IReadOnlyList<WordReadPrinterSettings> PrinterSettingsParts =>
-        _waveThree?.PrinterSettingsParts ?? Array.Empty<WordReadPrinterSettings>();
+        _companionParts?.PrinterSettingsParts ?? Array.Empty<WordReadPrinterSettings>();
 
     /// <summary>Gets Mail Merge recipient records parsed from <c>word/recipientData.xml</c>.</summary>
     public IReadOnlyList<WordReadMailMergeRecipient> MailMergeRecipients =>
-        _waveThree?.MailMergeRecipients ?? Array.Empty<WordReadMailMergeRecipient>();
+        _companionParts?.MailMergeRecipients ?? Array.Empty<WordReadMailMergeRecipient>();
 
     /// <summary>Gets embedded fonts read from <c>word/fontTable.xml</c> + <c>word/fonts/fontN.odttf</c>, automatically de-obfuscated.</summary>
     public IReadOnlyList<WordReadEmbeddedFont> EmbeddedFonts =>
-        _waveThree?.EmbeddedFonts ?? Array.Empty<WordReadEmbeddedFont>();
+        _companionParts?.EmbeddedFonts ?? Array.Empty<WordReadEmbeddedFont>();
 
     /// <summary>Gets inline Word Smart Tags (<c>w:smartTag</c>) found in the document body.</summary>
     public IReadOnlyList<WordReadSmartTag> SmartTags =>
-        _waveThree?.SmartTags ?? Array.Empty<WordReadSmartTag>();
+        _companionParts?.SmartTags ?? Array.Empty<WordReadSmartTag>();
 
     /// <summary>Gets Cover Page Properties parsed from Custom XML (<c>http://schemas.microsoft.com/office/2006/coverPageProps</c>), if present.</summary>
-    public WordReadCoverPageProperties? CoverPageProperties => _waveThree?.CoverPageProperties;
+    public WordReadCoverPageProperties? CoverPageProperties => _companionParts?.CoverPageProperties;
 
     /// <summary>Gets parsed SmartArt diagrams (<c>word/diagrams/*</c>) embedded in the document body.</summary>
     public IReadOnlyList<WordReadSmartArtDiagram> SmartArtDiagrams =>
-        _waveThree?.SmartArtDiagrams ?? Array.Empty<WordReadSmartArtDiagram>();
+        _companionParts?.SmartArtDiagrams ?? Array.Empty<WordReadSmartArtDiagram>();
 
     /// <summary>Gets parsed DrawingML charts (<c>word/charts/chartN.xml</c>) embedded in the document body.</summary>
     public IReadOnlyList<WordReadChart> Charts =>
-        _waveThree?.Charts ?? Array.Empty<WordReadChart>();
+        _companionParts?.Charts ?? Array.Empty<WordReadChart>();
 
     /// <summary>Gets parsed Office 2016+ Extended Charts (<c>word/charts/chartExN.xml</c>) embedded in the document body.</summary>
     public IReadOnlyList<WordReadExtendedChart> ExtendedCharts =>
-        _waveThree?.ExtendedCharts ?? Array.Empty<WordReadExtendedChart>();
+        _companionParts?.ExtendedCharts ?? Array.Empty<WordReadExtendedChart>();
 
     /// <summary>Gets raw OPC thumbnail image bytes (<c>docProps/thumbnail.*</c>), if present.</summary>
-    public byte[]? ThumbnailBytes => _waveThree?.ThumbnailBytes;
+    public byte[]? ThumbnailBytes => _companionParts?.ThumbnailBytes;
 
     /// <summary>Gets Word document variables parsed from <c>word/settings.xml</c> (<c>w:docVars/w:docVar</c>).</summary>
     public IReadOnlyDictionary<string, string> DocumentVariables =>
-        _waveThree?.DocumentVariables ?? EmptyStringMap;
+        _companionParts?.DocumentVariables ?? EmptyStringMap;
 
     /// <summary>Gets comprehensive document settings parsed from <c>word/settings.xml</c>, if present.</summary>
-    public WordReadDocumentSettings? DocumentSettings => _waveThree?.DocumentSettings;
+    public WordReadDocumentSettings? DocumentSettings => _companionParts?.DocumentSettings;
 
     /// <summary>Gets structured OMML equations (<c>m:oMathPara</c> / <c>m:oMath</c>) decoded to LaTeX and linear text.</summary>
     public IReadOnlyList<WordReadEquation> Equations =>
-        _waveThree?.Equations ?? Array.Empty<WordReadEquation>();
+        _companionParts?.Equations ?? Array.Empty<WordReadEquation>();
 
     /// <summary>Gets the document solid background color hex (<c>w:background/@w:color</c>), if present.</summary>
-    public string? BackgroundColorHex => _waveThree?.BackgroundColorHex;
+    public string? BackgroundColorHex => _companionParts?.BackgroundColorHex;
 
     /// <summary>Gets editable range permission start markers (<c>w:permStart</c>) found in the document body.</summary>
     public IReadOnlyList<WordReadEditableRange> EditableRanges =>
-        _waveThree?.EditableRanges ?? Array.Empty<WordReadEditableRange>();
+        _companionParts?.EditableRanges ?? Array.Empty<WordReadEditableRange>();
 }

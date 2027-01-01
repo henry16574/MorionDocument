@@ -26,7 +26,7 @@ internal static class FormulaMathFunctions
 {
     public static void Register(Dictionary<string, SpreadsheetFormulaEvaluator.FormulaFunction> map)
     {
-        // Note: SUM, ABS, ROUND, ROUNDDOWN, ROUNDUP are registered in Wave 1 core table; SUMIF is enhanced below.
+        // Note: SUM, ABS, ROUND, ROUNDDOWN, ROUNDUP are registered in core dispatch table; SUMIF is enhanced below.
         map["SIGN"] = static (c, s, a) => UnaryMath(c, s, a, static x => FormulaValue.FromNumber(Math.Sign(x)));
         map["MOD"] = FnMod;
         map["INT"] = static (c, s, a) => UnaryMath(c, s, a, static x => FormulaValue.FromNumber(Math.Floor(x)));

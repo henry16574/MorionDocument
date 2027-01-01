@@ -33,7 +33,7 @@ internal static partial class WordUtf8DocumentWriter
         ref int imageIndex)
     {
         if (WordExtendedParityXmlWriter.DocumentNeedsExtendedNamespaces(doc) ||
-            WordWaveThreeXmlWriter.DocumentNeedsWaveThreeRootNamespaces(doc))
+            WordCompanionPartsXmlWriter.DocumentNeedsCompanionRootNamespaces(doc))
         {
             w.WriteRaw("<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:mst=\"urn:schemas-microsoft-com:office:smarttags\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" mc:Ignorable=\"w14 w15 wps wpg mst cx\">"u8);
         }
@@ -161,7 +161,7 @@ internal static partial class WordUtf8DocumentWriter
                 case WordSmartArtBlock sab:
                 {
                     var tempBody = new XElement(W + "body");
-                    WordWaveThreeXmlWriter.AppendSmartArtBlock(tempBody, sab, ctx);
+                    WordCompanionPartsXmlWriter.AppendSmartArtBlock(tempBody, sab, ctx);
                     WriteFallbackElements(ref w, tempBody);
                     break;
                 }
@@ -169,7 +169,7 @@ internal static partial class WordUtf8DocumentWriter
                 case WordExtendedChartBlock ecb:
                 {
                     var tempBody = new XElement(W + "body");
-                    WordWaveThreeXmlWriter.AppendExtendedChartBlock(tempBody, ecb, ctx);
+                    WordCompanionPartsXmlWriter.AppendExtendedChartBlock(tempBody, ecb, ctx);
                     WriteFallbackElements(ref w, tempBody);
                     break;
                 }
@@ -405,7 +405,7 @@ internal static partial class WordUtf8DocumentWriter
             w.WriteRaw("<w:bidi/>"u8);
         }
 
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "snapToGrid"u8, p.SnapToGridValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "snapToGrid"u8, p.SnapToGridValue);
 
         if (p.SpaceBeforePt.HasValue || p.SpaceAfterPt.HasValue || p.LineSpacingMultiple.HasValue)
         {
@@ -707,7 +707,7 @@ internal static partial class WordUtf8DocumentWriter
         if (run.EmphasisMarkValue.HasValue)
         {
             w.WriteRaw("<w:em w:val=\""u8);
-            w.WriteTrustedUtf8String(WordWaveThreeXmlWriter.FormatEmphasisMark(run.EmphasisMarkValue.Value));
+            w.WriteTrustedUtf8String(WordCompanionPartsXmlWriter.FormatEmphasisMark(run.EmphasisMarkValue.Value));
             w.WriteRaw("\"/>"u8);
         }
 

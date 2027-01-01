@@ -48,9 +48,7 @@ public static partial class MorionSpreadsheet
         IEnumerable<byte[]> workbooks, WorkbookMergeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(workbooks);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(WorkbookMerger.Merge(workbooks, options));
+        return RunCpuWorkAsync(static s => WorkbookMerger.Merge(s.workbooks, s.options), (workbooks, options), cancellationToken);
     }
 
     /// <summary>Asynchronously merges multiple Excel workbook streams into a single <c>.xlsx</c> package.</summary>
@@ -150,10 +148,33 @@ public static partial class MorionSpreadsheet
         byte[] bytes, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<TResult>(cancellationToken)
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(static s => s.work(s.bytes, s.state), (bytes, work, state), cancellationToken)
             : Task.FromResult(work(bytes, state));
     }
+
+    private static Task<TResult> RunCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(work, state, cancellationToken)
+            : Task.FromResult(work(state));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task<TResult> OffloadCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken) =>
+        Task.Run(() => work(state), cancellationToken);
 
     private static async Task<TResult> ReadOfficeFileAndRunAsync<TState, TResult>(
         string path, Func<byte[], TState, TResult> work, TState state, CancellationToken cancellationToken)

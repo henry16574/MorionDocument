@@ -454,7 +454,7 @@ internal static partial class WordExtendedParityXmlWriter
             root.Add(fontEl);
         }
 
-        WordWaveThreeXmlWriter.EmitObfuscatedFontsIntoFontTable(root, ctx);
+        WordCompanionPartsXmlWriter.EmitObfuscatedFontsIntoFontTable(root, ctx);
 
         ctx.Package.AddXmlPart("word/fontTable.xml", new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root), FontTableContentType);
         ctx.Package.AddRelationship("word/document.xml", RelFontTable, "fontTable.xml");

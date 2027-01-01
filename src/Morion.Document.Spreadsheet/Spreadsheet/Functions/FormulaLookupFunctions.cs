@@ -593,7 +593,9 @@ internal static partial class FormulaLookupFunctions
         if (candidate.IsError || patternVal.IsError) return false;
         try
         {
-            return Regex.IsMatch(candidate.AsString(), patternVal.AsString(), RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
+            return FormulaTextRegexAndFormatFunctions
+                .GetOrCreateUserRegex(patternVal.AsString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                .IsMatch(candidate.AsString());
         }
         catch (ArgumentException)
         {

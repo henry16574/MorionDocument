@@ -8,7 +8,19 @@ internal static partial class FormulaExcelFormatEngine
 {
     private static string FormatNumber(double rawValue, string fmt, string? locale, bool prependMinus)
     {
-        if (TryFormatFraction(rawValue, fmt, prependMinus, out string fractionText))
+        string decSep = ".";
+        string groupSep = ",";
+        if (!string.IsNullOrEmpty(locale))
+        {
+            NumberFormatInfo? localeNfi = TryResolveExcelLocale(locale)?.NumberFormat;
+            if (localeNfi is not null)
+            {
+                if (!string.IsNullOrEmpty(localeNfi.NumberDecimalSeparator)) decSep = localeNfi.NumberDecimalSeparator;
+                if (!string.IsNullOrEmpty(localeNfi.NumberGroupSeparator)) groupSep = localeNfi.NumberGroupSeparator;
+            }
+        }
+
+        if (TryFormatFraction(rawValue, fmt, prependMinus, groupSep, out string fractionText))
             return fractionText;
 
         double absVal = Math.Abs(rawValue);
@@ -142,10 +154,11 @@ internal static partial class FormulaExcelFormatEngine
         var sb = new StringBuilder();
         if (prependMinus && rounded > 0.0 && hasAnyPlaceholder) sb.Append('-');
 
-        EmitIntegerPart(sb, intFmt, intDigits, intPlaceholders, hasThousands, emitOverflowWhenNoPlaceholders: fracPlaceholders > 0 || expIdx >= 0);
+        EmitIntegerPart(sb, intFmt, intDigits, intPlaceholders, hasThousands, groupSep, emitOverflowWhenNoPlaceholders: fracPlaceholders > 0 || expIdx >= 0);
         if (dotIdx >= 0 && (fracDigits.Length > 0 || fracZeros > 0 || fracFmt.Contains('?')))
         {
-            sb.Append('.');
+            if (decSep.Length == 1) sb.Append(decSep[0]);
+            else sb.Append(decSep);
             EmitFractionDecimalPart(sb, fracFmt, fracDigits);
         }
         else if (dotIdx >= 0)
@@ -184,11 +197,12 @@ internal static partial class FormulaExcelFormatEngine
         return total;
     }
 
-    private static void AppendDigitWithThousands(StringBuilder sb, string digits, int digitIndex, bool hasThousands)
+    private static void AppendDigitWithThousands(StringBuilder sb, string digits, int digitIndex, bool hasThousands, string groupSep)
     {
         if (hasThousands && digitIndex > 0 && (digits.Length - digitIndex) % 3 == 0)
         {
-            sb.Append(',');
+            if (groupSep.Length == 1) sb.Append(groupSep[0]);
+            else sb.Append(groupSep);
         }
         sb.Append(digits[digitIndex]);
     }
@@ -199,6 +213,7 @@ internal static partial class FormulaExcelFormatEngine
         string digits,
         int totalPlaceholders,
         bool hasThousands,
+        string groupSep,
         bool emitOverflowWhenNoPlaceholders)
     {
         bool inQuotes = false;
@@ -221,17 +236,17 @@ internal static partial class FormulaExcelFormatEngine
                     {
                         int overflowEnd = dLen - totalPlaceholders + 1;
                         for (int k = 0; k < overflowEnd; k++)
-                            AppendDigitWithThousands(sb, digits, k, hasThousands);
+                            AppendDigitWithThousands(sb, digits, k, hasThousands, groupSep);
                     }
                     else
                     {
-                        AppendDigitWithThousands(sb, digits, dLen - totalPlaceholders + pIdx, hasThousands);
+                        AppendDigitWithThousands(sb, digits, dLen - totalPlaceholders + pIdx, hasThousands, groupSep);
                     }
                 }
                 else
                 {
                     int dIdx = pIdx - (totalPlaceholders - dLen);
-                    if (dIdx >= 0) AppendDigitWithThousands(sb, digits, dIdx, hasThousands);
+                    if (dIdx >= 0) AppendDigitWithThousands(sb, digits, dIdx, hasThousands, groupSep);
                     else if (c == '0') sb.Append('0');
                     else if (c == '?') sb.Append(' ');
                 }
@@ -244,7 +259,7 @@ internal static partial class FormulaExcelFormatEngine
         if (totalPlaceholders == 0 && emitOverflowWhenNoPlaceholders && dLen > 0)
         {
             for (int k = 0; k < dLen; k++)
-                AppendDigitWithThousands(sb, digits, k, hasThousands);
+                AppendDigitWithThousands(sb, digits, k, hasThousands, groupSep);
         }
     }
 
@@ -272,7 +287,7 @@ internal static partial class FormulaExcelFormatEngine
         }
     }
 
-    private static bool TryFormatFraction(double rawValue, string fmt, bool prependMinus, out string formatted)
+    private static bool TryFormatFraction(double rawValue, string fmt, bool prependMinus, string groupSep, out string formatted)
     {
         formatted = string.Empty;
         int slashIdx = FindUnquotedChar(fmt, '/');
@@ -404,7 +419,7 @@ internal static partial class FormulaExcelFormatEngine
                 : ((whole == 0 && intZeros == 0)
                     ? (num == 0 ? "0" : string.Empty)
                     : whole.ToString(CultureInfo.InvariantCulture).PadLeft(intZeros, '0'));
-            EmitIntegerPart(sb, beforeNum, wholeStr, intPlaceholders, beforeNum.Contains(','), emitOverflowWhenNoPlaceholders: false);
+            EmitIntegerPart(sb, beforeNum, wholeStr, intPlaceholders, beforeNum.Contains(','), groupSep, emitOverflowWhenNoPlaceholders: false);
 
             if (num == 0)
             {

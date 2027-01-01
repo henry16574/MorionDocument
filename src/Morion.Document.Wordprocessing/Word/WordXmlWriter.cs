@@ -397,18 +397,18 @@ internal static class WordXmlWriter
         }
 
         if (p.SuppressAutoHyphensValue) pPr.Add(new XElement(W + "suppressAutoHyphens"));
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "kinsoku", p.KinsokuValue);
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "overflowPunct", p.OverflowPunctValue);
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "topLinePunct", p.TopLinePunctValue);
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "autoSpaceDE", p.AutoSpaceDEValue);
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "autoSpaceDN", p.AutoSpaceDNValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "kinsoku", p.KinsokuValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "overflowPunct", p.OverflowPunctValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "topLinePunct", p.TopLinePunctValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "autoSpaceDE", p.AutoSpaceDEValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "autoSpaceDN", p.AutoSpaceDNValue);
 
         if (p.IsRightToLeftValue)
         {
             pPr.Add(new XElement(W + "bidi"));
         }
 
-        WordWaveThreeXmlWriter.AddToggleElement(pPr, W + "snapToGrid", p.SnapToGridValue);
+        WordCompanionPartsXmlWriter.AddToggleElement(pPr, W + "snapToGrid", p.SnapToGridValue);
 
         if (p.SpaceBeforePt.HasValue || p.SpaceAfterPt.HasValue || p.LineSpacingMultiple.HasValue)
         {
@@ -451,7 +451,7 @@ internal static class WordXmlWriter
         if (p.VerticalTextAlignmentValue.HasValue)
         {
             pPr.Add(new XElement(W + "textAlignment",
-                new XAttribute(W + "val", WordWaveThreeXmlWriter.FormatVerticalTextAlignment(p.VerticalTextAlignmentValue.Value))));
+                new XAttribute(W + "val", WordCompanionPartsXmlWriter.FormatVerticalTextAlignment(p.VerticalTextAlignmentValue.Value))));
         }
 
         if (p.OutlineLevel.HasValue)
@@ -542,7 +542,7 @@ internal static class WordXmlWriter
         else if (run.IsSubscript) rPr.Add(new XElement(W + "vertAlign", new XAttribute(W + "val", "subscript")));
         if (run.IsRightToLeft) rPr.Add(new XElement(W + "rtl"));
         if (run.EmphasisMarkValue.HasValue)
-            rPr.Add(new XElement(W + "em", new XAttribute(W + "val", WordWaveThreeXmlWriter.FormatEmphasisMark(run.EmphasisMarkValue.Value))));
+            rPr.Add(new XElement(W + "em", new XAttribute(W + "val", WordCompanionPartsXmlWriter.FormatEmphasisMark(run.EmphasisMarkValue.Value))));
         if (!string.IsNullOrEmpty(run.LanguageLatin) || !string.IsNullOrEmpty(run.LanguageEastAsia) || !string.IsNullOrEmpty(run.LanguageBidi))
         {
             var langEl = new XElement(W + "lang");

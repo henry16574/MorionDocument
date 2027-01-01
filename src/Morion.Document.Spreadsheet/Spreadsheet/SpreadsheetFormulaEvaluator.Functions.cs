@@ -151,7 +151,13 @@ public static partial class SpreadsheetFormulaEvaluator
             return ApplyRoundScalar(vNum, vDig, mode);
         }
 
-        return BroadcastBinary(vNum, vDig, (nv, dv) => ApplyRoundScalar(nv, dv, mode), ctx.Options.MaxArrayElements);
+        Func<FormulaValue, FormulaValue, FormulaValue> roundOp = mode switch
+        {
+            1 => static (nv, dv) => ApplyRoundScalar(nv, dv, 1),
+            -1 => static (nv, dv) => ApplyRoundScalar(nv, dv, -1),
+            _ => static (nv, dv) => ApplyRoundScalar(nv, dv, 0)
+        };
+        return BroadcastBinary(vNum, vDig, roundOp, ctx.Options.MaxArrayElements);
     }
 
     private static FormulaValue ApplyRoundScalar(FormulaValue nv, FormulaValue dv, int mode)

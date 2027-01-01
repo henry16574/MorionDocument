@@ -334,13 +334,19 @@ internal static class OoxmlPresentationPdfExporter
             string eqLatex = string.Empty;
             if (shapeDescr?.StartsWith("morion-equation-latex:", StringComparison.Ordinal) == true)
             {
+                ReadOnlySpan<char> b64 = shapeDescr.AsSpan("morion-equation-latex:".Length);
+                int maxBytes = ((b64.Length + 3) / 4) * 3;
+                byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
                 try
                 {
-                    eqLatex = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(shapeDescr["morion-equation-latex:".Length..]));
+                    if (Convert.TryFromBase64Chars(b64, rented, out int written))
+                    {
+                        eqLatex = System.Text.Encoding.UTF8.GetString(rented, 0, written);
+                    }
                 }
-                catch
+                finally
                 {
-                    eqLatex = string.Empty;
+                    System.Buffers.ArrayPool<byte>.Shared.Return(rented);
                 }
             }
             if (string.IsNullOrWhiteSpace(eqLatex) && mathNode is not null)

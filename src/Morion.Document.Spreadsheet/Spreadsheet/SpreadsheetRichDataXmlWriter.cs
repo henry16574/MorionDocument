@@ -53,6 +53,11 @@ internal static class SpreadsheetRichDataXmlWriter
             return 0;
         }
 
+        if (store.WebImages.Count > 0 && store.Records.Count > 0 && store.Structures.Count > 0)
+        {
+            SyncWebImageAltTextToRecords(store);
+        }
+
         if (store.Structures.Count > 0)
         {
             pkg.AddXmlPart(PartRichValueStructure, BuildStructuresXml(store.Structures), CtRichValueStructure);
@@ -406,6 +411,70 @@ internal static class SpreadsheetRichDataXmlWriter
         }
 
         return new XDocument(new XDeclaration("1.0", "utf-8", "yes"), root);
+    }
+
+    private static void SyncWebImageAltTextToRecords(ExcelRichDataStoreOptions store)
+    {
+        int structCount = store.Structures.Count;
+        Span<int> idKeyIndices = structCount <= 32 ? stackalloc int[structCount] : new int[structCount];
+        Span<int> textKeyIndices = structCount <= 32 ? stackalloc int[structCount] : new int[structCount];
+        bool hasAnyLocalImageStruct = false;
+
+        for (int s = 0; s < structCount; s++)
+        {
+            idKeyIndices[s] = -1;
+            textKeyIndices[s] = -1;
+            ExcelRichValueStructureDefinition structDef = store.Structures[s];
+            if (!string.Equals(structDef.TypeName, "_localImage", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int idIdx = -1;
+            int txtIdx = -1;
+            for (int k = 0; k < structDef.Keys.Count; k++)
+            {
+                string keyName = structDef.Keys[k].Name;
+                if (string.Equals(keyName, "_rvRel:LocalImageIdentifier", StringComparison.Ordinal)) idIdx = k;
+                else if (string.Equals(keyName, "Text", StringComparison.Ordinal)) txtIdx = k;
+            }
+
+            if (idIdx >= 0)
+            {
+                idKeyIndices[s] = idIdx;
+                textKeyIndices[s] = txtIdx;
+                hasAnyLocalImageStruct = true;
+            }
+        }
+
+        if (!hasAnyLocalImageStruct)
+        {
+            return;
+        }
+
+        int webImageCount = store.WebImages.Count;
+        for (int recIdx = 0; recIdx < store.Records.Count; recIdx++)
+        {
+            ExcelRichValueRecord rec = store.Records[recIdx];
+            int sIdx = rec.StructureIndex;
+            if ((uint)sIdx >= (uint)structCount) continue;
+
+            int idKeyIdx = idKeyIndices[sIdx];
+            if (idKeyIdx < 0 || idKeyIdx >= rec.Values.Count) continue;
+            if (!int.TryParse(rec.Values[idKeyIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out int imgIdx)) continue;
+            if ((uint)imgIdx >= (uint)webImageCount) continue;
+
+            string? alt = store.WebImages[imgIdx].AltText;
+            if (!string.IsNullOrWhiteSpace(alt))
+            {
+                int textKeyIdx = textKeyIndices[sIdx];
+                if (textKeyIdx >= 0 && textKeyIdx < rec.Values.Count)
+                {
+                    rec.Values[textKeyIdx] = alt;
+                }
+                rec.FallbackValue = alt;
+            }
+        }
     }
 
     /// <summary>

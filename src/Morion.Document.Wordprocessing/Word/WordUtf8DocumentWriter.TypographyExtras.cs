@@ -11,11 +11,11 @@ internal static partial class WordUtf8DocumentWriter
             w.WriteRaw("<w:suppressAutoHyphens/>"u8);
         }
 
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "kinsoku"u8, p.KinsokuValue);
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "overflowPunct"u8, p.OverflowPunctValue);
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "topLinePunct"u8, p.TopLinePunctValue);
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "autoSpaceDE"u8, p.AutoSpaceDEValue);
-        WordWaveThreeXmlWriter.WriteToggleElementUtf8(ref w, "autoSpaceDN"u8, p.AutoSpaceDNValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "kinsoku"u8, p.KinsokuValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "overflowPunct"u8, p.OverflowPunctValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "topLinePunct"u8, p.TopLinePunctValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "autoSpaceDE"u8, p.AutoSpaceDEValue);
+        WordCompanionPartsXmlWriter.WriteToggleElementUtf8(ref w, "autoSpaceDN"u8, p.AutoSpaceDNValue);
     }
 
     private static void WriteParagraphAfterIndentPropsUtf8(ref PooledUtf8XmlWriter w, WordParagraphBuilder p)
@@ -36,7 +36,7 @@ internal static partial class WordUtf8DocumentWriter
         if (p.VerticalTextAlignmentValue.HasValue)
         {
             w.WriteRaw("<w:textAlignment w:val=\""u8);
-            w.WriteTrustedUtf8String(WordWaveThreeXmlWriter.FormatVerticalTextAlignment(p.VerticalTextAlignmentValue.Value));
+            w.WriteTrustedUtf8String(WordCompanionPartsXmlWriter.FormatVerticalTextAlignment(p.VerticalTextAlignmentValue.Value));
             w.WriteRaw("\"/>"u8);
         }
     }

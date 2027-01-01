@@ -550,8 +550,8 @@ public sealed class SlideCustomGeometryBuilder
     /// <summary>Draws an elliptical arc segment (<c>a:arcTo</c>) using degrees for start and sweep angles.</summary>
     public SlideCustomGeometryBuilder ArcTo(long widthRadius, long heightRadius, double startAngleDegrees, double swingAngleDegrees)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthRadius);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightRadius);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(widthRadius);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(heightRadius);
         PresentationTypographyHelper.ThrowIfNotFinite(startAngleDegrees);
         PresentationTypographyHelper.ThrowIfNotFinite(swingAngleDegrees);
         int stAng = (int)Math.Round(startAngleDegrees * 60000.0);

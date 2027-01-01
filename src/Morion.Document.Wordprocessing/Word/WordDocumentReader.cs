@@ -119,7 +119,7 @@ public static partial class WordDocumentReader
             : null;
         (List<WordReadHeaderFooter> headers, List<WordReadHeaderFooter> footers) =
             ParseHeadersAndFooters(xmlMap, body, docRels, styleHeadingLevels);
-        WordReadWaveThreeBundle waveThree = ParseWaveThreeParts(
+        WordReadCompanionBundle companionParts = ParseCompanionParts(
             archive, xmlMap, docXml, body, docRels, styleHeadingLevels, settingsXml, customXmlParts, readCtx);
 
         int totalParaChars = 0;
@@ -158,7 +158,7 @@ public static partial class WordDocumentReader
             readCtx.Fields, sections, readCtx.FormattingRevisions, allText,
             customProperties, extendedProperties, threadedComments, people, readCtx.Shapes,
             readCtx.LegacyFormFields, bibliographySources, mailMerge, fontTable, altChunks,
-            footnoteProps, endnoteProps, waveThree);
+            footnoteProps, endnoteProps, companionParts);
     }
 
     private static void ParseContainerChildren(

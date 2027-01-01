@@ -5,7 +5,7 @@ using System.Xml.Linq;
 
 namespace Morion.Document.Word;
 
-internal static partial class WordWaveThreeXmlWriter
+internal static partial class WordCompanionPartsXmlWriter
 {
     public static bool NeedsSettingsPart(WordBuildContext ctx)
     {

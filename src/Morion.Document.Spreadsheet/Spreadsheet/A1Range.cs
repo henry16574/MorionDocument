@@ -475,17 +475,98 @@ public readonly record struct A1Range : ISpanFormattable, ISpanParsable<A1Range>
     /// <inheritdoc />
     public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
     {
-        bool includeAbs = !format.Equals("R", StringComparison.OrdinalIgnoreCase);
-        bool includeSheet = !format.Equals("N", StringComparison.OrdinalIgnoreCase);
-        string formatted = ToA1String(includeAbs, includeSheet);
-        if (formatted.Length > destination.Length)
+        charsWritten = 0;
+        if (Start.Row < 1 || Start.Column < 1)
         {
-            charsWritten = 0;
-            return false;
+            return true;
         }
 
-        formatted.AsSpan().CopyTo(destination);
-        charsWritten = formatted.Length;
+        bool includeAbs = !format.Equals("R", StringComparison.OrdinalIgnoreCase);
+        bool includeSheet = !format.Equals("N", StringComparison.OrdinalIgnoreCase);
+        int pos = 0;
+
+        if (includeSheet && !string.IsNullOrEmpty(SheetName))
+        {
+            if (!A1Notation.TryWriteSheetPrefix(SheetName, EndSheetName, destination, out int prefixLen))
+            {
+                return false;
+            }
+
+            pos += prefixLen;
+        }
+
+        ReadOnlySpan<char> cellFormat = includeAbs ? "G" : "R";
+        switch (Kind)
+        {
+            case A1RangeKind.FullColumn:
+                if (includeAbs && Start.IsAbsoluteColumn)
+                {
+                    if (pos >= destination.Length) return false;
+                    destination[pos++] = '$';
+                }
+
+                if (!A1Notation.TryWriteColumnName(Start.Column, destination[pos..], out int c1Len)) return false;
+                pos += c1Len;
+
+                if (pos >= destination.Length) return false;
+                destination[pos++] = ':';
+
+                if (includeAbs && End.IsAbsoluteColumn)
+                {
+                    if (pos >= destination.Length) return false;
+                    destination[pos++] = '$';
+                }
+
+                if (!A1Notation.TryWriteColumnName(End.Column, destination[pos..], out int c2Len)) return false;
+                pos += c2Len;
+                break;
+
+            case A1RangeKind.FullRow:
+                if (includeAbs && Start.IsAbsoluteRow)
+                {
+                    if (pos >= destination.Length) return false;
+                    destination[pos++] = '$';
+                }
+
+                if (!Start.Row.TryFormat(destination[pos..], out int r1Len, default, CultureInfo.InvariantCulture)) return false;
+                pos += r1Len;
+
+                if (pos >= destination.Length) return false;
+                destination[pos++] = ':';
+
+                if (includeAbs && End.IsAbsoluteRow)
+                {
+                    if (pos >= destination.Length) return false;
+                    destination[pos++] = '$';
+                }
+
+                if (!End.Row.TryFormat(destination[pos..], out int r2Len, default, CultureInfo.InvariantCulture)) return false;
+                pos += r2Len;
+                break;
+
+            case A1RangeKind.Cell:
+                if (!Start.TryFormat(destination[pos..], out int singleLen, cellFormat, CultureInfo.InvariantCulture)) return false;
+                pos += singleLen;
+                break;
+
+            default:
+                if (!Start.TryFormat(destination[pos..], out int startLen, cellFormat, CultureInfo.InvariantCulture)) return false;
+                pos += startLen;
+
+                if (Start.Row != End.Row || Start.Column != End.Column ||
+                    (includeAbs && (Start.IsAbsoluteRow != End.IsAbsoluteRow || Start.IsAbsoluteColumn != End.IsAbsoluteColumn)))
+                {
+                    if (pos >= destination.Length) return false;
+                    destination[pos++] = ':';
+
+                    if (!End.TryFormat(destination[pos..], out int endLen, cellFormat, CultureInfo.InvariantCulture)) return false;
+                    pos += endLen;
+                }
+
+                break;
+        }
+
+        charsWritten = pos;
         return true;
     }
 

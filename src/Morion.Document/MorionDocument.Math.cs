@@ -76,9 +76,7 @@ public static partial class MorionDocument
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(equations);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfEquationOverlayWriter.Apply(pdfBytes, equations, options));
+        return RunCpuWorkAsync(static s => PdfEquationOverlayWriter.Apply(s.pdfBytes, s.equations, s.options), (pdfBytes, equations, options), cancellationToken);
     }
 
     /// <summary>

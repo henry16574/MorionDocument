@@ -94,7 +94,7 @@ public static partial class WorkbookReader
         }
 
         long pos = stream.Position;
-        Span<byte> header = stackalloc byte[8192];
+        Span<byte> header = stackalloc byte[4096];
         int headerLen = 0;
         while (headerLen < header.Length)
         {
