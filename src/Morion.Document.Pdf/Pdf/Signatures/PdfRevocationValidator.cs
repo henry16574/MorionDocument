@@ -294,6 +294,8 @@ internal static class PdfRevocationValidator
             }
 
             bool matchedGood = false;
+            DateTime? signerNotBeforeUtc = signerCertificate?.NotBefore.ToUniversalTime();
+            DateTime? minOcspThisUpdateUtc = signerNotBeforeUtc?.AddMinutes(-5);
             foreach (OcspSingleEntry entry in entries)
             {
                 if (entry.Serial != targetSerial)
@@ -301,6 +303,24 @@ internal static class PdfRevocationValidator
 
                 if (signerIssuerCert is not null && !MatchesOcspCertIdIssuer(entry, signerIssuerCert, diagnostics))
                     continue;
+
+                if (entry.NextUpdateUtc.HasValue && entry.NextUpdateUtc.Value < entry.ThisUpdateUtc)
+                {
+                    diagnostics?.Add($"OCSP response for serial {targetSerial:X} has an invalid validity interval (nextUpdate {entry.NextUpdateUtc.Value:O} < thisUpdate {entry.ThisUpdateUtc:O}).");
+                    continue;
+                }
+
+                if (minOcspThisUpdateUtc.HasValue && entry.ThisUpdateUtc < minOcspThisUpdateUtc.Value)
+                {
+                    diagnostics?.Add($"OCSP response for serial {targetSerial:X} predates certificate issuance (thisUpdate {entry.ThisUpdateUtc:O} < notBefore {signerNotBeforeUtc!.Value:O}).");
+                    continue;
+                }
+
+                if (!hasVerifiedTimestamp && validationTimeUtc < entry.ThisUpdateUtc.AddMinutes(-5))
+                {
+                    diagnostics?.Add($"OCSP response for serial {targetSerial:X} is not yet valid at verification time {validationTimeUtc:O} (thisUpdate {entry.ThisUpdateUtc:O}).");
+                    continue;
+                }
 
                 if (entry.NextUpdateUtc.HasValue && validationTimeUtc > entry.NextUpdateUtc.Value)
                 {
@@ -428,6 +448,18 @@ internal static class PdfRevocationValidator
                 diagnostics?.Add(matchedAnyIssuer
                     ? "X.509 CRL cryptographic signature, cRLSign KeyUsage, or trusted chain verification FAILED against matching issuer certificate(s)."
                     : "No trusted candidate issuer certificate matched the X.509 CRL issuer Distinguished Name.");
+                return PdfRevocationStatus.NotDetermined;
+            }
+
+            if (nextUpdate.HasValue && nextUpdate.Value < thisUpdate)
+            {
+                diagnostics?.Add($"X.509 CRL has an invalid validity interval (nextUpdate {nextUpdate.Value:O} < thisUpdate {thisUpdate:O}).");
+                return PdfRevocationStatus.NotDetermined;
+            }
+
+            if (!hasVerifiedTimestamp && evalTime < thisUpdate.AddMinutes(-5))
+            {
+                diagnostics?.Add($"X.509 CRL is not yet valid at verification time {evalTime:O} (thisUpdate {thisUpdate:O}).");
                 return PdfRevocationStatus.NotDetermined;
             }
 

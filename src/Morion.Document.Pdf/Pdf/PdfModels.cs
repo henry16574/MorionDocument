@@ -54,8 +54,30 @@ public enum PdfWritingDirection
 }
 
 /// <summary>Immutable page dimensions in PDF points (1 inch = 72 pt).</summary>
-public readonly record struct PdfPageSize(double WidthPt, double HeightPt)
+public readonly record struct PdfPageSize
 {
+    /// <summary>Gets the page width in PDF points.</summary>
+    public double WidthPt { get; init; }
+
+    /// <summary>Gets the page height in PDF points.</summary>
+    public double HeightPt { get; init; }
+
+    /// <summary>Initializes a new <see cref="PdfPageSize"/> with finite positive point dimensions.</summary>
+    public PdfPageSize(double WidthPt, double HeightPt)
+    {
+        DocumentNumericGuard.ThrowIfNegativeOrZero(WidthPt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(HeightPt);
+        this.WidthPt = WidthPt;
+        this.HeightPt = HeightPt;
+    }
+
+    /// <summary>Deconstructs page dimensions in PDF points.</summary>
+    public void Deconstruct(out double WidthPt, out double HeightPt)
+    {
+        WidthPt = this.WidthPt;
+        HeightPt = this.HeightPt;
+    }
+
     /// <summary>Gets or sets the a4.</summary>
     public static PdfPageSize A4 => new(595.28, 841.89);
     /// <summary>Gets or sets the a4 portrait.</summary>
@@ -76,8 +98,8 @@ public readonly record struct PdfPageSize(double WidthPt, double HeightPt)
     /// <summary>Performs the from inches operation.</summary>
     public static PdfPageSize FromInches(double widthInches, double heightInches)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthInches);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInches);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(widthInches);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(heightInches);
         return new PdfPageSize(widthInches * 72.0, heightInches * 72.0);
     }
 
@@ -114,10 +136,10 @@ public sealed class PdfMargins
     /// <summary>Performs the set operation.</summary>
     public PdfMargins Set(double topPt, double rightPt, double bottomPt, double leftPt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(topPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(rightPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(bottomPt);
-        ArgumentOutOfRangeException.ThrowIfNegative(leftPt);
+        DocumentNumericGuard.ThrowIfNegative(topPt);
+        DocumentNumericGuard.ThrowIfNegative(rightPt);
+        DocumentNumericGuard.ThrowIfNegative(bottomPt);
+        DocumentNumericGuard.ThrowIfNegative(leftPt);
         TopPt = topPt; RightPt = rightPt; BottomPt = bottomPt; LeftPt = leftPt;
         return this;
     }
@@ -213,7 +235,7 @@ public sealed class PdfParagraphBlock
         return this;
     }
     /// <summary>Performs the font size operation.</summary>
-    public PdfParagraphBlock FontSize(double pt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt); FontSizePt = pt; return this; }
+    public PdfParagraphBlock FontSize(double pt) { DocumentNumericGuard.ThrowIfNegativeOrZero(pt); FontSizePt = pt; return this; }
     /// <summary>Performs the bold operation.</summary>
     public PdfParagraphBlock Bold(bool bold = true) { IsBold = bold; return this; }
     /// <summary>Performs the monospace operation.</summary>
@@ -225,11 +247,11 @@ public sealed class PdfParagraphBlock
     /// <summary>Performs the right to left operation.</summary>
     public PdfParagraphBlock RightToLeft(bool rightToLeft = true) { IsRightToLeft = rightToLeft; return this; }
     /// <summary>Performs the space before operation.</summary>
-    public PdfParagraphBlock SpaceBefore(double pt) { ArgumentOutOfRangeException.ThrowIfNegative(pt); SpaceBeforePt = pt; return this; }
+    public PdfParagraphBlock SpaceBefore(double pt) { DocumentNumericGuard.ThrowIfNegative(pt); SpaceBeforePt = pt; return this; }
     /// <summary>Performs the space after operation.</summary>
-    public PdfParagraphBlock SpaceAfter(double pt) { ArgumentOutOfRangeException.ThrowIfNegative(pt); SpaceAfterPt = pt; return this; }
+    public PdfParagraphBlock SpaceAfter(double pt) { DocumentNumericGuard.ThrowIfNegative(pt); SpaceAfterPt = pt; return this; }
     /// <summary>Performs the line height operation.</summary>
-    public PdfParagraphBlock LineHeight(double multiplier) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(multiplier); LineHeightMultiplier = multiplier; return this; }
+    public PdfParagraphBlock LineHeight(double multiplier) { DocumentNumericGuard.ThrowIfNegativeOrZero(multiplier); LineHeightMultiplier = multiplier; return this; }
     /// <summary>Performs the indent operation.</summary>
     public PdfParagraphBlock Indent(double leftPt = 0.0, double rightPt = 0.0, double firstLinePt = 0.0)
     {
@@ -390,7 +412,7 @@ public sealed class PdfPageBuilder
     public PdfPageBuilder AddBulletList(IEnumerable<string> items, double fontSizePt = 10.5)
     {
         ArgumentNullException.ThrowIfNull(items);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fontSizePt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(fontSizePt);
         var list = new List<string>();
         foreach (string item in items) list.Add(item ?? string.Empty);
         if (list.Count > 0) Blocks.Add(new PdfBulletListBlock(list, fontSizePt));
@@ -479,8 +501,8 @@ public sealed class PdfPageBuilder
     public PdfPageBuilder AddChart(ChartBuilder chart, double widthPt = 460.0, double heightPt = 230.0)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(widthPt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(heightPt);
         if (Theme is not null && !chart.HasExplicitPalette) chart.WithTheme(Theme);
         Blocks.Add(new PdfChartBlock(chart, widthPt, heightPt));
         return this;
@@ -489,14 +511,14 @@ public sealed class PdfPageBuilder
     /// <summary>Performs the add horizontal rule operation.</summary>
     public PdfPageBuilder AddHorizontalRule(string? colorHex = null, double thicknessPt = 0.75)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thicknessPt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(thicknessPt);
         string fallback = Theme?.Colors.StrokeSubtle ?? DocumentFluentPalette.StrokeSubtle;
         Blocks.Add(new PdfHorizontalRuleBlock(string.IsNullOrWhiteSpace(colorHex) ? fallback : DocumentColor.NormalizeHex(colorHex), thicknessPt));
         return this;
     }
 
     /// <summary>Performs the add spacer operation.</summary>
-    public PdfPageBuilder AddSpacer(double heightPt = 10.0) { ArgumentOutOfRangeException.ThrowIfNegative(heightPt); Blocks.Add(new PdfSpacerBlock(heightPt)); return this; }
+    public PdfPageBuilder AddSpacer(double heightPt = 10.0) { DocumentNumericGuard.ThrowIfNegative(heightPt); Blocks.Add(new PdfSpacerBlock(heightPt)); return this; }
     /// <summary>Performs the add page break operation.</summary>
     public PdfPageBuilder AddPageBreak() { Blocks.Add(new PdfPageBreakBlock()); return this; }
 

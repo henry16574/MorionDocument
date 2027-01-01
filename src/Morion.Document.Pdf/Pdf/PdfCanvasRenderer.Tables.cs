@@ -247,16 +247,20 @@ internal static partial class PdfCanvasRenderer
                 double fs = cell.FontSizePtValue ?? (row.IsHeader ? 9.5 : 9.0);
                 bool bold = cell.IsBold ?? row.IsHeader;
                 string textHex = cell.TextColorHex ?? (row.IsHeader && table.Preset == WordTablePreset.HeaderAccent ? DocumentFluentPalette.TextOnBrand : DocumentFluentPalette.TextPrimary);
-                double padX = cell.PadLeftPt ?? 5.0;
-                double innerW = Math.Max(10.0, cellW - padX * 2.0);
+                double padL = Math.Max(0.0, cell.PadLeftPt ?? 5.0);
+                double padR = Math.Max(0.0, cell.PadRightPt ?? 5.0);
+                double padT = Math.Max(0.0, cell.PadTopPt ?? 4.0);
+                double padB = Math.Max(0.0, cell.PadBottomPt ?? 4.0);
+                double innerW = Math.Max(10.0, cellW - padL - padR);
                 List<string> lines = PdfWriterEngine.WrapText(ExtractCellText(cell), innerW, fs, bold ? PdfFontFamily.Bold : PdfFontFamily.Sans);
                 double lh = fs * 1.25;
                 double textBlockH = lines.Count * lh;
+                double availInnerH = Math.Max(0.0, cellH - padT - padB);
                 double ty = cell.VAlignment switch
                 {
-                    VerticalAlignment.Top => curY + (cell.PadTopPt ?? 4.0),
-                    VerticalAlignment.Bottom => curY + Math.Max(4.0, cellH - textBlockH - (cell.PadBottomPt ?? 4.0)),
-                    _ => curY + Math.Max(4.0, (cellH - textBlockH) * 0.5)
+                    VerticalAlignment.Top => curY + padT,
+                    VerticalAlignment.Bottom => curY + Math.Max(padT, cellH - textBlockH - padB),
+                    _ => curY + padT + Math.Max(0.0, (availInnerH - textBlockH) * 0.5)
                 };
 
                 for (int li = 0; li < lines.Count; li++)
@@ -264,7 +268,7 @@ internal static partial class PdfCanvasRenderer
                     double lineBaseY = ty + li * lh + fs * 0.85;
                     if (lineBaseY > curY + cellH + 1.0) break;
                     PdfWriterEngine.DrawAlignedLineTopDown(
-                        c.Stream, c.HeightPt, lines[li], curX + padX, innerW, lineBaseY,
+                        c.Stream, c.HeightPt, lines[li], curX + padL, innerW, lineBaseY,
                         fs, bold ? PdfFontFamily.Bold : PdfFontFamily.Sans, textHex, cell.Alignment ?? TextAlignment.Left);
                 }
                 if (emitStruct) PdfStructureTreeBuilder.EndMarkedContent(c.Stream);
@@ -365,13 +369,17 @@ internal static partial class PdfCanvasRenderer
 
             double fs = cell.FontSizePtValue ?? (row.IsHeader ? 9.5 : 9.0);
             bool bold = cell.IsBold ?? row.IsHeader;
+            double padL = Math.Max(0.0, cell.PadLeftPt ?? 5.0);
+            double padR = Math.Max(0.0, cell.PadRightPt ?? 5.0);
+            double padT = Math.Max(0.0, cell.PadTopPt ?? 4.0);
+            double padB = Math.Max(0.0, cell.PadBottomPt ?? 4.0);
             List<string> lines = PdfWriterEngine.WrapText(
                 ExtractCellText(cell),
-                Math.Max(10.0, cellW - (cell.PadLeftPt ?? 5.0) * 2.0),
+                Math.Max(10.0, cellW - padL - padR),
                 fs,
                 bold ? PdfFontFamily.Bold : PdfFontFamily.Sans);
 
-            double needed = lines.Count * (fs * 1.25) + 8.0;
+            double needed = lines.Count * (fs * 1.25) + padT + padB;
             if (item.RowSpan > 1) needed /= item.RowSpan;
             maxH = Math.Max(maxH, needed);
         }

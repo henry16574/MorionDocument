@@ -516,75 +516,75 @@ internal sealed partial class PdfTokenizer
         Span<byte> scratch = stackalloc byte[256];
         int written = 0;
         int parenDepth = 1;
-
-        while (_pos < dataLen && parenDepth > 0)
-        {
-            if (written >= scratch.Length)
-            {
-                byte[] next = ArrayPool<byte>.Shared.Rent(scratch.Length * 2);
-                scratch[..written].CopyTo(next);
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-                rented = next;
-                scratch = rented;
-            }
-
-            byte b = _data[_pos++];
-            if (b == (byte)'\\')
-            {
-                if (_pos >= dataLen) break;
-                byte esc = _data[_pos++];
-                switch (esc)
-                {
-                    case (byte)'n': scratch[written++] = (byte)'\n'; break;
-                    case (byte)'r': scratch[written++] = (byte)'\r'; break;
-                    case (byte)'t': scratch[written++] = (byte)'\t'; break;
-                    case (byte)'b': scratch[written++] = (byte)'\b'; break;
-                    case (byte)'f': scratch[written++] = (byte)'\f'; break;
-                    case (byte)'(': scratch[written++] = (byte)'('; break;
-                    case (byte)')': scratch[written++] = (byte)')'; break;
-                    case (byte)'\\': scratch[written++] = (byte)'\\'; break;
-                    case (byte)'\r':
-                        if (_pos < dataLen && _data[_pos] == (byte)'\n') _pos++;
-                        break;
-                    case (byte)'\n':
-                        break;
-                    case >= (byte)'0' and <= (byte)'7':
-                        int oct = esc - (byte)'0';
-                        for (int k = 0; k < 2 && _pos < dataLen && _data[_pos] is >= (byte)'0' and <= (byte)'7'; k++)
-                            oct = (oct << 3) | (_data[_pos++] - (byte)'0');
-                        scratch[written++] = (byte)(oct & 0xFF);
-                        break;
-                    default:
-                        scratch[written++] = esc;
-                        break;
-                }
-                continue;
-            }
-
-            if (b == (byte)'(')
-            {
-                parenDepth++;
-                scratch[written++] = b;
-            }
-            else if (b == (byte)')')
-            {
-                parenDepth--;
-                if (parenDepth > 0) scratch[written++] = b;
-            }
-            else if (b == (byte)'\r')
-            {
-                if (_pos < dataLen && _data[_pos] == (byte)'\n') _pos++;
-                scratch[written++] = (byte)'\n';
-            }
-            else
-            {
-                scratch[written++] = b;
-            }
-        }
-
         byte[] raw;
+
         try
         {
+            while (_pos < dataLen && parenDepth > 0)
+            {
+                if (written >= scratch.Length)
+                {
+                    byte[] next = ArrayPool<byte>.Shared.Rent(scratch.Length * 2);
+                    scratch[..written].CopyTo(next);
+                    if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+                    rented = next;
+                    scratch = rented;
+                }
+
+                byte b = _data[_pos++];
+                if (b == (byte)'\\')
+                {
+                    if (_pos >= dataLen) break;
+                    byte esc = _data[_pos++];
+                    switch (esc)
+                    {
+                        case (byte)'n': scratch[written++] = (byte)'\n'; break;
+                        case (byte)'r': scratch[written++] = (byte)'\r'; break;
+                        case (byte)'t': scratch[written++] = (byte)'\t'; break;
+                        case (byte)'b': scratch[written++] = (byte)'\b'; break;
+                        case (byte)'f': scratch[written++] = (byte)'\f'; break;
+                        case (byte)'(': scratch[written++] = (byte)'('; break;
+                        case (byte)')': scratch[written++] = (byte)')'; break;
+                        case (byte)'\\': scratch[written++] = (byte)'\\'; break;
+                        case (byte)'\r':
+                            if (_pos < dataLen && _data[_pos] == (byte)'\n') _pos++;
+                            break;
+                        case (byte)'\n':
+                            break;
+                        case >= (byte)'0' and <= (byte)'7':
+                            int oct = esc - (byte)'0';
+                            for (int k = 0; k < 2 && _pos < dataLen && _data[_pos] is >= (byte)'0' and <= (byte)'7'; k++)
+                                oct = (oct << 3) | (_data[_pos++] - (byte)'0');
+                            scratch[written++] = (byte)(oct & 0xFF);
+                            break;
+                        default:
+                            scratch[written++] = esc;
+                            break;
+                    }
+                    continue;
+                }
+
+                if (b == (byte)'(')
+                {
+                    parenDepth++;
+                    scratch[written++] = b;
+                }
+                else if (b == (byte)')')
+                {
+                    parenDepth--;
+                    if (parenDepth > 0) scratch[written++] = b;
+                }
+                else if (b == (byte)'\r')
+                {
+                    if (_pos < dataLen && _data[_pos] == (byte)'\n') _pos++;
+                    scratch[written++] = (byte)'\n';
+                }
+                else
+                {
+                    scratch[written++] = b;
+                }
+            }
+
             raw = written > 0 ? scratch[..written].ToArray() : [];
         }
         finally

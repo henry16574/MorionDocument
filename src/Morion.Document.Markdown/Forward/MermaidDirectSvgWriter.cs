@@ -146,17 +146,16 @@ internal static partial class MermaidDirectSvgWriter
             try
             {
                 AppendSvg(sb, layout, useCssVariables: false);
-                string result = sb.ToString();
-                if (sb.Capacity > 131_072)
-                {
-                    sb.Clear();
-                    sb.Capacity = 8192;
-                }
-
-                return result;
+                return sb.ToString();
             }
             finally
             {
+                sb.Clear();
+                if (sb.Capacity > 131_072)
+                {
+                    sb.Capacity = 8192;
+                }
+
                 t_svgScratchInUse = false;
             }
         }
@@ -176,17 +175,16 @@ internal static partial class MermaidDirectSvgWriter
             try
             {
                 AppendSvg(sb, layout, useCssVariables: false);
-                byte[] utf8 = EncodeBuilderToUtf8(sb);
-                if (sb.Capacity > 131_072)
-                {
-                    sb.Clear();
-                    sb.Capacity = 8192;
-                }
-
-                return utf8;
+                return EncodeBuilderToUtf8(sb);
             }
             finally
             {
+                sb.Clear();
+                if (sb.Capacity > 131_072)
+                {
+                    sb.Capacity = 8192;
+                }
+
                 t_svgScratchInUse = false;
             }
         }

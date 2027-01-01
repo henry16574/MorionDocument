@@ -58,6 +58,9 @@ public enum DocumentCSharpSourceKind
 /// </summary>
 public sealed class DocumentCSharpExportOptions
 {
+    private static readonly System.Buffers.SearchValues<char> s_invalidAssetDirChars =
+        System.Buffers.SearchValues.Create([.. Path.GetInvalidPathChars(), ':', '\0']);
+
     /// <summary>Gets or sets the generated C# output structure (default <see cref="DocumentCSharpCodeStyle.CompleteClass"/>).</summary>
     public DocumentCSharpCodeStyle CodeStyle { get; set; } = DocumentCSharpCodeStyle.CompleteClass;
 
@@ -149,11 +152,13 @@ public sealed class DocumentCSharpExportOptions
                 return false;
             }
 
-            string trimmedDir = AssetsDirectoryName.Trim();
-            if (Path.IsPathRooted(trimmedDir) ||
-                trimmedDir.Contains("..", StringComparison.Ordinal))
+            ReadOnlySpan<char> trimmedDir = AssetsDirectoryName.AsSpan().Trim();
+            if (trimmedDir.SequenceEqual(".") ||
+                Path.IsPathRooted(trimmedDir) ||
+                trimmedDir.Contains("..", StringComparison.Ordinal) ||
+                trimmedDir.ContainsAny(s_invalidAssetDirChars))
             {
-                violation = "AssetsDirectoryName must be a safe relative directory path without '..'.";
+                violation = "AssetsDirectoryName must be a safe relative directory path without '..', drive colons, or invalid characters.";
                 return false;
             }
         }
@@ -241,11 +246,26 @@ public sealed class DocumentCSharpExportResult
 
         foreach (DocumentCSharpAsset asset in Assets)
         {
-            string normalizedRel = asset.RelativePath.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
-            string fullAssetPath = Path.GetFullPath(Path.Combine(baseDir, normalizedRel));
-            if (!fullAssetPath.StartsWith(fullBaseWithSep, StringComparison.OrdinalIgnoreCase))
+            if (asset is null ||
+                string.IsNullOrWhiteSpace(asset.RelativePath) ||
+                asset.RelativePath.Contains("..", StringComparison.Ordinal) ||
+                asset.RelativePath.IndexOfAny([':', '\0']) >= 0 ||
+                Path.IsPathRooted(asset.RelativePath))
+            {
+                throw new InvalidOperationException($"Companion asset path '{asset?.RelativePath}' is invalid or escapes output directory.");
+            }
+
+            string normalizedRel = asset.RelativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            if (string.IsNullOrWhiteSpace(normalizedRel) || Path.IsPathRooted(normalizedRel))
             {
                 throw new InvalidOperationException($"Companion asset path '{asset.RelativePath}' escapes output directory.");
+            }
+
+            string fullAssetPath = Path.GetFullPath(Path.Combine(baseDir, normalizedRel));
+            if (!fullAssetPath.StartsWith(fullBaseWithSep, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fullAssetPath, fullCsPath, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Companion asset path '{asset.RelativePath}' escapes output directory or collides with C# output file.");
             }
 
             string? assetDir = Path.GetDirectoryName(fullAssetPath);
@@ -254,7 +274,7 @@ public sealed class DocumentCSharpExportResult
                 Directory.CreateDirectory(assetDir);
             }
 
-            File.WriteAllBytes(fullAssetPath, asset.Bytes);
+            File.WriteAllBytes(fullAssetPath, asset.Bytes ?? []);
             writtenAssets.Add(fullAssetPath);
         }
 

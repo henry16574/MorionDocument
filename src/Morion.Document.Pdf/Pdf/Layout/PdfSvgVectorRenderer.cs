@@ -70,7 +70,15 @@ internal static partial class PdfSvgVectorRenderer
         Func<string, string>? registerShading = null,
         PdfFontFamilyRegistry? fontRegistry = null)
     {
-        if (string.IsNullOrWhiteSpace(svgXml) || widthPt <= 0.0 || heightPt <= 0.0) return;
+        if (string.IsNullOrWhiteSpace(svgXml) ||
+            !double.IsFinite(pageHeightPt) ||
+            !double.IsFinite(xPt) ||
+            !double.IsFinite(yTopPt) ||
+            !double.IsFinite(widthPt) || !(widthPt > 0.0) ||
+            !double.IsFinite(heightPt) || !(heightPt > 0.0))
+        {
+            return;
+        }
 
         XDocument doc;
         try
@@ -78,7 +86,7 @@ internal static partial class PdfSvgVectorRenderer
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes(svgXml), writable: false);
             doc = OoxmlXmlSecurity.LoadSecureXDocument(ms);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             return;
         }
@@ -87,7 +95,12 @@ internal static partial class PdfSvgVectorRenderer
         if (root is null) return;
 
         (double vbX, double vbY, double vbW, double vbH) = ReadViewBox(root, widthPt, heightPt);
-        if (vbW <= 0.0 || vbH <= 0.0) return;
+        if (!double.IsFinite(vbX) || !double.IsFinite(vbY) ||
+            !double.IsFinite(vbW) || !(vbW > 0.0) ||
+            !double.IsFinite(vbH) || !(vbH > 0.0))
+        {
+            return;
+        }
 
         double scaleX = widthPt / vbW;
         double scaleY = heightPt / vbH;

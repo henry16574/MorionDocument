@@ -199,6 +199,8 @@ public sealed class PdfRasterizationOptions
     public (int WidthPx, int HeightPx, double Scale) ComputeTargetPixelSize(double pageWidthPt, double pageHeightPt)
     {
         Validate(paramName: null);
+        DocumentNumericGuard.ThrowIfNotFinite(pageWidthPt);
+        DocumentNumericGuard.ThrowIfNotFinite(pageHeightPt);
 
         double safeW = Math.Max(1.0, pageWidthPt);
         double safeH = Math.Max(1.0, pageHeightPt);

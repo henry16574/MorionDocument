@@ -163,7 +163,7 @@ public sealed class PdfFormFieldBuilder
     /// <summary>Performs the max length operation.</summary>
     public PdfFormFieldBuilder MaxLength(int maxLength) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength); MaxLengthValue = maxLength; return this; }
     /// <summary>Performs the font size operation.</summary>
-    public PdfFormFieldBuilder FontSize(double pt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt); FontSizePtValue = pt; return this; }
+    public PdfFormFieldBuilder FontSize(double pt) { DocumentNumericGuard.ThrowIfNegativeOrZero(pt); FontSizePtValue = pt; return this; }
     /// <summary>Performs the tooltip operation.</summary>
     public PdfFormFieldBuilder Tooltip(string? tooltip) { TooltipText = tooltip; return this; }
     /// <summary>Performs the on state operation.</summary>
@@ -177,11 +177,11 @@ public sealed class PdfFormFieldBuilder
     /// <summary>Performs the label operation.</summary>
     public PdfFormFieldBuilder Label(string? label) { LabelText = label; return this; }
     /// <summary>Performs the field width operation.</summary>
-    public PdfFormFieldBuilder FieldWidth(double widthPt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt); FieldWidthPtOverride = widthPt; return this; }
+    public PdfFormFieldBuilder FieldWidth(double widthPt) { DocumentNumericGuard.ThrowIfNegativeOrZero(widthPt); FieldWidthPtOverride = widthPt; return this; }
     /// <summary>Performs the field height operation.</summary>
-    public PdfFormFieldBuilder FieldHeight(double heightPt) { ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPt); FieldHeightPtOverride = heightPt; return this; }
+    public PdfFormFieldBuilder FieldHeight(double heightPt) { DocumentNumericGuard.ThrowIfNegativeOrZero(heightPt); FieldHeightPtOverride = heightPt; return this; }
     /// <summary>Performs the label width operation.</summary>
-    public PdfFormFieldBuilder LabelWidth(double widthPt) { ArgumentOutOfRangeException.ThrowIfNegative(widthPt); LabelWidthPtValue = widthPt; return this; }
+    public PdfFormFieldBuilder LabelWidth(double widthPt) { DocumentNumericGuard.ThrowIfNegative(widthPt); LabelWidthPtValue = widthPt; return this; }
 
     internal PdfFormFieldDefinition Build(
         string name,

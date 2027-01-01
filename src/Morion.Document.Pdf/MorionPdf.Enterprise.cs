@@ -118,9 +118,7 @@ public static partial class MorionPdf
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(certificate);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfSignatureVerifier.SignWithCertificate(pdfBytes, certificate, options));
+        return RunCpuWorkAsync(static s => PdfSignatureVerifier.SignWithCertificate(s.pdfBytes, s.certificate, s.options), (pdfBytes, certificate, options), cancellationToken);
     }
 
     /// <summary>Asynchronously signs a PDF file on disk using an X.509 certificate.</summary>
@@ -154,9 +152,7 @@ public static partial class MorionPdf
         byte[] pdfBytes, PdfSignatureVerificationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<PdfDocumentSignatureVerificationReport>(cancellationToken)
-            : Task.FromResult(PdfSignatureVerifier.Verify(pdfBytes, options));
+        return RunCpuWorkAsync(static s => PdfSignatureVerifier.Verify(s.pdfBytes, s.options), (pdfBytes, options), cancellationToken);
     }
 
     /// <summary>Asynchronously verifies all digital signatures in a PDF file on disk.</summary>

@@ -467,7 +467,7 @@ internal static class TrueTypeFontParser
         ushort stringOffset = BinaryPrimitives.ReadUInt16BigEndian(nameTbl.Slice(4, 2));
         string? rawName = null;
 
-        for (int i = 0; i < count && 6 + i * 12 + 12 <= nameTbl.Length; i++)
+        for (int i = 0; i < count && i <= (nameTbl.Length - 18) / 12; i++)
         {
             int off = 6 + i * 12;
             ushort platformId = BinaryPrimitives.ReadUInt16BigEndian(nameTbl.Slice(off, 2));
@@ -475,7 +475,7 @@ internal static class TrueTypeFontParser
 
             ushort len = BinaryPrimitives.ReadUInt16BigEndian(nameTbl.Slice(off + 8, 2));
             int start = stringOffset + BinaryPrimitives.ReadUInt16BigEndian(nameTbl.Slice(off + 10, 2));
-            if (start < 0 || start + len > nameTbl.Length) continue;
+            if ((uint)start > (uint)nameTbl.Length || len > nameTbl.Length - start) continue;
 
             ReadOnlySpan<byte> slice = nameTbl.Slice(start, len);
             if (platformId is 3 or 0) { rawName = Encoding.BigEndianUnicode.GetString(slice); break; }

@@ -234,8 +234,8 @@ public sealed partial class PdfDocumentBuilder
     /// </summary>
     public PdfDocumentBuilder WithContinuousPageHeight(double widthPt, double maxHeightPt = 14400.0)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPt);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxHeightPt, 72.0);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(widthPt);
+        DocumentNumericGuard.ThrowIfLessThan(maxHeightPt, 72.0);
         ContinuousPageMode = true;
         ContinuousWidthPt = widthPt;
         ContinuousMaxHeightPt = Math.Min(14400.0, maxHeightPt);

@@ -215,11 +215,11 @@ public sealed class OoxmlThemeBuilder
         double? excelPt = null,
         double? lineSpacing = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bodyPt);
-        if (h1Pt.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(h1Pt.Value);
-        if (titlePt.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(titlePt.Value);
-        if (excelPt.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(excelPt.Value);
-        if (lineSpacing.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lineSpacing.Value);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(bodyPt);
+        if (h1Pt.HasValue) DocumentNumericGuard.ThrowIfNegativeOrZero(h1Pt.Value);
+        if (titlePt.HasValue) DocumentNumericGuard.ThrowIfNegativeOrZero(titlePt.Value);
+        if (excelPt.HasValue) DocumentNumericGuard.ThrowIfNegativeOrZero(excelPt.Value);
+        if (lineSpacing.HasValue) DocumentNumericGuard.ThrowIfNegativeOrZero(lineSpacing.Value);
 
         _typography = _typography with
         {
@@ -240,7 +240,7 @@ public sealed class OoxmlThemeBuilder
         bool includePageNumbers = false,
         double marginInches = 0.85)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(marginInches);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(marginInches);
         _styles = _styles with
         {
             WordTablePreset = tablePreset,

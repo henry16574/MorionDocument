@@ -80,9 +80,7 @@ public static partial class MorionPdf
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<string>(cancellationToken)
-            : Task.FromResult(ExtractText(bytes, options));
+        return RunCpuWorkAsync(static s => ExtractText(s.bytes, s.options), (bytes, options), cancellationToken);
     }
 
     /// <summary>Asynchronously extracts all readable text from a PDF stream.</summary>
@@ -140,9 +138,7 @@ public static partial class MorionPdf
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(html);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(HtmlToPdfLayoutCompiler.CompileToPdfBytes(html, options));
+        return RunCpuWorkAsync(static s => HtmlToPdfLayoutCompiler.CompileToPdfBytes(s.html, s.options), (html, options), cancellationToken);
     }
 
     /// <summary>Asynchronously converts an HTML5 + CSS3 UTF-8 stream into an in-memory PDF document.</summary>
@@ -274,10 +270,26 @@ public static partial class MorionPdf
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<DocumentCSharpExportResult>(cancellationToken)
-            : Task.FromResult(ConvertToCSharp(bytes, options));
+        return RunCpuWorkAsync(static s => ConvertToCSharp(s.bytes, s.options), (bytes, options), cancellationToken);
     }
+
+    internal static Task<TResult> RunCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResult>(cancellationToken);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadCpuWorkAsync(work, state, cancellationToken)
+            : Task.FromResult(work(state));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task<TResult> OffloadCpuWorkAsync<TState, TResult>(
+        Func<TState, TResult> work, TState state, CancellationToken cancellationToken) =>
+        Task.Run(() => work(state), cancellationToken);
 
     /// <summary>Asynchronously converts a readable PDF stream into compilable fluent C# source code.</summary>
     public static async Task<DocumentCSharpExportResult> ConvertToCSharpAsync(

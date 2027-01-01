@@ -579,7 +579,7 @@ internal static partial class PdfTextRedactor
 
         try
         {
-            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersFromEntities = 1024, MaxCharactersInDocument = OoxmlXmlSecurity.DefaultMaxCharactersInDocument };
             using var sr = new StringReader(xml);
             using var xr = XmlReader.Create(sr, settings);
             XDocument xDoc = XDocument.Load(xr, LoadOptions.PreserveWhitespace);

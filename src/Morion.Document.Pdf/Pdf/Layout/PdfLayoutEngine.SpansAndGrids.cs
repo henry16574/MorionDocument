@@ -321,13 +321,13 @@ internal static partial class PdfLayoutEngine
         PdfInlinedNode inl => PdfFlowContainersRenderer.MeasureInlinedHeight(inl, availWidthPt, ctx, pageIndex),
         PdfQrCodeNode qr => qr.SizePt,
         PdfBarcodeNode bc => bc.HeightPt,
-        PdfSemanticTagNode or PdfRtlScopeNode or PdfDefaultTextStyleNode or PdfLazyNode or PdfVectorCanvasNode or PdfGradientLineNode or PdfOptionalLayerNode => MeasureP3Height(node, availWidthPt, ctx, pageIndex),
+        PdfSemanticTagNode or PdfRtlScopeNode or PdfDefaultTextStyleNode or PdfLazyNode or PdfVectorCanvasNode or PdfGradientLineNode or PdfOptionalLayerNode => MeasureSemanticAndVectorHeight(node, availWidthPt, ctx, pageIndex),
         _ => 0.0
     };
 
     private static void RenderExtendedFlow(PdfLayoutNode node, double xPt, double availWidthPt, LayoutContext ctx)
     {
-        if (TryRenderP3Flow(node, xPt, availWidthPt, ctx))
+        if (TryRenderSemanticAndVectorFlow(node, xPt, availWidthPt, ctx))
             return;
 
         switch (node)
@@ -464,7 +464,7 @@ internal static partial class PdfLayoutEngine
         PdfLayoutNode node, double xPt, double yTopPt, double availWidthPt, double boxHeightPt, LayoutContext ctx, int pageIndex)
     {
         PdfPageCanvas canvas = ctx.CurrentCanvas;
-        if (TryRenderP3Atomic(node, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex))
+        if (TryRenderSemanticAndVectorAtomic(node, xPt, yTopPt, availWidthPt, boxHeightPt, ctx, pageIndex))
             return;
 
         switch (node)

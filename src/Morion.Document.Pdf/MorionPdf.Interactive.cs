@@ -40,9 +40,7 @@ public static partial class MorionPdf
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(patches);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfTextPatcher.Apply(pdfBytes, patches, options));
+        return RunCpuWorkAsync(static s => PdfTextPatcher.Apply(s.pdfBytes, s.patches, s.options), (pdfBytes, patches, options), cancellationToken);
     }
 
     /// <summary>Asynchronously applies text override patches from <paramref name="inputPath"/> to <paramref name="outputPath"/>.</summary>
@@ -92,9 +90,7 @@ public static partial class MorionPdf
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
         ArgumentNullException.ThrowIfNull(redactions);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfTextRedactor.Apply(pdfBytes, redactions, options));
+        return RunCpuWorkAsync(static s => PdfTextRedactor.Apply(s.pdfBytes, s.redactions, s.options), (pdfBytes, redactions, options), cancellationToken);
     }
 
     /// <summary>Asynchronously applies redactions from <paramref name="inputPath"/> and writes the output to <paramref name="outputPath"/>.</summary>
@@ -145,9 +141,7 @@ public static partial class MorionPdf
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfAnnotationOverlayWriter.Apply(pdfBytes, inkStrokes, stamps, options));
+        return RunCpuWorkAsync(static s => PdfAnnotationOverlayWriter.Apply(s.pdfBytes, s.inkStrokes, s.stamps, s.options), (pdfBytes, inkStrokes, stamps, options), cancellationToken);
     }
 
     /// <summary>Asynchronously applies ink/stamp annotations from <paramref name="inputPath"/> to <paramref name="outputPath"/>.</summary>
@@ -183,9 +177,7 @@ public static partial class MorionPdf
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pdfBytes);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfEquationOverlayWriter.Apply(pdfBytes, equations, options));
+        return RunCpuWorkAsync(static s => PdfEquationOverlayWriter.Apply(s.pdfBytes, s.equations, s.options), (pdfBytes, equations, options), cancellationToken);
     }
 
     /// <summary>Reads all interactive AcroForm field definitions from a PDF file on disk.</summary>
@@ -240,9 +232,7 @@ public static partial class MorionPdf
     {
         ArgumentNullException.ThrowIfNull(bytes);
         ArgumentNullException.ThrowIfNull(fieldValues);
-        return cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled<byte[]>(cancellationToken)
-            : Task.FromResult(PdfAcroFormFiller.Fill(bytes, fieldValues, options));
+        return RunCpuWorkAsync(static s => PdfAcroFormFiller.Fill(s.bytes, s.fieldValues, s.options), (bytes, fieldValues, options), cancellationToken);
     }
 
     /// <summary>Asynchronously fills AcroForm fields in a PDF stream.</summary>
@@ -290,8 +280,8 @@ public static partial class MorionPdf
     /// <summary>Asynchronously inspects embedded Adobe XFA form packages and field values.</summary>
     public static Task<PdfXfaDocumentInfo> InspectXfaAsync(byte[] pdfBytes, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(PdfXfaProcessor.Inspect(pdfBytes));
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+        return RunCpuWorkAsync(static b => PdfXfaProcessor.Inspect(b), pdfBytes, ct);
     }
 
     /// <summary>Updates XFA <c>datasets</c> XML values with XXE protection.</summary>
@@ -301,8 +291,9 @@ public static partial class MorionPdf
     /// <summary>Asynchronously updates XFA <c>datasets</c> XML values.</summary>
     public static Task<byte[]> FillXfaAsync(byte[] pdfBytes, IReadOnlyDictionary<string, string> fieldValues, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(PdfXfaProcessor.FillDatasets(pdfBytes, fieldValues));
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+        ArgumentNullException.ThrowIfNull(fieldValues);
+        return RunCpuWorkAsync(static s => PdfXfaProcessor.FillDatasets(s.pdfBytes, s.fieldValues), (pdfBytes, fieldValues), ct);
     }
 
     /// <summary>Flattens an interactive XFA form into a pure static searchable PDF.</summary>
@@ -312,8 +303,8 @@ public static partial class MorionPdf
     /// <summary>Asynchronously flattens an interactive XFA form into a pure static searchable PDF.</summary>
     public static Task<byte[]> FlattenXfaAsync(byte[] pdfBytes, PdfXfaFlattenOptions? options = null, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(PdfXfaProcessor.FlattenToStaticPdf(pdfBytes, options));
+        ArgumentNullException.ThrowIfNull(pdfBytes);
+        return RunCpuWorkAsync(static s => PdfXfaProcessor.FlattenToStaticPdf(s.pdfBytes, s.options), (pdfBytes, options), ct);
     }
 
     /// <summary>Runs OCR on scanned pages via <see cref="IPdfOcrEngine"/> and embeds an invisible searchable text layer.</summary>

@@ -54,7 +54,7 @@ internal static partial class PdfWriterEngine
     [ThreadStatic]
     private static bool t_requireEmbeddedFonts;
 
-    private sealed class FontManagerScope(PdfEmbeddedFontManager? previous, bool previousRequireEmbedded) : IDisposable
+    internal readonly ref struct FontManagerScope(PdfEmbeddedFontManager? previous, bool previousRequireEmbedded)
     {
         public void Dispose()
         {
@@ -63,7 +63,7 @@ internal static partial class PdfWriterEngine
         }
     }
 
-    internal static IDisposable UseActiveFontManager(PdfEmbeddedFontManager? manager, bool requireEmbeddedFonts = false)
+    internal static FontManagerScope UseActiveFontManager(PdfEmbeddedFontManager? manager, bool requireEmbeddedFonts = false)
     {
         PdfEmbeddedFontManager? prev = t_activeFontManager;
         bool prevReq = t_requireEmbeddedFonts;
@@ -75,7 +75,7 @@ internal static partial class PdfWriterEngine
     public static byte[] Write(PdfDocumentBuilder document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        ValidateP3DocumentConstraints(document);
+        ValidateConformanceDocumentConstraints(document);
 
         PdfFontFamilyRegistry fontRegistry = PdfFontFamilyRegistry.Create(
             document.EmbeddedFontBytes,
@@ -761,16 +761,16 @@ internal static partial class PdfWriterEngine
     private static string DetectJpegColorSpace(ReadOnlySpan<byte> data)
     {
         int offset = 2;
-        while (offset + 1 < data.Length)
+        while (offset < data.Length - 1)
         {
             while (offset < data.Length && data[offset] != 0xFF) offset++;
             while (offset < data.Length && data[offset] == 0xFF) offset++;
             if (offset >= data.Length) break;
             byte marker = data[offset++];
             if (marker == 0x00 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) continue;
-            if (marker == 0xD9 || marker == 0xDA || offset + 2 > data.Length) break;
+            if (marker == 0xD9 || marker == 0xDA || offset > data.Length - 2) break;
             int len = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));
-            if (len < 2 || offset + len > data.Length) break;
+            if (len < 2 || len > data.Length - offset) break;
             bool isSof = (marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7) ||
                          (marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF);
             if (isSof && len >= 8) return data[offset + 7] switch { 1 => "DeviceGray", 4 => "DeviceCMYK", _ => "DeviceRGB" };

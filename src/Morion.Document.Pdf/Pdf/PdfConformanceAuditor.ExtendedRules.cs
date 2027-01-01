@@ -31,7 +31,9 @@ public static partial class PdfConformanceAuditor
             var settings = new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null
+                XmlResolver = null,
+                MaxCharactersFromEntities = 1024,
+                MaxCharactersInDocument = OoxmlXmlSecurity.DefaultMaxCharactersInDocument
             };
             using var sr = new StringReader(xmpXml);
             using var xr = XmlReader.Create(sr, settings);

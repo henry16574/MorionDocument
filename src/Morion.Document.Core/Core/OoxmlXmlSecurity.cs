@@ -141,11 +141,13 @@ public static class OoxmlXmlSecurity
         byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
         try
         {
-            using var ms = new MemoryStream();
             long entryBytes = 0;
+            int filled = 0;
             int read;
-            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            while (filled < buffer.Length &&
+                   (read = stream.Read(buffer, filled, buffer.Length - filled)) > 0)
             {
+                filled += read;
                 entryBytes += read;
                 totalReadBytes += read;
                 if (entryBytes > maxEntryBytes)
@@ -159,11 +161,77 @@ public static class OoxmlXmlSecurity
                     throw new InvalidDataException(
                         $"OPC archive exceeds maximum cumulative uncompressed size limit ({maxTotalBytes} bytes).");
                 }
-
-                ms.Write(buffer, 0, read);
             }
 
-            return ms.ToArray();
+            if (filled == 0)
+            {
+                return Array.Empty<byte>();
+            }
+
+            if (filled < buffer.Length)
+            {
+                byte[] exact = GC.AllocateUninitializedArray<byte>(filled);
+                buffer.AsSpan(0, filled).CopyTo(exact);
+                return exact;
+            }
+
+            byte[]? overflow = null;
+            try
+            {
+                overflow = ArrayPool<byte>.Shared.Rent(81920);
+                int nextRead = stream.Read(overflow, 0, overflow.Length);
+                if (nextRead <= 0)
+                {
+                    byte[] exact = GC.AllocateUninitializedArray<byte>(filled);
+                    buffer.AsSpan(0, filled).CopyTo(exact);
+                    return exact;
+                }
+
+                entryBytes += nextRead;
+                totalReadBytes += nextRead;
+                if (entryBytes > maxEntryBytes)
+                {
+                    throw new InvalidDataException(
+                        $"OPC part '{partName}' exceeds maximum uncompressed entry limit ({maxEntryBytes} bytes).");
+                }
+
+                if (totalReadBytes > maxTotalBytes)
+                {
+                    throw new InvalidDataException(
+                        $"OPC archive exceeds maximum cumulative uncompressed size limit ({maxTotalBytes} bytes).");
+                }
+
+                using var ms = new MemoryStream(filled + overflow.Length);
+                ms.Write(buffer, 0, filled);
+                ms.Write(overflow, 0, nextRead);
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    entryBytes += read;
+                    totalReadBytes += read;
+                    if (entryBytes > maxEntryBytes)
+                    {
+                        throw new InvalidDataException(
+                            $"OPC part '{partName}' exceeds maximum uncompressed entry limit ({maxEntryBytes} bytes).");
+                    }
+
+                    if (totalReadBytes > maxTotalBytes)
+                    {
+                        throw new InvalidDataException(
+                            $"OPC archive exceeds maximum cumulative uncompressed size limit ({maxTotalBytes} bytes).");
+                    }
+
+                    ms.Write(buffer, 0, read);
+                }
+
+                return ms.ToArray();
+            }
+            finally
+            {
+                if (overflow is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(overflow);
+                }
+            }
         }
         finally
         {

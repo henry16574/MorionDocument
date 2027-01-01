@@ -32,7 +32,7 @@ internal static partial class PdfWriterEngine
         return "<FEFF" + Convert.ToHexString(utf16) + ">";
     }
 
-    internal static void ValidateP3DocumentConstraints(PdfDocumentBuilder document)
+    internal static void ValidateConformanceDocumentConstraints(PdfDocumentBuilder document)
     {
         if (document.PdfUaConformanceEnabled)
         {

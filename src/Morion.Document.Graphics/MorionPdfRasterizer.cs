@@ -118,6 +118,29 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             throw new ArgumentOutOfRangeException(nameof(options), options.Format, "Unsupported PDF raster image format.");
         }
 
+        if (ct.IsCancellationRequested)
+        {
+            return Task.FromCanceled<PdfRasterizedPage>(ct);
+        }
+
+        return !Thread.CurrentThread.IsThreadPoolThread && SynchronizationContext.Current is not null
+            ? OffloadRasterizePageAsync(this, input, options, ct)
+            : Task.FromResult(RasterizePageCore(input, options, ct));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task<PdfRasterizedPage> OffloadRasterizePageAsync(
+        MorionPdfRasterizer self,
+        PdfPageRenderInput input,
+        PdfRasterizationOptions options,
+        CancellationToken ct) =>
+        Task.Run(() => self.RasterizePageCore(input, options, ct), ct);
+
+    private PdfRasterizedPage RasterizePageCore(
+        PdfPageRenderInput input,
+        PdfRasterizationOptions options,
+        CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
 
         (int widthPx, int heightPx, double scale) = options.ComputeTargetPixelSize(input.Scene.WidthPt, input.Scene.HeightPt);
@@ -142,13 +165,13 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
             throw;
         }
 
-        return Task.FromResult(new PdfRasterizedPage(
+        return new PdfRasterizedPage(
             input.PageNumber,
             widthPx,
             heightPx,
             options.Dpi,
             options.Format,
-            outputBytes));
+            outputBytes);
     }
 
     private WorkspaceLease RenderToWorkspace(
@@ -460,7 +483,7 @@ public sealed class MorionPdfRasterizer : IPdfPageRasterizer
                     canvas.Dispose();
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
             {
                 // Ignore malformed embedded SVG without aborting full-page rasterization.
             }

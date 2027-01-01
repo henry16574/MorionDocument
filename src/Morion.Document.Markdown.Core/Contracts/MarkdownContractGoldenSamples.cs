@@ -127,9 +127,9 @@ public static class MarkdownContractGoldenSamples
         gantt
             title Release 1.1.0 Plan
             dateFormat YYYY-MM-DD
-            section Wave1
+            section Foundation
             Contracts & AST :done, w1, 2026-12-01, 2d
-            section Wave2
+            section Delivery
             Parser & Renderer :active, w2, after w1, 3d
         """;
 

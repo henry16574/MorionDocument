@@ -18,7 +18,7 @@ internal static partial class PdfLayoutEngine
             return container.BuildNode();
         });
 
-    internal static double MeasureP3Height(PdfLayoutNode node, double availWidthPt, LayoutContext ctx, int pageIndex)
+    internal static double MeasureSemanticAndVectorHeight(PdfLayoutNode node, double availWidthPt, LayoutContext ctx, int pageIndex)
     {
         switch (node)
         {
@@ -50,7 +50,7 @@ internal static partial class PdfLayoutEngine
         }
     }
 
-    internal static bool TryRenderP3Flow(PdfLayoutNode node, double xPt, double availWidthPt, LayoutContext ctx)
+    internal static bool TryRenderSemanticAndVectorFlow(PdfLayoutNode node, double xPt, double availWidthPt, LayoutContext ctx)
     {
         switch (node)
         {
@@ -108,7 +108,7 @@ internal static partial class PdfLayoutEngine
             case PdfVectorCanvasNode vc:
             {
                 if (vc.HeightPt > ctx.RemainingHeight && !ctx.IsAtPageTop) ctx.AdvancePage();
-                TryRenderP3Atomic(vc, xPt, ctx.CursorY, availWidthPt, vc.HeightPt, ctx, ctx.CurrentPageIndex);
+                TryRenderSemanticAndVectorAtomic(vc, xPt, ctx.CursorY, availWidthPt, vc.HeightPt, ctx, ctx.CurrentPageIndex);
                 ctx.CursorY += vc.HeightPt;
                 ctx.TrackCursorY(ctx.CursorY);
                 return true;
@@ -118,7 +118,7 @@ internal static partial class PdfLayoutEngine
             {
                 double h = gl.IsVertical ? 24.0 : gl.ThicknessPt + 6.0;
                 if (h > ctx.RemainingHeight && !ctx.IsAtPageTop) ctx.AdvancePage();
-                TryRenderP3Atomic(gl, xPt, ctx.CursorY, availWidthPt, h, ctx, ctx.CurrentPageIndex);
+                TryRenderSemanticAndVectorAtomic(gl, xPt, ctx.CursorY, availWidthPt, h, ctx, ctx.CurrentPageIndex);
                 ctx.CursorY += h;
                 ctx.TrackCursorY(ctx.CursorY);
                 return true;
@@ -137,7 +137,7 @@ internal static partial class PdfLayoutEngine
         }
     }
 
-    internal static bool TryRenderP3Atomic(
+    internal static bool TryRenderSemanticAndVectorAtomic(
         PdfLayoutNode node,
         double xPt,
         double yTopPt,

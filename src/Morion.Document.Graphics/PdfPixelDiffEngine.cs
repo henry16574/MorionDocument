@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using Morion.Graphics.Imaging;
 
@@ -106,6 +107,24 @@ public static class PdfPixelDiffEngine
         return new PdfImagePixelDiffResult(true, changedPixels, diffPercentage, heatmapPng);
     }
 
+    /// <summary>
+    /// 以零配置 SIMD 向量算子計算兩組等長 RGBA8888 像素緩衝區中任一通道差值大於 <paramref name="pixelDeltaThreshold"/> 的像素總數。
+    /// </summary>
+    public static long CountChangedPixels(ReadOnlySpan<byte> leftRgba, ReadOnlySpan<byte> rightRgba, byte pixelDeltaThreshold = 4)
+    {
+        if (leftRgba.Length != rightRgba.Length || (leftRgba.Length & 3) != 0)
+        {
+            ThrowInvalidRgbaSpanLengths();
+        }
+
+        return CountChangedPixelsSimd(leftRgba, rightRgba, pixelDeltaThreshold);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowInvalidRgbaSpanLengths() =>
+        throw new ArgumentException("Left and right RGBA spans must have identical byte lengths divisible by 4.");
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static long CountChangedPixelsSimd(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right, byte threshold)
     {
         long changed = 0;

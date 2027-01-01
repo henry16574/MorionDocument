@@ -37,7 +37,7 @@ public sealed class DocumentWatermarkOptions
     public DocumentWatermarkOptions Font(string fontName, double fontSizePt = 54.0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fontName);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fontSizePt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(fontSizePt);
         FontName = OoxmlXmlSecurity.StripInvalidXmlChars(fontName.Trim());
         FontSizePt = fontSizePt;
         return this;
@@ -46,7 +46,7 @@ public sealed class DocumentWatermarkOptions
     /// <summary>Performs the font size operation.</summary>
     public DocumentWatermarkOptions FontSize(double pt)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pt);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(pt);
         FontSizePt = pt;
         return this;
     }
@@ -54,6 +54,7 @@ public sealed class DocumentWatermarkOptions
     /// <summary>Performs the rotation operation.</summary>
     public DocumentWatermarkOptions Rotation(double degrees)
     {
+        DocumentNumericGuard.ThrowIfNotFinite(degrees);
         RotationDegrees = degrees;
         return this;
     }
@@ -61,6 +62,7 @@ public sealed class DocumentWatermarkOptions
     /// <summary>Performs the opacity operation.</summary>
     public DocumentWatermarkOptions Opacity(double opacity)
     {
+        DocumentNumericGuard.ThrowIfNotFinite(opacity);
         OpacityValue = Math.Clamp(opacity, 0.05, 1.0);
         return this;
     }
@@ -68,7 +70,7 @@ public sealed class DocumentWatermarkOptions
     /// <summary>Performs the scale operation.</summary>
     public DocumentWatermarkOptions Scale(double percent)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(percent);
+        DocumentNumericGuard.ThrowIfNegativeOrZero(percent);
         ScalePercent = percent;
         return this;
     }

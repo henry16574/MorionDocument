@@ -186,17 +186,16 @@ internal static class MarkdownOutlineAndStatsHelper
             try
             {
                 AppendInlinesPlain(inlines, sb);
-                string result = sb.ToString();
-                if (sb.Capacity > 16_384)
-                {
-                    sb.Clear();
-                    sb.Capacity = 512;
-                }
-
-                return result;
+                return sb.ToString();
             }
             finally
             {
+                sb.Clear();
+                if (sb.Capacity > 16_384)
+                {
+                    sb.Capacity = 512;
+                }
+
                 t_plainScratchInUse = false;
             }
         }
@@ -292,15 +291,23 @@ internal static class MarkdownOutlineAndStatsHelper
         if (url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
         {
             int comma = url.IndexOf(',', StringComparison.Ordinal);
-            if (comma > 0 && url[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase))
+            if (comma > 0 && url.AsSpan(0, comma).Contains(";base64", StringComparison.OrdinalIgnoreCase))
             {
+                ReadOnlySpan<char> b64 = url.AsSpan(comma + 1).Trim();
+                int maxBytes = ((b64.Length + 3) / 4) * 3;
+                byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
                 try
                 {
-                    return Convert.FromBase64String(url[(comma + 1)..]);
+                    if (!Convert.TryFromBase64Chars(b64, rented, out int bytesWritten))
+                    {
+                        return null;
+                    }
+
+                    return rented.AsSpan(0, bytesWritten).ToArray();
                 }
-                catch
+                finally
                 {
-                    return null;
+                    System.Buffers.ArrayPool<byte>.Shared.Return(rented);
                 }
             }
 
@@ -352,7 +359,7 @@ internal static class MarkdownOutlineAndStatsHelper
 
             return File.Exists(candidate) ? File.ReadAllBytes(candidate) : null;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return null;
         }

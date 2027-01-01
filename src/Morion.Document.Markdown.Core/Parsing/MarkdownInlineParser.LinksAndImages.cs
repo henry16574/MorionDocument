@@ -20,12 +20,14 @@ public static partial class MarkdownInlineParser
             return false;
         }
 
-        string innerText = text[(index + 1)..closeBracket];
+        int innerStart = index + 1;
+        int innerLength = closeBracket - innerStart;
         int afterBracket = closeBracket + 1;
 
         if (afterBracket < text.Length && text[afterBracket] == '('
             && TryParseInlineLinkDestination(text, afterBracket, out string url, out string? title, out int afterParen))
         {
+            string innerText = text.Substring(innerStart, innerLength);
             IReadOnlyList<MarkdownInline> children = ParseInlines(innerText, context, depth + 1, insideLink: true);
             linkInline = new MarkdownLinkInline(url, title, children);
             index = afterParen;
@@ -33,8 +35,10 @@ public static partial class MarkdownInlineParser
         }
 
         if (context.Options.EnableReferenceLinks
-            && TryResolveReferenceLink(text, innerText, afterBracket, context, ref bracketCloseCache, out MarkdownLinkDefinition? linkDef, out int afterRef))
+            && context.LinkDefinitions.Count > 0
+            && TryResolveReferenceLink(text, innerStart, innerLength, afterBracket, context, ref bracketCloseCache, out MarkdownLinkDefinition? linkDef, out int afterRef))
         {
+            string innerText = text.Substring(innerStart, innerLength);
             IReadOnlyList<MarkdownInline> children = ParseInlines(innerText, context, depth + 1, insideLink: true);
             linkInline = new MarkdownLinkInline(linkDef.Url, linkDef.Title, children, IsAutolink: false, ReferenceLabel: linkDef.Label);
             index = afterRef;
@@ -60,12 +64,14 @@ public static partial class MarkdownInlineParser
             return false;
         }
 
-        string altText = text[(index + 2)..closeBracket];
+        int altStart = index + 2;
+        int altLength = closeBracket - altStart;
         int afterBracket = closeBracket + 1;
 
         if (afterBracket < text.Length && text[afterBracket] == '('
             && TryParseInlineLinkDestination(text, afterBracket, out string url, out string? title, out int afterParen))
         {
+            string altText = text.Substring(altStart, altLength);
             IReadOnlyList<MarkdownInline> altInlines = ParseInlines(altText, context, depth + 1, insideLink);
             imageInline = new MarkdownImageInline(url, title, altInlines);
             index = afterParen;
@@ -73,8 +79,10 @@ public static partial class MarkdownInlineParser
         }
 
         if (context.Options.EnableReferenceLinks
-            && TryResolveReferenceLink(text, altText, afterBracket, context, ref bracketCloseCache, out MarkdownLinkDefinition? linkDef, out int afterRef))
+            && context.LinkDefinitions.Count > 0
+            && TryResolveReferenceLink(text, altStart, altLength, afterBracket, context, ref bracketCloseCache, out MarkdownLinkDefinition? linkDef, out int afterRef))
         {
+            string altText = text.Substring(altStart, altLength);
             IReadOnlyList<MarkdownInline> altInlines = ParseInlines(altText, context, depth + 1, insideLink);
             imageInline = new MarkdownImageInline(linkDef.Url, linkDef.Title, altInlines, ReferenceLabel: linkDef.Label);
             index = afterRef;
@@ -375,13 +383,15 @@ public static partial class MarkdownInlineParser
 
     private static bool TryResolveReferenceLink(
         string text,
-        string innerText,
+        int innerStart,
+        int innerLength,
         int afterFirstBracket,
         InlineParseContext context,
         ref Dictionary<int, int>? bracketCloseCache,
         [NotNullWhen(true)] out MarkdownLinkDefinition? definition,
         out int afterRef)
     {
+        const int MaxReferenceLabelLength = 999;
         definition = null;
         afterRef = afterFirstBracket;
 
@@ -390,10 +400,26 @@ public static partial class MarkdownInlineParser
             int secondClose = FindMatchingCloseBracketCached(text, afterFirstBracket, ref bracketCloseCache);
             if (secondClose >= 0)
             {
-                string rawSecondLabel = text[(afterFirstBracket + 1)..secondClose];
-                string key = string.IsNullOrWhiteSpace(rawSecondLabel)
-                    ? MarkdownBlockParser.NormalizeReferenceLabel(innerText)
-                    : MarkdownBlockParser.NormalizeReferenceLabel(rawSecondLabel);
+                ReadOnlySpan<char> secondSpan = text.AsSpan(afterFirstBracket + 1, secondClose - (afterFirstBracket + 1));
+                string key;
+                if (secondSpan.IsWhiteSpace())
+                {
+                    if (innerLength is < 1 or > MaxReferenceLabelLength)
+                    {
+                        return false;
+                    }
+
+                    key = MarkdownBlockParser.NormalizeReferenceLabel(text.Substring(innerStart, innerLength));
+                }
+                else
+                {
+                    if (secondSpan.Length > MaxReferenceLabelLength)
+                    {
+                        return false;
+                    }
+
+                    key = MarkdownBlockParser.NormalizeReferenceLabel(secondSpan.ToString());
+                }
 
                 if (!string.IsNullOrEmpty(key) && context.LinkDefinitions.TryGetValue(key, out MarkdownLinkDefinition? found))
                 {
@@ -406,7 +432,12 @@ public static partial class MarkdownInlineParser
             return false;
         }
 
-        string shortcutKey = MarkdownBlockParser.NormalizeReferenceLabel(innerText);
+        if (innerLength is < 1 or > MaxReferenceLabelLength)
+        {
+            return false;
+        }
+
+        string shortcutKey = MarkdownBlockParser.NormalizeReferenceLabel(text.Substring(innerStart, innerLength));
         if (!string.IsNullOrEmpty(shortcutKey) && context.LinkDefinitions.TryGetValue(shortcutKey, out MarkdownLinkDefinition? shortcutDef))
         {
             definition = shortcutDef;

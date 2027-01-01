@@ -123,7 +123,7 @@ public sealed class MorionSvgRasterizerProvider : IDocumentSvgRasterizerProvider
                 throw;
             }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             pngBytes = null;
             return false;
